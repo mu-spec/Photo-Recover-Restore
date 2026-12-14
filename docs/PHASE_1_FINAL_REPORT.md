@@ -128,3 +128,15 @@ Ready. Plug-in points require no coordinator/UI changes: implement `RecoverySour
 
 ---
 *Phase 1 of 0–16 complete. Builds/analysis/tests: NOT EXECUTED — RESERVED FOR PROJECT OWNER.*
+
+---
+
+## Addendum — post-verification corrections (owner build feedback)
+
+Owner verification results: `flutter test` **36 passed / 0 failed**; `flutter analyze` **2 informational findings**; release APK build **failed with 5 Kotlin compilation errors**. Corrections applied by the agent (source only — **NOT recompiled, re-analyzed, or re-tested by the agent; owner rebuild pending**):
+
+1. **`MainActivity.kt`** — `FlutterActivity` → `FlutterFragmentActivity`. Root cause: plain `FlutterActivity` extends `android.app.Activity`, which lacks the Activity Result API (`registerForActivityResult` unresolved; result-type inference and `result.data` errors cascaded from it). `FlutterFragmentActivity` → `FragmentActivity` → `ComponentActivity` provides the API. Verified against this SDK's `flutter_embedding_release` POM: `androidx.fragment:fragment:1.7.1` and `androidx.core:core:1.13.1` are **compile-scope**, and `androidx.activity` already resolved on the compile classpath (the `ActivityResultContracts` import and `SafManager`'s `ActivityResultLauncher` produced no errors), so **no Gradle/dependency changes were needed**. SAF registration (in `onCreate`, before STARTED), picker launch on the main thread via the activity, persistent-permission handling in `SafManager`, permission forwarding, Pigeon registration, and engine lifecycle are unchanged. Manifest unchanged (activity declaration is superclass-agnostic).
+2. **`RecoveryCoordinator.kt`** — added missing `import kotlinx.coroutines.launch`. Root cause: `scope.launch { runScan(...) }` had no `launch` import, which also made the compiler reject the suspend `runScan` call. Cancellation, bounded concurrency, exception isolation, and terminal-state logic untouched.
+3. **`lib/bridge/recovery_service.dart`** — resolved both analyzer infos without suppression: `sink` is now a public field set via the `this.sink` initializing formal (fixes `prefer_initializing_formals` and `unnecessary_getters_setters`). Public API (`RecoveryService({hostApi, sink, expectedContractVersion})`, read/write `sink`) and callback behaviour are identical; `ScanController`'s sink wiring is source-compatible unchanged.
+
+Equivalent-defect audit: a symbol-vs-import audit over all 33 hand-written Kotlin files (main + test) found no other missing imports (single false positive: `ActivityResultLauncher.launch(...)` member call in `SafManager.kt`). No architecture, contract, version, minSdk 24, or ABI changes. Phase 2 not started.

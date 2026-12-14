@@ -61,21 +61,19 @@ abstract interface class RecoveryEventSink {
 class RecoveryService implements RecoveryHost {
   RecoveryService({
     bridge.RecoveryHostApi? hostApi,
-    RecoveryEventSink? sink,
+    this.sink,
     this.expectedContractVersion = recoveryContractVersion,
-  })  : _hostApi = hostApi ?? bridge.RecoveryHostApi(),
-        _sink = sink {
+  }) : _hostApi = hostApi ?? bridge.RecoveryHostApi() {
     _registerCallbacks();
   }
 
   final bridge.RecoveryHostApi _hostApi;
 
-  /// Sink may be installed after construction (e.g. by the controller);
-  /// events arriving with no sink installed are dropped by design — the
-  /// store remains authoritative and can be re-read via paging/diagnostics.
-  RecoveryEventSink? _sink;
-  RecoveryEventSink? get sink => _sink;
-  set sink(RecoveryEventSink? value) => _sink = value;
+  /// Event sink. May be installed after construction (e.g. by the
+  /// controller); events arriving while it is null are dropped by design —
+  /// the native candidate store remains authoritative and can be re-read
+  /// via paging/diagnostics.
+  RecoveryEventSink? sink;
 
   /// Expected schema version. Capability calls verify the native side
   /// reports the same version; mismatch fails loudly instead of silently
@@ -110,23 +108,23 @@ class RecoveryService implements RecoveryHost {
 
   void _dispatchProgress(ScanProgressEvent event) {
     if (!_isCurrent(event.sessionId)) return;
-    _sink?.onProgress(event);
+    sink?.onProgress(event);
   }
 
   void _dispatchBatch(CandidateBatchEvent event) {
     if (!_isCurrent(event.sessionId)) return;
-    _sink?.onCandidateBatch(event);
+    sink?.onCandidateBatch(event);
   }
 
   void _dispatchFinished(SourceFinishedEvent event) {
     if (!_isCurrent(event.sessionId)) return;
-    _sink?.onSourceFinished(event);
+    sink?.onSourceFinished(event);
   }
 
   void _dispatchTerminated(ScanTerminatedEvent event) {
     if (!_isCurrent(event.sessionId)) return;
     _activeSessionId = null;
-    _sink?.onScanTerminated(event);
+    sink?.onScanTerminated(event);
   }
 
   // -- error translation ------------------------------------------------------

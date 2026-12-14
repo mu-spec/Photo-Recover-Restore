@@ -6,18 +6,20 @@ import app.photorecovery.photo_recovery.engine.RecoveryEngine
 import app.photorecovery.photo_recovery.engine.bridge.RecoveryEventBridge
 import app.photorecovery.photo_recovery.engine.bridge.RecoveryHostApi
 import app.photorecovery.photo_recovery.engine.bridge.RecoveryHostApiImpl
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 /**
  * Single-activity host. Owns the [RecoveryEngine] lifecycle and the
  * Pigeon bridge registration:
  *  - SAF launcher registered in onCreate (before STARTED, as required);
+ *    FlutterFragmentActivity (FragmentActivity -> ComponentActivity) provides
+ *    the Activity Result API; plain FlutterActivity does not.
  *  - permission results forwarded to the PermissionManager;
  *  - bridge detached and engine shut down in cleanUpFlutterEngine so no
  *    listener or coroutine outlives the Flutter engine.
  */
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
 
     private var engine: RecoveryEngine? = null
 
