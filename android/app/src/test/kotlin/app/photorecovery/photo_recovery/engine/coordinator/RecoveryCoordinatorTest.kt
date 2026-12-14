@@ -1,0 +1,366 @@
+package app.photorecovery.photo_recovery.engine.coordinator
+
+import app.photorecovery.photo_recovery.engine.TestFixtures
+import app.photorecovery.photo_recovery.engine.capability.StorageCapabilityResolver
+import app.photorecovery.photo_recovery.engine.model.AccessPlane
+import app.photorecovery.photo_recovery.engine.model.CandidateBatchEvent
+import app.photorecovery.photo_recovery.engine.model.CapabilitySnapshot
+import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
+import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
+import app.photorecovery.photo_recovery.engine.model.ScanProgressEvent
+import app.photorecovery.photo_recovery.engine.model.ScanRequest
+import app.photorecovery.photo_recovery.engine.model.ScanTerminatedEvent
+import app.photorecovery.photo_recovery.engine.model.ScanTerminalState
+import app.photorecovery.photo_recovery.engine.model.SourceCapability
+import app.photorecovery.photo_recovery.engine.model.SourceFinishedEvent
+import app.photorecovery.photo_recovery.engine.model.SourceOutcome
+import app.photorecovery.photo_recovery.engine.model.SourceScanStatus
+import app.photorecovery.photo_recovery.engine.sources.RecoverySource
+import app.photorecovery.photo_recovery.engine.sources.RecoverySourceRegistry
+import app.photorecovery.photo_recovery.engine.sources.SourceDescriptor
+import app.photorecovery.photo_recovery.engine.sources.SourceScanContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * [RecoveryCoordinator] behaviour: single-flight, exception isolation,
+ * capability gating, cancellation, exactly-one terminal state, and the
+ * honest FAILED outcomes for empty/unauthorised registries.
+ *
+ * A [StandardTestDispatcher] sharing the test scheduler makes execution
+ * deterministic without real time or Android framework types.
+ */
+class RecoveryCoordinatorTest {
+
+    // -- fakes ------------------------------------------------------------------
+
+    private class FixedResolver(
+        private val snapshot: CapabilitySnapshot,
+    ) : StorageCapabilityResolver {
+        override fun snapshot(): CapabilitySnapshot = snapshot
+    }
+
+    private class RecordingListener : ScanEventListener {
+        val progress = mutableListOf<ScanProgressEvent>()
+        val batches = mutableListOf<CandidateBatchEvent>()
+        val finished = mutableListOf<SourceFinishedEvent>()
+        val terminated = mutableListOf<ScanTerminatedEvent>()
+
+        override suspend fun onProgress(event: ScanProgressEvent): Boolean {
+            progress += event
+            return true
+        }
+
+        override suspend fun onCandidateBatch(event: CandidateBatchEvent): Boolean {
+            batches += event
+            return true
+        }
+
+        override suspend fun onSourceFinished(event: SourceFinishedEvent): Boolean {
+            finished += event
+            return true
+        }
+
+        override suspend fun onTerminated(event: ScanTerminatedEvent): Boolean {
+            terminated += event
+            return true
+        }
+    }
+
+    private class EmittingSource(
+        sourceId: String,
+        private val templates: List<RecoveryCandidate>,
+    ) : RecoverySource {
+        override val descriptor: SourceDescriptor =
+            SourceDescriptor(sourceId = sourceId, plane = AccessPlane.MEDIA_STORE)
+
+        override suspend fun scan(
+            context: SourceScanContext,
+            emit: suspend (RecoveryCandidate) -> Unit,
+        ): SourceOutcome {
+            for (template in templates) {
+                context.checkActive()
+                emit(
+                    template.copy(
+                        sessionId = context.sessionId,
+                        sourceId = descriptor.sourceId,
+                    ),
+                )
+            }
+            context.emitProgress(
+                itemsScanned = templates.size,
+                candidatesFound = templates.size,
+            )
+            return SourceOutcome(
+                sessionId = context.sessionId,
+                sourceId = descriptor.sourceId,
+                status = SourceScanStatus.COMPLETED,
+                candidatesEmitted = templates.size,
+            )
+        }
+    }
+
+    private class ThrowingSource(sourceId: String) : RecoverySource {
+        override val descriptor: SourceDescriptor =
+            SourceDescriptor(sourceId = sourceId, plane = AccessPlane.MEDIA_STORE)
+
+        override suspend fun scan(
+            context: SourceScanContext,
+            emit: suspend (RecoveryCandidate) -> Unit,
+        ): SourceOutcome = throw RuntimeException("source boom")
+    }
+
+    private class HangingSource(sourceId: String) : RecoverySource {
+        override val descriptor: SourceDescriptor =
+            SourceDescriptor(sourceId = sourceId, plane = AccessPlane.MEDIA_STORE)
+
+        override suspend fun scan(
+            context: SourceScanContext,
+            emit: suspend (RecoveryCandidate) -> Unit,
+        ): SourceOutcome {
+            while (true) {
+                context.checkActive()
+                delay(10)
+            }
+        }
+    }
+
+    // -- harness ------------------------------------------------------------------
+
+    private class Harness(
+        scheduler: TestCoroutineScheduler,
+        snapshot: CapabilitySnapshot,
+    ) {
+        val registry = RecoverySourceRegistry()
+        val store = CandidateStore()
+        val listener = RecordingListener()
+
+        private var sessionCounter = 0
+        val sessions = ScanSessionManager(
+            idGenerator = { "session-${++sessionCounter}" },
+            clockMs = { 1000L },
+        )
+
+        val coordinator: RecoveryCoordinator = RecoveryCoordinator(
+            registry = registry,
+            sessionManager = sessions,
+            candidateStore = store,
+            capabilityResolver = FixedResolver(snapshot),
+            scope = CoroutineScope(StandardTestDispatcher(scheduler) + SupervisorJob()),
+        ).apply { eventListener = listener }
+    }
+
+    private fun availableSnapshot(vararg sourceIds: String): CapabilitySnapshot =
+        TestFixtures.snapshot(
+            sources = sourceIds.map { id ->
+                SourceCapability(
+                    sourceId = id,
+                    status = CapabilityStatus.AVAILABLE,
+                    plane = AccessPlane.MEDIA_STORE,
+                )
+            },
+        )
+
+    private fun templates(count: Int): List<RecoveryCandidate> =
+        (1..count).map { i ->
+            TestFixtures.candidate(
+                candidateId = "cand-$i",
+                discoveredAtEpochMs = i * 1000L,
+            )
+        }
+
+    private fun assertStarted(result: StartScanResult): String {
+        assertTrue("expected Started, was $result", result is StartScanResult.Started)
+        return (result as StartScanResult.Started).sessionId
+    }
+
+    // -- tests --------------------------------------------------------------------
+
+    @Test
+    fun emptyRegistryReportsFailedNotFabricatedSuccess() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot())
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1, harness.listener.terminated.size)
+        val terminal = harness.listener.terminated.single()
+        assertEquals(sessionId, terminal.sessionId)
+        assertEquals(ScanTerminalState.FAILED, terminal.state)
+        assertEquals(FailureReason.SOURCE_FAILED, terminal.failureReason)
+        assertEquals(
+            RecoveryCoordinator.DETAIL_NO_SOURCES_REGISTERED,
+            terminal.detailCode,
+        )
+        assertEquals(0, terminal.totalCandidates)
+        assertEquals(
+            ScanTerminalState.FAILED,
+            harness.coordinator.diagnostics(sessionId)?.state,
+        )
+    }
+
+    @Test
+    fun registeredButUnauthorisedSourcesFailHonestly() = runTest {
+        val snapshot = TestFixtures.snapshot(
+            sources = listOf(
+                SourceCapability(
+                    sourceId = "src-a",
+                    status = CapabilityStatus.DENIED,
+                    plane = AccessPlane.MEDIA_STORE,
+                    reasonCode = "photo_access_denied",
+                ),
+            ),
+        )
+        val harness = Harness(testScheduler, snapshot)
+        harness.registry.register(EmittingSource("src-a", templates(1)))
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(sessionId, terminal.sessionId)
+        assertEquals(ScanTerminalState.FAILED, terminal.state)
+        assertEquals(
+            RecoveryCoordinator.DETAIL_NO_SOURCES_AUTHORISED,
+            terminal.detailCode,
+        )
+        assertEquals(0, harness.store.count(sessionId))
+    }
+
+    @Test
+    fun duplicateStartRejectedWhileScanRunning() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-a"))
+        harness.registry.register(HangingSource("src-a"))
+
+        val first = harness.coordinator.start(ScanRequest())
+        val firstId = assertStarted(first)
+        val second = harness.coordinator.start(ScanRequest())
+        assertTrue(second is StartScanResult.AlreadyRunning)
+        assertEquals(
+            firstId,
+            (second as StartScanResult.AlreadyRunning).activeSessionId,
+        )
+
+        assertTrue(harness.coordinator.cancel(firstId))
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, harness.listener.terminated.size)
+    }
+
+    @Test
+    fun sourceFailureIsIsolatedAndScanIsPartial() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-a", "src-b"))
+        harness.registry.register(EmittingSource("src-a", templates(2)))
+        harness.registry.register(ThrowingSource("src-b"))
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.PARTIAL, terminal.state)
+        assertEquals(2, terminal.totalCandidates)
+        val outcomesById = terminal.sources.associateBy { it.sourceId }
+        assertEquals(
+            SourceScanStatus.COMPLETED,
+            outcomesById["src-a"]?.status,
+        )
+        assertEquals(2, outcomesById["src-a"]?.candidatesEmitted)
+        assertEquals(SourceScanStatus.FAILED, outcomesById["src-b"]?.status)
+        assertEquals(
+            FailureReason.SOURCE_FAILED,
+            outcomesById["src-b"]?.failureReason,
+        )
+        assertEquals(2, harness.store.count(sessionId))
+    }
+
+    @Test
+    fun allSourcesFailingFailsTheScan() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-a", "src-b"))
+        harness.registry.register(ThrowingSource("src-a"))
+        harness.registry.register(ThrowingSource("src-b"))
+
+        assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.FAILED, terminal.state)
+        assertEquals(
+            RecoveryCoordinator.DETAIL_ALL_SOURCES_FAILED,
+            terminal.detailCode,
+        )
+    }
+
+    @Test
+    fun cancellationTerminatesExactlyOnceAsCancelled() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-a"))
+        harness.registry.register(HangingSource("src-a"))
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.runCurrent()
+        assertTrue(harness.listener.terminated.isEmpty())
+
+        assertTrue(harness.coordinator.cancel(sessionId))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(
+            "exactly one terminal event",
+            1,
+            harness.listener.terminated.size,
+        )
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.CANCELLED, terminal.state)
+        assertEquals(FailureReason.USER_CANCELLED, terminal.failureReason)
+        assertEquals(
+            ScanTerminalState.CANCELLED,
+            harness.coordinator.diagnostics(sessionId)?.state,
+        )
+        // Cancelling a finished/unknown session is a typed no-op.
+        assertEquals(false, harness.coordinator.cancel(sessionId))
+        assertEquals(false, harness.coordinator.cancel("no-such-session"))
+    }
+
+    @Test
+    fun successfulScanCompletesAndPublishesCandidates() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-a"))
+        harness.registry.register(EmittingSource("src-a", templates(3)))
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.COMPLETED, terminal.state)
+        assertEquals(3, terminal.totalCandidates)
+        val batched = harness.listener.batches.flatMap { it.candidates }
+        assertEquals(3, batched.size)
+        assertEquals(setOf("cand-1", "cand-2", "cand-3"), batched.map { it.candidateId }.toSet())
+        assertEquals(3, harness.store.count(sessionId))
+        assertEquals(
+            SourceScanStatus.COMPLETED,
+            harness.listener.finished.single().outcome.status,
+        )
+    }
+
+    @Test
+    fun requestedSourceSubsetLimitsExecution() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-a", "src-b"))
+        harness.registry.register(EmittingSource("src-a", templates(1)))
+        harness.registry.register(EmittingSource("src-b", templates(1)))
+
+        val sessionId = assertStarted(
+            harness.coordinator.start(ScanRequest(sourceIds = setOf("src-b"))),
+        )
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.COMPLETED, terminal.state)
+        assertEquals(1, terminal.totalCandidates)
+        assertEquals(listOf("src-b"), terminal.sources.map { it.sourceId })
+        assertEquals(1, harness.store.count(sessionId))
+    }
+}

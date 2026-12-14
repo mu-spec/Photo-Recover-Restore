@@ -1,0 +1,183 @@
+// RecoveryService (lib/bridge/recovery_service.dart) contract tests.
+//
+// The generated Pigeon host API is subclassed with scripted replies so the
+// service's own guarantees can be verified without a native side:
+// contract-version enforcement, PlatformException translation, the
+// client-side single-active-scan guard, and paging argument forwarding.
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:photo_recovery/bridge/recovery_api.g.dart' as bridge;
+import 'package:photo_recovery/bridge/recovery_service.dart';
+import 'package:photo_recovery/domain/recovery_models.dart' as domain;
+
+import '../support/fixtures.dart';
+
+class _FakeBridgeApi extends bridge.RecoveryHostApi {
+  bridge.CapabilitySnapshotDto? capabilitiesResult;
+  Object? capabilitiesError;
+  bridge.DiagnosticsDto? diagnosticsResult;
+  String startResult = kSessionId;
+  Object? startError;
+  int startCalls = 0;
+  String? cancelledSessionId;
+  bridge.SourceDomain? lastDomainFilter;
+
+  @override
+  Future<bridge.CapabilitySnapshotDto> getCapabilities() async {
+    final error = capabilitiesError;
+    if (error != null) throw error;
+    return capabilitiesResult!;
+  }
+
+  @override
+  Future<bridge.DiagnosticsDto> getDiagnostics(String sessionId) async {
+    return diagnosticsResult!;
+  }
+
+  @override
+  Future<String> startScan(bridge.ScanRequestDto request) async {
+    startCalls++;
+    final error = startError;
+    if (error != null) throw error;
+    return startResult;
+  }
+
+  @override
+  Future<bool> cancelScan(String sessionId) async {
+    cancelledSessionId = sessionId;
+    return true;
+  }
+
+  @override
+  Future<bridge.CandidatePageDto> getCandidatesPage(
+    String sessionId,
+    bridge.SourceDomain? domainFilter,
+    int offset,
+    int limit,
+  ) async {
+    lastDomainFilter = domainFilter;
+    return bridge.CandidatePageDto(
+      sessionId: sessionId,
+      totalMatching: 0,
+      offset: offset,
+      candidates: const [],
+      hasMore: false,
+    );
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('RecoveryService', () {
+    test('capabilities round-trip when contract versions match', () async {
+      final api = _FakeBridgeApi()..capabilitiesResult = bridgeCapabilitiesDto();
+      final service = RecoveryService(hostApi: api);
+      final snapshot = await service.getCapabilities();
+      expect(snapshot.photoAccess, domain.PhotoAccessState.selectedAccess);
+      expect(snapshot.sources, hasLength(1));
+    });
+
+    test('contract mismatch fails loudly instead of misreading DTOs', () async {
+      final api = _FakeBridgeApi()
+        ..capabilitiesResult = bridgeCapabilitiesDto(contractVersion: 99);
+      final service = RecoveryService(hostApi: api);
+      await expectLater(
+        service.getCapabilities(),
+        throwsA(
+          isA<RecoveryBridgeException>().having(
+            (e) => e.code,
+            'code',
+            'contract_mismatch',
+          ),
+        ),
+      );
+    });
+
+    test('diagnostics contract mismatch also fails loudly', () async {
+      final api = _FakeBridgeApi()
+        ..diagnosticsResult = bridgeDiagnosticsDto(contractVersion: 7);
+      final service = RecoveryService(hostApi: api);
+      await expectLater(
+        service.getDiagnostics(kSessionId),
+        throwsA(
+          isA<RecoveryBridgeException>().having(
+            (e) => e.code,
+            'code',
+            'contract_mismatch',
+          ),
+        ),
+      );
+    });
+
+    test('native PlatformException is translated with its code preserved', () async {
+      final api = _FakeBridgeApi()
+        ..capabilitiesError =
+            PlatformException(code: 'engine_missing', message: 'no engine');
+      final service = RecoveryService(hostApi: api);
+      await expectLater(
+        service.getCapabilities(),
+        throwsA(
+          isA<RecoveryBridgeException>().having(
+            (e) => e.code,
+            'code',
+            'engine_missing',
+          ),
+        ),
+      );
+    });
+
+    test('second startScan while active is rejected client-side', () async {
+      final api = _FakeBridgeApi();
+      final service = RecoveryService(hostApi: api);
+      final first = await service.startScan(const domain.ScanRequest());
+      expect(first, kSessionId);
+      expect(service.activeSessionId, kSessionId);
+      await expectLater(
+        service.startScan(const domain.ScanRequest()),
+        throwsA(
+          isA<RecoveryBridgeException>().having(
+            (e) => e.code,
+            'code',
+            'scan_already_active',
+          ),
+        ),
+      );
+      expect(api.startCalls, 1, reason: 'native side must not be called twice');
+    });
+
+    test('cancelScan forwards the session id', () async {
+      final api = _FakeBridgeApi();
+      final service = RecoveryService(hostApi: api);
+      await service.startScan(const domain.ScanRequest());
+      await service.cancelScan(kSessionId);
+      expect(api.cancelledSessionId, kSessionId);
+    });
+
+    test('getCandidatesPage forwards the domain filter to the bridge', () async {
+      final api = _FakeBridgeApi();
+      final service = RecoveryService(hostApi: api);
+      final page = await service.getCandidatesPage(
+        sessionId: kSessionId,
+        offset: 0,
+        limit: 50,
+        domainFilter: domain.SourceDomain.screenshots,
+      );
+      expect(api.lastDomainFilter, bridge.SourceDomain.screenshots);
+      expect(page.totalMatching, 0);
+      expect(page.hasMore, isFalse);
+    });
+
+    test('restoreCandidates forwards session id and candidate ids', () async {
+      final api = _FakeBridgeApi();
+      final service = RecoveryService(hostApi: api);
+      // The fake does not override restoreCandidates; verify the call path
+      // shape by expecting a bridge-level failure (no handler in test env)
+      // rather than a client-side argument error.
+      await expectLater(
+        service.restoreCandidates(kSessionId, const ['cand-1']),
+        throwsA(isA<RecoveryBridgeException>()),
+      );
+    });
+  });
+}

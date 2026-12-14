@@ -1,0 +1,94 @@
+package app.photorecovery.photo_recovery.engine.coordinator
+
+import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
+import app.photorecovery.photo_recovery.engine.model.SourceDomain
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** One page of a deterministic candidate query. */
+data class CandidatePage(
+    val sessionId: String,
+    val totalMatching: Int,
+    val offset: Int,
+    val candidates: List<RecoveryCandidate>,
+) {
+    val hasMore: Boolean
+        get() = offset + candidates.size < totalMatching
+}
+
+/**
+ * In-memory, thread-safe candidate store — the source of truth behind the
+ * bridge. Events are notifications; this store is what `getCandidatesPage`
+ * reads, so dropped event deliveries can never lose candidates.
+ *
+ * Phase 1 retains only the most recent scan session in memory (see
+ * [retainOnly]); persistence is a later-phase concern. Photo bytes are never
+ * stored here, only validated candidate records.
+ */
+class CandidateStore {
+
+    private val sessions = ConcurrentHashMap<String, CopyOnWriteArrayList<RecoveryCandidate>>()
+
+    fun add(candidate: RecoveryCandidate) {
+        sessions
+            .computeIfAbsent(candidate.sessionId) { CopyOnWriteArrayList() }
+            .add(candidate)
+    }
+
+    fun count(sessionId: String): Int = sessions[sessionId]?.size ?: 0
+
+    fun find(sessionId: String, candidateId: String): RecoveryCandidate? =
+        sessions[sessionId]?.firstOrNull { it.candidateId == candidateId }
+
+    /**
+     * Deterministic page: filtered by [domainFilter] when non-null, ordered
+     * by (discoveredAtEpochMs, candidateId) so pagination is stable while a
+     * scan is still appending (newer items sort after the read window).
+     */
+    fun page(
+        sessionId: String,
+        domainFilter: SourceDomain?,
+        offset: Int,
+        limit: Int,
+    ): CandidatePage {
+        val safeOffset = offset.coerceAtLeast(0)
+        val safeLimit = limit.coerceIn(1, MAX_PAGE_SIZE)
+        val all = sessions[sessionId].orEmpty()
+        val filtered = if (domainFilter == null) {
+            all
+        } else {
+            all.filter { it.domain == domainFilter }
+        }
+        val sorted = filtered.sortedWith(
+            compareBy<RecoveryCandidate> { it.discoveredAtEpochMs }.thenBy { it.candidateId },
+        )
+        val slice = if (safeOffset >= sorted.size) {
+            emptyList()
+        } else {
+            sorted.subList(safeOffset, minOf(safeOffset + safeLimit, sorted.size)).toList()
+        }
+        return CandidatePage(
+            sessionId = sessionId,
+            totalMatching = sorted.size,
+            offset = safeOffset,
+            candidates = slice,
+        )
+    }
+
+    /** Drops every session except [sessionId] (called when a new scan starts). */
+    fun retainOnly(sessionId: String) {
+        sessions.keys.filter { it != sessionId }.forEach { sessions.remove(it) }
+    }
+
+    fun clear(sessionId: String) {
+        sessions.remove(sessionId)
+    }
+
+    fun clearAll() {
+        sessions.clear()
+    }
+
+    companion object {
+        const val MAX_PAGE_SIZE = 500
+    }
+}

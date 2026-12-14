@@ -1,0 +1,66 @@
+# GLOBAL DEVELOPMENT RULES
+
+Permanent working rules for this project. They bind the agent, contributors and any future
+automation — including in later phases. Amendments require owner approval and a version bump here.
+
+## 1. Phase & execution discipline
+1. **Phase order is sacred.** Work happens in the roadmap’s 17 steps, in order, behind gates.
+   Phase 0 produced documents only — no production engine, no final UI.
+2. **The owner executes:** all GitHub operations, builds (APK/AAB), Flutter/Dart analysis,
+   Gradle, automated tests, emulators, CI and physical-device verification are **reserved for the project owner**.
+3. The agent **may author** code, tests and fixtures in later phases but must **never run**
+   builds/tests/analysis/emulators/CI, and must label every such artefact
+   `NOT EXECUTED — RESERVED FOR PROJECT OWNER`.
+4. Never claim a result (pass, metric, recovery rate, screenshot) that was not actually produced
+   by the owner’s run or a cited official source. “Should work” is not evidence.
+
+## 2. Truth rules (anti-fake charter)
+5. Maximum genuine recovery; **zero misleading results**. Existing gallery photos are never presented as deleted.
+6. Labels follow evidence tiers E1–E4 (PRD §8.2). Hidden location, age, filename or MediaStore
+   absence never prove deletion. Thumbnails are labelled thumbnails with measured dimensions — always.
+7. No invented metadata, no regenerated/AI-upscaled pixels presented as originals, no back-dated synthetic names.
+8. Competitor claims (advertised) are never repeated as verified without device evidence (E-11).
+   Reviews/ratings are reported with sample sizes and dates — never cherry-picked or fabricated.
+9. Technique verdicts (CONFIRMED / CONDITIONAL / UNVERIFIED / REJECTED) live in
+   RECOVERY_TECHNIQUE_MATRIX.md and change **only** on evidence, recorded with the experiment ID.
+
+## 3. Locked product boundaries
+10. Flutter+Dart UI; Kotlin engine; C/C++ only behind a profiling justification. Offline-only:
+    **no INTERNET permission**, no ads, no analytics, no accounts in initial release.
+11. minSdk 24 · targetSdk/compileSdk 36 · ABIs `arm64-v8a` + `x86_64` only · 16 KB supported.
+12. Photos only. One primary action (“Recover Photos”). Seven result domains. No root/Shizuku/ADB/bypasses — ever.
+13. Other apps’ private storage (`Android/data`, `/data/data`) and encrypted backups are never read/decrypted (T-15/T-17).
+
+## 4. Engineering standards
+14. Streaming/bounded pipelines; paginated MediaStore; incremental SHA-256; lazy previews;
+    sampled decode probes; hard caps with diagnostics (caps are correctness features).
+15. Cancellation and honest terminal states (Completed/Partial/Cancelled/Failed) are mandatory in every long operation.
+16. Byte-preserving restore with SHA-256 verification; never overwrite; never modify/delete sources;
+    system consent dialogs (un-trash) are never bypassed or simulated.
+17. Typed, versioned Flutter↔Kotlin contract; DTOs only across the bridge; errors are typed values, not crashes.
+18. Permissions requested in context, minimally scoped per API level, re-read on resume;
+    every denial has a working reduced path. `MANAGE_EXTERNAL_STORAGE` stays out of the baseline manifest.
+19. No photo bytes leave the device; EXIF read locally only; diagnostics local-only (export = explicit user action).
+
+## 5. Design standards
+20. Midnight navy / precision blue / icy cyan; consistent icon system; premium restraint.
+    Final screens need owner visual approval before production implementation (steps 12–13 gates).
+21. Every recovery claim in UI copy (badges, counts, listing, screenshots) obeys PRD §8 and Play
+    deceptive-behaviour limits — copy changes touching claims are policy changes.
+
+## 6. Documentation & provenance
+22. The nine Phase-0 documents are permanent. New phase outputs update them (version + date + change note) rather than forking truths into chat/code comments.
+23. Research cites official sources with access dates; assumptions are labelled (PRD §13);
+    unresolved risks stay visible in the phase report — never resolved by assertion.
+24. Synthetic fixtures only for tests (generated images, embedded IDs). No real user photos in the repo, ever.
+
+## 7. Quality gates recap
+25. Zero-tolerance metrics (validation plan §1) are release blockers: false presentations = 0,
+    mislabels = 0, restore integrity = 100%-or-reported. A failed technique is downgraded, not hidden.
+26. Release checklist (compatibility §9) must be fully green — owner-run — before any submission.
+
+## 8. Change control
+27. Deviations from locked specs (PRD §2), evidence rules (§2 above) or scope (§3) require a
+    written amendment: rationale, evidence, policy impact, owner sign-off. Convenience is not rationale.
+28. When in doubt, choose the honest label, the smaller permission, the validated candidate,
+    and the slower-but-true scan. **Truth is the feature.**

@@ -1,0 +1,448 @@
+// ScanController (lib/state/scan_controller.dart) lifecycle tests.
+//
+// A scripted FakeHost stands in for the native engine; events are fed to
+// the controller through its RecoveryEventSink surface — exactly the path
+// RecoveryService uses in production. Coverage: capability separation,
+// single-flight start, duplicate prevention, batch accumulation/dedupe,
+// stale-session rejection, per-source accounting, exactly-once terminal
+// finalisation, diagnostics reconciliation, honest FAILED surfacing, and
+// restore argument shaping.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:photo_recovery/bridge/recovery_service.dart';
+import 'package:photo_recovery/domain/recovery_models.dart' as domain;
+import 'package:photo_recovery/state/scan_controller.dart';
+
+import '../support/fixtures.dart';
+
+class _FakeHost implements RecoveryHost {
+  domain.CapabilitySnapshot capabilitiesResult = domainSnapshot();
+  List<domain.SafGrant> safGrantsResult = const [];
+  Object? startError;
+  int startCalls = 0;
+  int _sessionCounter = 0;
+  String? cancelledSessionId;
+  domain.Diagnostics? diagnosticsResult;
+  domain.CandidatePage pageResult = const domain.CandidatePage(
+    sessionId: kSessionId,
+    totalMatching: 0,
+    offset: 0,
+    candidates: [],
+    hasMore: false,
+  );
+  domain.RestoreReport restoreResult = const domain.RestoreReport(
+    restoredCount: 0,
+    failedCount: 0,
+    skippedCount: 0,
+    items: [],
+  );
+  String? lastRestoreSessionId;
+  List<String>? lastRestoreIds;
+  int restoreCalls = 0;
+
+  @override
+  Future<domain.CapabilitySnapshot> getCapabilities() async =>
+      capabilitiesResult;
+
+  @override
+  Future<domain.PermissionResult> requestPhotoAccess() async =>
+      const domain.PermissionResult(
+        photoAccess: domain.PhotoAccessState.fullAccess,
+        fullAccessGranted: true,
+      );
+
+  @override
+  Future<domain.SafRequestOutcome> requestSafTreeAccess() async =>
+      const domain.SafRequestOutcome(granted: false);
+
+  @override
+  Future<List<domain.SafGrant>> getSafGrants() async => safGrantsResult;
+
+  @override
+  Future<List<domain.VolumeInfo>> getStorageVolumes() async =>
+      capabilitiesResult.volumes;
+
+  @override
+  Future<String> startScan(domain.ScanRequest request) async {
+    startCalls++;
+    final error = startError;
+    if (error != null) throw error;
+    _sessionCounter++;
+    return 'session-$_sessionCounter';
+  }
+
+  @override
+  Future<void> cancelScan(String sessionId) async {
+    cancelledSessionId = sessionId;
+  }
+
+  @override
+  Future<domain.Diagnostics> getDiagnostics(String sessionId) async =>
+      diagnosticsResult!;
+
+  @override
+  Future<domain.CandidatePage> getCandidatesPage({
+    required String sessionId,
+    required int offset,
+    required int limit,
+    domain.SourceDomain? domainFilter,
+  }) async =>
+      pageResult;
+
+  @override
+  Future<domain.RestoreReport> restoreCandidates(
+    String sessionId,
+    List<String> candidateIds,
+  ) async {
+    restoreCalls++;
+    lastRestoreSessionId = sessionId;
+    lastRestoreIds = candidateIds;
+    return restoreResult;
+  }
+}
+
+domain.SourceOutcome _outcome(
+  String sourceId,
+  domain.SourceScanStatus status, {
+  int emitted = 0,
+  domain.FailureReason failure = domain.FailureReason.none,
+}) =>
+    domain.SourceOutcome(
+      sessionId: kSessionId,
+      sourceId: sourceId,
+      status: status,
+      candidatesEmitted: emitted,
+      failureReason: failure,
+    );
+
+void main() {
+  group('capability state is separate from scan state', () {
+    test('refreshCapabilities populates sources and SAF grants', () async {
+      final host = _FakeHost()
+        ..capabilitiesResult = domainSnapshot(
+          sources: const [
+            domain.SourceCapability(
+              sourceId: kSourceId,
+              status: domain.CapabilityStatus.available,
+              plane: domain.AccessPlane.mediaStore,
+            ),
+          ],
+        )
+        ..safGrantsResult = const [
+          domain.SafGrant(treeUri: 'content://tree/1', volumeId: 'primary'),
+        ];
+      final controller = ScanController(host: host);
+      await controller.refreshCapabilities();
+      expect(controller.photoAccess, domain.PhotoAccessState.fullAccess);
+      expect(controller.sources, hasLength(1));
+      expect(controller.anySourceAvailable, isTrue);
+      expect(controller.safGrants.single.treeUri, 'content://tree/1');
+      expect(controller.phase, ScanPhase.idle);
+      controller.dispose();
+    });
+  });
+
+  group('scan lifecycle', () {
+    test('startScan transitions idle -> starting -> running', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      final phases = <ScanPhase>[];
+      controller.addListener(() => phases.add(controller.phase));
+      final started = await controller.startScan();
+      expect(started, isTrue);
+      expect(controller.phase, ScanPhase.running);
+      expect(controller.sessionId, 'session-1');
+      expect(host.startCalls, 1);
+      expect(phases, contains(ScanPhase.starting));
+      controller.dispose();
+    });
+
+    test('duplicate start is rejected client-side', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      expect(await controller.startScan(), isTrue);
+      expect(await controller.startScan(), isFalse);
+      expect(host.startCalls, 1);
+      controller.dispose();
+    });
+
+    test('bridge error on start surfaces and returns to idle', () async {
+      final host = _FakeHost()
+        ..startError = const RecoveryBridgeException(
+          'scan_already_active',
+          'native already running',
+        );
+      final controller = ScanController(host: host);
+      expect(await controller.startScan(), isFalse);
+      expect(controller.phase, ScanPhase.idle);
+      expect(controller.hasError, isTrue);
+      expect(controller.errorCode, 'scan_already_active');
+      controller.dispose();
+    });
+
+    test('candidate batches accumulate and deduplicate by id', () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      final c1 = domainCandidate(candidateId: 'cand-1');
+      final c2 = domainCandidate(candidateId: 'cand-2');
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [c1, c2]),
+      );
+      // Redelivered batch (at-least-once transport) must not duplicate.
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [c1, c2]),
+      );
+      expect(controller.candidates.map((c) => c.candidateId),
+          ['cand-1', 'cand-2']);
+      controller.dispose();
+    });
+
+    test('progress and source-finished events are recorded per source', () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      controller.onProgress(
+        const domain.ScanProgressEvent(
+          'session-1',
+          sourceId: kSourceId,
+          itemsScanned: 42,
+          candidatesFound: 3,
+        ),
+      );
+      controller.onSourceFinished(
+        domain.SourceFinishedEvent(
+          'session-1',
+          _outcome(kSourceId, domain.SourceScanStatus.completed, emitted: 3),
+        ),
+      );
+      expect(controller.progressBySource[kSourceId]?.itemsScanned, 42);
+      expect(controller.progressBySource[kSourceId]?.candidatesFound, 3);
+      expect(controller.outcomesBySource[kSourceId]?.candidatesEmitted, 3);
+      controller.dispose();
+    });
+
+    test('stale-session events are ignored', () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      controller.onProgress(
+        const domain.ScanProgressEvent(
+          'session-OTHER',
+          sourceId: kSourceId,
+          itemsScanned: 999,
+          candidatesFound: 999,
+        ),
+      );
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-OTHER', [
+          domainCandidate(sessionId: 'session-OTHER'),
+        ]),
+      );
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-OTHER',
+          state: domain.ScanTerminalState.completed,
+          totalCandidates: 5,
+          sources: [],
+          failureReason: domain.FailureReason.none,
+        ),
+      );
+      expect(controller.progressBySource, isEmpty);
+      expect(controller.candidates, isEmpty);
+      expect(controller.phase, ScanPhase.running);
+      expect(controller.terminal, isNull);
+      controller.dispose();
+    });
+
+    test('terminal event finalizes exactly once and frees the slot', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      const terminal = domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 2,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      );
+      controller.onScanTerminated(terminal);
+      expect(controller.phase, ScanPhase.terminated);
+      expect(controller.sessionId, isNull);
+      expect(controller.lastSessionId, 'session-1');
+      // A duplicate/late terminal for the same session is ignored.
+      controller.onScanTerminated(terminal);
+      expect(controller.terminal?.state, domain.ScanTerminalState.completed);
+      // A new scan may start afterwards.
+      expect(await controller.startScan(), isTrue);
+      expect(controller.sessionId, 'session-2');
+      controller.dispose();
+    });
+
+    test('empty-registry FAILED terminal is surfaced honestly', () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      controller.onScanTerminated(
+        domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.failed,
+          totalCandidates: 0,
+          sources: const [],
+          failureReason: domain.FailureReason.sourceFailed,
+          detailCode: 'no_sources_registered',
+        ),
+      );
+      expect(controller.terminal?.state, domain.ScanTerminalState.failed);
+      expect(controller.terminal?.detailCode, 'no_sources_registered');
+      expect(controller.candidates, isEmpty);
+      controller.dispose();
+    });
+
+    test('cancel sets cancelling then terminal cancelled finalizes', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      await controller.cancelScan();
+      expect(controller.phase, ScanPhase.cancelling);
+      expect(host.cancelledSessionId, 'session-1');
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.cancelled,
+          totalCandidates: 0,
+          sources: [],
+          failureReason: domain.FailureReason.userCancelled,
+        ),
+      );
+      expect(controller.phase, ScanPhase.terminated);
+      expect(controller.terminal?.state, domain.ScanTerminalState.cancelled);
+      controller.dispose();
+    });
+
+    test('reconcileDiagnostics finalizes when the terminal event was missed', () async {
+      final host = _FakeHost()
+        ..diagnosticsResult = domainDiagnostics(
+          sessionId: 'session-1',
+          state: domain.ScanTerminalState.failed,
+          failureReason: domain.FailureReason.sourceFailed,
+          detailCode: 'no_sources_registered',
+        );
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      await controller.reconcileDiagnostics();
+      expect(controller.phase, ScanPhase.terminated);
+      expect(controller.terminal?.detailCode, 'no_sources_registered');
+      expect(controller.sessionId, isNull);
+      controller.dispose();
+    });
+
+    test('reconcileDiagnostics while running does not finalize', () async {
+      final host = _FakeHost()
+        ..diagnosticsResult = domainDiagnostics(
+          sessionId: 'session-1',
+          state: domain.ScanTerminalState.running,
+        );
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      await controller.reconcileDiagnostics();
+      expect(controller.phase, ScanPhase.running);
+      expect(controller.lastDiagnostics?.state,
+          domain.ScanTerminalState.running);
+      controller.dispose();
+    });
+
+    test('loadCandidatePage merges without duplicating listed candidates', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(candidateId: 'cand-1'),
+        ]),
+      );
+      host.pageResult = domain.CandidatePage(
+        sessionId: 'session-1',
+        totalMatching: 3,
+        offset: 0,
+        candidates: [
+          domainCandidate(candidateId: 'cand-1'),
+          domainCandidate(candidateId: 'cand-2'),
+          domainCandidate(candidateId: 'cand-3'),
+        ],
+        hasMore: false,
+      );
+      await controller.loadCandidatePage(offset: 0, limit: 50);
+      expect(controller.candidates.map((c) => c.candidateId),
+          ['cand-1', 'cand-2', 'cand-3']);
+      controller.dispose();
+    });
+  });
+
+  group('restore contract shaping', () {
+    test('only eligible candidates are sent, with the session id', () async {
+      final host = _FakeHost()
+        ..restoreResult = const domain.RestoreReport(
+          restoredCount: 0,
+          failedCount: 2,
+          skippedCount: 0,
+          items: [],
+        );
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(candidateId: 'cand-eligible'),
+          domainCandidate(
+            candidateId: 'cand-redundant',
+            restorationEligibility:
+                domain.RestorationEligibility.eligibleRedundant,
+          ),
+          domainCandidate(
+            candidateId: 'cand-ineligible',
+            restorationEligibility:
+                domain.RestorationEligibility.ineligible,
+          ),
+        ]),
+      );
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.partial,
+          totalCandidates: 3,
+          sources: [],
+          failureReason: domain.FailureReason.none,
+        ),
+      );
+      await controller.restoreListedCandidates();
+      expect(host.restoreCalls, 1);
+      expect(host.lastRestoreSessionId, 'session-1');
+      expect(host.lastRestoreIds, ['cand-eligible', 'cand-redundant']);
+      expect(controller.lastRestoreReport?.failedCount, 2);
+      controller.dispose();
+    });
+
+    test('no eligible candidates means no bridge call', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(
+            candidateId: 'cand-existing',
+            restorationEligibility:
+                domain.RestorationEligibility.ineligible,
+            recoveryClass: domain.RecoveryClass.existingMedia,
+          ),
+        ]),
+      );
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.completed,
+          totalCandidates: 1,
+          sources: [],
+          failureReason: domain.FailureReason.none,
+        ),
+      );
+      await controller.restoreListedCandidates();
+      expect(host.restoreCalls, 0);
+      controller.dispose();
+    });
+  });
+}

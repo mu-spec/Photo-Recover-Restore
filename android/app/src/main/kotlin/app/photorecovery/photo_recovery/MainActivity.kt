@@ -1,0 +1,63 @@
+package app.photorecovery.photo_recovery
+
+import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import app.photorecovery.photo_recovery.engine.RecoveryEngine
+import app.photorecovery.photo_recovery.engine.bridge.RecoveryEventBridge
+import app.photorecovery.photo_recovery.engine.bridge.RecoveryHostApi
+import app.photorecovery.photo_recovery.engine.bridge.RecoveryHostApiImpl
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+
+/**
+ * Single-activity host. Owns the [RecoveryEngine] lifecycle and the
+ * Pigeon bridge registration:
+ *  - SAF launcher registered in onCreate (before STARTED, as required);
+ *  - permission results forwarded to the PermissionManager;
+ *  - bridge detached and engine shut down in cleanUpFlutterEngine so no
+ *    listener or coroutine outlives the Flutter engine.
+ */
+class MainActivity : FlutterActivity() {
+
+    private var engine: RecoveryEngine? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val createdEngine = RecoveryEngine.create(applicationContext) { this }
+        engine = createdEngine
+        val safLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult(),
+        ) { result ->
+            createdEngine.safGrantManager.onTreePicked(result.data?.data)
+        }
+        createdEngine.safGrantManager.attachLauncher(safLauncher)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val activeEngine = engine ?: RecoveryEngine.create(applicationContext) { this }
+            .also { engine = it }
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        RecoveryHostApi.setUp(messenger, RecoveryHostApiImpl(activeEngine))
+        activeEngine.coordinator.eventListener = RecoveryEventBridge(messenger)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        RecoveryHostApi.setUp(messenger, null)
+        engine?.shutdown()
+        engine = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        val handled = engine?.permissionManager?.onRequestPermissionsResult(requestCode) ?: false
+        if (!handled) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
+    }
+}

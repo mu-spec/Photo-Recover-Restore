@@ -1,0 +1,405 @@
+// Pigeon schema for Photo Recovery & Restore — Phase 1.
+//
+// This file is the single source of truth for the Flutter <-> Kotlin contract.
+// It contains declarations only (no method bodies). Generated code:
+//   Dart:   lib/bridge/recovery_api.g.dart
+//   Kotlin: android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/bridge/RecoveryApi.g.kt
+// Both sides MUST be generated with the same Pigeon version (30.0.4, pinned in
+// pubspec dev_dependencies). Regenerate after any edit here; never hand-edit
+// the generated files.
+//
+// Design rules:
+//  * No image bytes and no complete result collections cross the bridge.
+//    Candidates move in bounded batches; the Dart side pulls pages on demand.
+//  * Every DTO carries contractVersion = 1 (see recoveryContractVersion).
+//  * Sensitive filesystem paths are never sent for logging; locator URIs are
+//    opaque authorised references used only for preview/restore in later phases.
+import 'package:pigeon/pigeon.dart';
+
+/// Regeneration (from the project root, after `flutter pub get`):
+///   dart run pigeon --input pigeons/recovery_api.dart
+@ConfigurePigeon(
+  PigeonOptions(
+    dartOut: 'lib/bridge/recovery_api.g.dart',
+    kotlinOut: 'android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/bridge/RecoveryApi.g.kt',
+    kotlinOptions: KotlinOptions(
+      package: 'app.photorecovery.photo_recovery.engine.bridge',
+    ),
+    dartPackageName: 'photo_recovery',
+  ),
+)
+
+const int recoveryContractVersion = 1;
+
+// ---------------------------------------------------------------------------
+// Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
+// ---------------------------------------------------------------------------
+
+enum PhotoAccessState {
+  legacyFullAccess,
+  fullAccess,
+  selectedAccess,
+  denied,
+  unsupported,
+}
+
+enum CapabilityStatus {
+  available,
+  limited,
+  denied,
+  unsupported,
+  inaccessible,
+  unmounted,
+}
+
+/// Access planes must never be conflated (see ANDROID_COMPATIBILITY_AND_POLICY
+/// §3.1). [allFilesAccess] and [usbHostMassStorage] are reserved for future,
+/// separately-gated variants and are never granted by the baseline build.
+enum AccessPlane {
+  mediaStore,
+  legacyFileSystem,
+  saf,
+  allFilesAccess,
+  usbHostMassStorage,
+}
+
+enum VolumeState {
+  mounted,
+  mountedReadOnly,
+  unmounted,
+  removed,
+  checking,
+  unknown,
+}
+
+enum SourceDomain {
+  galleryCamera,
+  downloadsSaved,
+  screenshots,
+  messagingShared,
+  cacheThumbnails,
+  sdCardOtherStorage,
+  unknownSource,
+}
+
+/// The five locked recovery classes (PRD §8 / FR-08).
+enum RecoveryClass {
+  verifiedDeleted,
+  possibleSurvivingCopy,
+  cachedOrThumbnail,
+  existingMedia,
+  invalidOrIrrelevant,
+}
+
+enum EvidenceTier {
+  e1MediaStoreTrashed,
+  e2OemBin,
+  e3SurvivingCopy,
+  e4ThumbnailQuality,
+  none,
+}
+
+enum QualityClass { fullSize, thumbnailSize, unknown }
+
+enum ExistingMediaRelationship {
+  none,
+  identicalActiveCopyExists,
+  isActiveMedia,
+}
+
+enum ValidationStatus {
+  pending,
+  valid,
+  invalidStructure,
+  decodeFailed,
+  truncated,
+  unsupportedFormat,
+}
+
+enum CandidateAccessibility {
+  accessible,
+  inaccessible,
+  permissionDenied,
+  volumeUnmounted,
+  sourceUnsupported,
+}
+
+enum RestorationEligibility {
+  eligible,
+  eligibleRedundant,
+  ineligible,
+}
+
+enum RestorationStatus { notRestored, restored, failed, skipped }
+
+enum FailureReason {
+  none,
+  permissionDenied,
+  volumeUnmounted,
+  sourceFailed,
+  invalidImage,
+  decodeFailed,
+  ioError,
+  staleCandidate,
+  hashMismatch,
+  userCancelled,
+  restorationUnavailable,
+  unknown,
+}
+
+enum ImageFormat { jpeg, png, webp, heif, avif, gif, unknown }
+
+enum LocatorKind {
+  mediaStoreUri,
+  filePath,
+  safUri,
+  embeddedInContainer,
+  exifThumbnailOfHost,
+}
+
+enum ScanTerminalState { running, completed, partial, cancelled, failed }
+
+enum SourceScanStatus {
+  completed,
+  failed,
+  skippedNotAuthorised,
+  skippedUnmounted,
+  cancelled,
+}
+
+// ---------------------------------------------------------------------------
+// DTOs
+// ---------------------------------------------------------------------------
+
+class SourceCapabilityDto {
+  SourceCapabilityDto({required this.sourceId, required this.status, required this.plane, this.reasonCode});
+  String sourceId;
+  CapabilityStatus status;
+  AccessPlane plane;
+  String? reasonCode;
+}
+
+class VolumeInfoDto {
+  VolumeInfoDto({required this.volumeId, this.mediaStoreVolumeName, required this.label, required this.isPrimary, required this.isRemovable, required this.isEmulated, required this.state, required this.mediaStoreIndexed, required this.fileSystemReadable, required this.safGranted});
+  String volumeId;
+  String? mediaStoreVolumeName;
+  String label;
+  bool isPrimary;
+  bool isRemovable;
+  bool isEmulated;
+  VolumeState state;
+  bool mediaStoreIndexed;
+  bool fileSystemReadable;
+  bool safGranted;
+}
+
+class CapabilitySnapshotDto {
+  CapabilitySnapshotDto({required this.contractVersion, required this.sdkInt, required this.photoAccess, required this.mediaStoreTrashSupported, required this.allFilesAccessGranted, required this.sources, required this.volumes});
+  int contractVersion;
+  int sdkInt;
+  PhotoAccessState photoAccess;
+  bool mediaStoreTrashSupported;
+  bool allFilesAccessGranted;
+  List<SourceCapabilityDto> sources;
+  List<VolumeInfoDto> volumes;
+}
+
+class PermissionResultDto {
+  PermissionResultDto({required this.photoAccess, required this.fullAccessGranted});
+  PhotoAccessState photoAccess;
+  bool fullAccessGranted;
+}
+
+class SafGrantDto {
+  SafGrantDto({required this.treeUri, this.volumeId});
+  String treeUri;
+  String? volumeId;
+}
+
+class SafRequestResultDto {
+  SafRequestResultDto({required this.granted, this.grant, this.reasonCode});
+  bool granted;
+  SafGrantDto? grant;
+  String? reasonCode;
+}
+
+class ScanRequestDto {
+  ScanRequestDto({required this.contractVersion, this.sourceIds, required this.batchSize, required this.maxConcurrency});
+  int contractVersion;
+  List<String>? sourceIds;
+  int batchSize;
+  int maxConcurrency;
+}
+
+class CandidateDto {
+  CandidateDto({required this.candidateId, required this.sessionId, required this.sourceId, required this.domain, required this.volumeId, required this.locatorKind, this.locatorUri, this.hostLocatorUri, this.containerOffset, this.containerLength, required this.format, this.widthPx, this.heightPx, this.sizeBytes, this.capturedAtEpochMs, required this.discoveredAtEpochMs, required this.evidenceTier, required this.qualityClass, required this.existingMediaRelationship, this.sha256, this.perceptualHash, required this.validationStatus, required this.accessibility, required this.restorationEligibility, required this.restorationStatus, required this.failureReason, required this.recoveryClass, this.displayName, this.exactDuplicateGroupId, this.perceptualGroupId});
+  String candidateId;
+  String sessionId;
+  String sourceId;
+  SourceDomain domain;
+  String volumeId;
+  LocatorKind locatorKind;
+  String? locatorUri;
+  String? hostLocatorUri;
+  int? containerOffset;
+  int? containerLength;
+  ImageFormat format;
+  int? widthPx;
+  int? heightPx;
+  int? sizeBytes;
+  int? capturedAtEpochMs;
+  int discoveredAtEpochMs;
+  EvidenceTier evidenceTier;
+  QualityClass qualityClass;
+  ExistingMediaRelationship existingMediaRelationship;
+  String? sha256;
+  String? perceptualHash;
+  ValidationStatus validationStatus;
+  CandidateAccessibility accessibility;
+  RestorationEligibility restorationEligibility;
+  RestorationStatus restorationStatus;
+  FailureReason failureReason;
+  RecoveryClass recoveryClass;
+  String? displayName;
+  String? exactDuplicateGroupId;
+  String? perceptualGroupId;
+}
+
+class ScanProgressDto {
+  ScanProgressDto({required this.sessionId, required this.sourceId, required this.itemsScanned, required this.candidatesFound, this.messageCode});
+  String sessionId;
+  String sourceId;
+  int itemsScanned;
+  int candidatesFound;
+  String? messageCode;
+}
+
+class CandidateBatchDto {
+  CandidateBatchDto({required this.sessionId, required this.candidates});
+  String sessionId;
+  List<CandidateDto> candidates;
+}
+
+class SourceOutcomeDto {
+  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode});
+  String sessionId;
+  String sourceId;
+  SourceScanStatus status;
+  int candidatesEmitted;
+  FailureReason failureReason;
+  String? detailCode;
+}
+
+class ScanTerminatedDto {
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode});
+  String sessionId;
+  ScanTerminalState state;
+  int totalCandidates;
+  List<SourceOutcomeDto> sources;
+  FailureReason failureReason;
+  String? detailCode;
+}
+
+class DiagnosticsDto {
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode});
+  String sessionId;
+  int contractVersion;
+  ScanTerminalState state;
+  int totalCandidates;
+  int progressEventsDropped;
+  int candidateBatchesDropped;
+  int elapsedMs;
+  List<SourceOutcomeDto> sources;
+  FailureReason failureReason;
+  String? detailCode;
+}
+
+class CandidatePageDto {
+  CandidatePageDto({required this.sessionId, required this.totalMatching, required this.offset, required this.candidates, required this.hasMore});
+  String sessionId;
+  int totalMatching;
+  int offset;
+  List<CandidateDto> candidates;
+  bool hasMore;
+}
+
+class RestoreRequestDto {
+  RestoreRequestDto({required this.sessionId, required this.candidateIds});
+  String sessionId;
+  List<String> candidateIds;
+}
+
+class RestoreItemResultDto {
+  RestoreItemResultDto({required this.candidateId, required this.status, required this.failureReason, this.destinationUri});
+  String candidateId;
+  RestorationStatus status;
+  FailureReason failureReason;
+  String? destinationUri;
+}
+
+class RestoreReportDto {
+  RestoreReportDto({required this.restoredCount, required this.failedCount, required this.skippedCount, required this.items});
+  int restoredCount;
+  int failedCount;
+  int skippedCount;
+  List<RestoreItemResultDto> items;
+}
+
+// ---------------------------------------------------------------------------
+// APIs
+// ---------------------------------------------------------------------------
+
+/// Commands implemented in Kotlin, called from Dart. All work happens off the
+/// main thread; synchronous signatures return immediately with DTOs/state.
+@HostApi()
+abstract class RecoveryHostApi {
+  CapabilitySnapshotDto getCapabilities();
+
+  /// Version-aware runtime permission request (in-context). Suspends until the
+  /// user answers the system dialog, then returns the recomputed state.
+  @async
+  PermissionResultDto requestPhotoAccess();
+
+  List<VolumeInfoDto> getStorageVolumes();
+
+  /// Launches the system SAF tree picker. Suspends until the user picks a
+  /// folder or cancels. Baseline build has no other SAF entry point.
+  @async
+  SafRequestResultDto requestSafTreeAccess();
+
+  List<SafGrantDto> getSafGrants();
+
+  /// Starts a scan and returns its unique session id immediately. Returns an
+  /// error (code `scan_already_running`) when a scan is already active.
+  String startScan(ScanRequestDto request);
+
+  /// True when the session was active and cancellation was requested.
+  bool cancelScan(String sessionId);
+
+  DiagnosticsDto getDiagnostics(String sessionId);
+
+  /// Paginated, domain-filtered access to the retained candidate store.
+  CandidatePageDto getCandidatesPage(
+    String sessionId,
+    SourceDomain? domainFilter,
+    int offset,
+    int limit,
+  );
+
+  /// Restoration contract (Phase 1: typed pipeline against the candidate
+  /// store; byte-copying/un-trash mechanics land in Phases 2 and 8).
+  @async
+  RestoreReportDto restoreCandidates(RestoreRequestDto request);
+}
+
+/// Typed scan-event stream implemented in Dart, called from Kotlin.
+/// Events are notifications; the native candidate store is the source of
+/// truth (the Dart side pulls pages), so a dropped progress event can never
+/// lose candidates.
+@FlutterApi()
+abstract class RecoveryEventApi {
+  void onScanProgress(ScanProgressDto event);
+  void onCandidateBatch(CandidateBatchDto event);
+  void onSourceFinished(SourceOutcomeDto event);
+  void onScanTerminated(ScanTerminatedDto event);
+}
