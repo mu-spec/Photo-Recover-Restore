@@ -149,13 +149,19 @@ itself is deferred to the Phase 15 final consolidated verification; Phase 10 cle
 nothing in the ledger. **Gate:** infrastructure complete and reviewed; no deferred
 check represented as passed.
 
-## Phase 11 — Ultra-premium visual identity
-Identity board (palette/typography/icons/artwork per standards §2) as production assets.
-**Gate:** owner visual approval. *No production screens before this.*
+## Phase 11 — Ultra-premium design system and visual identity
+Implement the permanent charcoal/emerald/champagne identity, centralized Flutter tokens/theme,
+reusable accessible components, category/recovery-evidence semantics, responsive foundations,
+original local launcher mark and representative Home/results/Settings/restoration integration.
+This is a design-foundation phase, not a screen-by-screen redesign. Source implementation and
+prepared tests are documented in `docs/PHASE_11_FINAL_REPORT.md`; build, tests, rendered review,
+physical accessibility and owner visual approval remain unverified/deferred.
+**Gate:** design foundation committed; owner review remains before release.
 
 ## Phase 12 — Production screens & animations
-All screens (standards §4) implemented to approved designs; motion tied to real engine events.
-**Gate:** owner approval per screen + E-12 accessibility pass (owner-run).
+Apply the Phase 11 system across all screens, dialogs and detail sheets; resolve remaining
+feature-local visual values; validate responsive states and motion tied only to real engine events.
+**Gate:** owner review per screen + owner-run accessibility pass. Phase 12 has not started.
 
 ## Phase 13 — Recovery Assistant
 OEM-bin guides (from E-02 evidence), Google Photos rules, SD stop-writing guidance, backup checklist,

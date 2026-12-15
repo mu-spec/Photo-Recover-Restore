@@ -1,4 +1,4 @@
-// Photo Recovery — application entry point.
+// All File Recovery — application entry point.
 //
 // Owns the single ScanController for the app's lifetime (the primary
 // Recovery screen, Settings, and the Engineering Diagnostics destination

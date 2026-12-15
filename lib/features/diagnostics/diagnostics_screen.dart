@@ -33,27 +33,28 @@ class DiagnosticsScreen extends StatelessWidget {
       ),
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: AppSystemBars.overlay,
-        child: ListenableBuilder(
-          listenable: controller,
-          builder: (context, _) => _buildBody(),
+        child: SafeArea(
+          top: false,
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => _buildBody(context),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(BuildContext context) {
     final c = controller;
     final caps = c.capabilities;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: AppSpacing.maxContentWidth),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.screenMargin,
-            8,
-            AppSpacing.screenMargin,
-            28,
-          ),
+    return AppContentFrame(
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(
+          AppLayout.gutterFor(MediaQuery.sizeOf(context).width),
+          AppSpacing.x2,
+          AppLayout.gutterFor(MediaQuery.sizeOf(context).width),
+          AppSpacing.x6,
+        ),
           children: [
             if (c.hasError) ...[
               ErrorBanner(
@@ -284,7 +285,6 @@ class DiagnosticsScreen extends StatelessWidget {
             const SizedBox(height: AppSpacing.tightGap),
             _candidatesList(c),
           ],
-        ),
       ),
     );
   }

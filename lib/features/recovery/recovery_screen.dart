@@ -72,24 +72,27 @@ class RecoveryScreen extends StatelessWidget {
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.screenMargin,
-            12,
-            AppSpacing.screenMargin,
-            24,
+          padding: EdgeInsets.fromLTRB(
+            AppLayout.gutterFor(MediaQuery.sizeOf(context).width),
+            AppSpacing.x3,
+            AppLayout.gutterFor(MediaQuery.sizeOf(context).width),
+            AppSpacing.x6,
           ),
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverToBoxAdapter(
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                        maxWidth: AppSpacing.maxContentWidth),
+                    constraints: BoxConstraints(
+                        maxWidth: AppLayout.contentWidthFor(
+                          MediaQuery.sizeOf(context).width,
+                        ),
+                      ),
                     child: Column(
                       children: [
                         AppHeader(
                           title: 'All File Recovery',
-                          subtitle: 'Recover deleted photos, videos and audio',
+                          subtitle: 'Find accessible photos and other files on this device',
                           onSettings: onOpenSettings,
                         ),
                         const SizedBox(height: 16),
@@ -112,10 +115,10 @@ class RecoveryScreen extends StatelessWidget {
                             c.terminal == null) ...[
                           const SizedBox(height: 16),
                           const EmptyState(
-                            icon: Icons.photo_library_outlined,
+                            icon: RecoveryIcons.restore,
                             title: 'No scan yet',
                             message:
-                                'Recoverable photos, videos and audio will appear '
+                                'Recoverable photos and other supported files will appear '
                                 'here, labelled exactly as found.',
                           ),
                         ],
@@ -131,16 +134,21 @@ class RecoveryScreen extends StatelessWidget {
               ),
               if (c.candidates.isNotEmpty)
                 SliverConstrainedCrossAxis(
-                  maxExtent: AppSpacing.maxContentWidth,
+                  maxExtent: AppLayout.contentWidthFor(
+                    MediaQuery.sizeOf(context).width,
+                  ),
                   sliver: SliverMainAxisGroup(
                     slivers: _candidateSlivers(context, c),
                   ),
                 ),
-              const SliverToBoxAdapter(
+              SliverToBoxAdapter(
                 child: Center(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                        maxWidth: AppSpacing.maxContentWidth),
+                        maxWidth: AppLayout.contentWidthFor(
+                          MediaQuery.sizeOf(context).width,
+                        ),
+                      ),
                     child: Column(
                       children: [
                         SizedBox(height: 14),
@@ -229,7 +237,7 @@ class RecoveryScreen extends StatelessWidget {
         const SectionHeader('Device access'),
         const SizedBox(height: AppSpacing.tightGap),
         SurfacePanel(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x3, vertical: AppSpacing.x3),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -280,54 +288,13 @@ class RecoveryScreen extends StatelessWidget {
     required VoidCallback? onAllow,
     required String allowLabel,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: AppColors.surfaceRaised,
-                borderRadius: AppRadius.smallBorder,
-              ),
-              child: Icon(
-                presentation.icon,
-                size: 19,
-                color: presentation.color,
-              ),
-            ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(presentation.title, style: AppText.body),
-                  const SizedBox(height: 1),
-                  Text(presentation.meaning, style: AppText.secondary),
-                ],
-              ),
-            ),
-          ],
-        ),
-        // Only the in-context permission request belongs here; folder
-        // grants, refresh and storage details live in Settings /
-        // Engineering Diagnostics. Each category asks independently.
-        if (onAllow != null) ...[
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: SecondaryButton(
-              label: allowLabel,
-              icon: Icons.lock_open_outlined,
-              onPressed: onAllow,
-            ),
-          ),
-        ],
-      ],
+    return PermissionAccessRow(
+      icon: presentation.icon,
+      title: presentation.title,
+      description: presentation.meaning,
+      tone: presentation.color,
+      actionLabel: onAllow == null ? null : allowLabel,
+      onAction: onAllow,
     );
   }
 
@@ -404,7 +371,6 @@ class RecoveryScreen extends StatelessWidget {
         const SizedBox(height: 12),
         _categoryEntry(
           c,
-          icon: Icons.photo_library_outlined,
           label: 'Photos',
           scope: ScanScope.photo,
           category: FileCategory.photo,
@@ -412,7 +378,6 @@ class RecoveryScreen extends StatelessWidget {
         const SizedBox(height: 8),
         _categoryEntry(
           c,
-          icon: Icons.video_library_outlined,
           label: 'Videos',
           scope: ScanScope.video,
           category: FileCategory.video,
@@ -420,7 +385,6 @@ class RecoveryScreen extends StatelessWidget {
         const SizedBox(height: 8),
         _categoryEntry(
           c,
-          icon: Icons.audiotrack_outlined,
           label: 'Audio',
           scope: ScanScope.audio,
           category: FileCategory.audio,
@@ -428,7 +392,6 @@ class RecoveryScreen extends StatelessWidget {
         const SizedBox(height: 8),
         _categoryEntry(
           c,
-          icon: Icons.description_outlined,
           label: 'Documents',
           scope: ScanScope.document,
           category: FileCategory.document,
@@ -436,7 +399,6 @@ class RecoveryScreen extends StatelessWidget {
         const SizedBox(height: 8),
         _categoryEntry(
           c,
-          icon: Icons.archive_outlined,
           label: 'Other files',
           scope: ScanScope.other,
           category: FileCategory.archive,
@@ -472,7 +434,7 @@ class RecoveryScreen extends StatelessWidget {
             for (final entry in c.progressBySource.entries.toList()
               ..sort((a, b) => a.key.compareTo(b.key)))
               Padding(
-                padding: const EdgeInsets.only(bottom: 3),
+                padding: const EdgeInsets.only(bottom: AppSpacing.microGap),
                 child: Row(
                   children: [
                     Container(
@@ -499,10 +461,9 @@ class RecoveryScreen extends StatelessWidget {
           const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
-            child: SecondaryButton(
+            child: DestructiveButton(
               label: 'Stop scan',
               icon: Icons.cancel_outlined,
-              color: AppColors.error,
               onPressed:
                   (c.phase == ScanPhase.running || c.phase == ScanPhase.starting)
                       ? c.cancelScan
@@ -531,7 +492,6 @@ class RecoveryScreen extends StatelessWidget {
   /// them in this build, and a dead button would be a false promise.
   Widget _categoryEntry(
     ScanController c, {
-    required IconData icon,
     required String label,
     required ScanScope scope,
     required FileCategory category,
@@ -548,19 +508,23 @@ class RecoveryScreen extends StatelessWidget {
           child: InkWell(
             onTap: scanning ? null : () => _startCategoryScan(c, scope),
             child: Container(
-              constraints: const BoxConstraints(minHeight: 56),
+              constraints: const BoxConstraints(minHeight: AppSize.previewThumb),
               padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  const EdgeInsets.symmetric(horizontal: AppSpacing.x3, vertical: AppSpacing.x2),
               child: Row(
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: AppSize.accessGlyph,
+                    height: AppSize.accessGlyph,
                     decoration: BoxDecoration(
                       color: AppColors.surfaceRaised,
                       borderRadius: AppRadius.smallBorder,
                     ),
-                    child: Icon(icon, size: 20, color: AppColors.accent),
+                    child: Icon(
+                      RecoveryCategoryIcons.forCategory(category),
+                      size: AppIconSize.standard,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -642,7 +606,7 @@ class RecoveryScreen extends StatelessWidget {
       // diagnostics control. Failure codes and scan details remain in
       // Engineering Diagnostics. This never implies recovery succeeded.
       return SurfacePanel(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x3, vertical: AppSpacing.x3),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -685,7 +649,7 @@ class RecoveryScreen extends StatelessWidget {
       // legitimately un-delete does not exist there. Stated plainly, with
       // no claim that the device can never recover photos by other means.
       return SurfacePanel(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x3, vertical: AppSpacing.x3),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -936,7 +900,7 @@ class RecoveryScreen extends StatelessWidget {
             ],
             if (visibleRestorable.isNotEmpty && !c.isScanning) ...[
               const SizedBox(height: AppSpacing.blockGap),
-              SecondaryButton(
+              PrimaryButton(
                 label: c.restoreInFlight
                     ? 'Restoring…'
                     : selectedCount > 0
@@ -1016,7 +980,7 @@ class RecoveryScreen extends StatelessWidget {
         onTap: () => c.setCategoryFilter(value),
         child: Container(
           constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x4),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected ? AppColors.primary : AppColors.surfaceRaised,
@@ -1051,7 +1015,6 @@ class RecoveryScreen extends StatelessWidget {
     ScanController c,
     RecoveryCandidate candidate,
   ) {
-    final (classLabel, classColor) = _classPresentationFor(candidate);
     final meta = [
       _domainLabel(candidate.domain),
       if (candidate.locatorKind == LocatorKind.embeddedInContainer)
@@ -1069,12 +1032,21 @@ class RecoveryScreen extends StatelessWidget {
     ].join(' · ');
     final restoreOutcome = c.restoreResultFor(candidate.candidateId);
     final isRestored = restoreOutcome?.status == RestorationStatus.restored;
+    final restoredPresentation = isRestored
+        ? restorationIntegrityPresentation(
+            actionLabel: 'Restored',
+            state: restoreOutcome!.hashVerificationState,
+          )
+        : null;
     final restorable = c.restorableCandidates
         .any((x) => x.candidateId == candidate.candidateId);
     final displayTitle = candidate.displayName ?? candidate.candidateId;
     final isAudio = candidate.category == FileCategory.audio;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.x3,
+        vertical: AppSpacing.x3,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1085,9 +1057,22 @@ class RecoveryScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(displayTitle, style: AppText.bodySmall),
-                const SizedBox(height: 1),
-                Text(meta, style: AppText.caption),
+                Text(
+                  displayTitle,
+                  style: AppText.fileName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: AppSpacing.microGap),
+                Text(meta, style: AppText.metadata),
+                const SizedBox(height: AppSpacing.x2),
+                RecoveryEvidenceBadge(candidate: candidate),
+                if (!restorable && !isRestored) ...[
+                  const SizedBox(height: AppSpacing.microGap),
+                  RecoveryIntegrityNote(
+                    label: _restorationEligibilityLabel(candidate),
+                  ),
+                ],
                 if (candidate.existingMediaRelationship ==
                     ExistingMediaRelationship.identicalActiveCopyExists) ...[
                   const SizedBox(height: 2),
@@ -1095,7 +1080,7 @@ class RecoveryScreen extends StatelessWidget {
                     isAudio
                         ? 'A copy is still in your library'
                         : 'A copy is still in your gallery',
-                    style: AppText.caption.copyWith(color: AppColors.accent),
+                    style: AppText.caption.copyWith(color: AppColors.textSecondary),
                   ),
                 ],
                 if (candidate.existingMediaRelationship ==
@@ -1112,7 +1097,7 @@ class RecoveryScreen extends StatelessWidget {
                   Text(
                     'Large file — hash is verified at restore',
                     style: AppText.caption.copyWith(
-                      color: AppColors.gold.withValues(alpha: 0.85),
+                      color: AppColors.textSecondary,
                     ),
                   ),
                 ],
@@ -1121,7 +1106,7 @@ class RecoveryScreen extends StatelessWidget {
                   Text(
                     'In trash until ${_expiryLabel(candidate.trashExpiresAtEpochMs!)}',
                     style: AppText.caption.copyWith(
-                      color: AppColors.gold.withValues(alpha: 0.85),
+                      color: AppColors.textSecondary,
                     ),
                   ),
                 ],
@@ -1136,17 +1121,19 @@ class RecoveryScreen extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              StatusPill(
-                label: classLabel,
-                color: classColor,
-                maxWidth: 150,
-              ),
-              const SizedBox(height: 6),
-              if (isRestored)
-                const Icon(
-                  Icons.check_circle_outline,
-                  size: 20,
-                  color: AppColors.success,
+              if (restoredPresentation != null)
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.x3),
+                  child: Semantics(
+                    label: restoredPresentation.label,
+                    child: ExcludeSemantics(
+                      child: Icon(
+                        restoredPresentation.icon,
+                        size: AppIconSize.standard,
+                        color: restoredPresentation.color,
+                      ),
+                    ),
+                  ),
                 )
               else if (restorable)
                 _selectionToggle(c, candidate, displayTitle),
@@ -1176,8 +1163,8 @@ class RecoveryScreen extends StatelessWidget {
           borderRadius: AppRadius.smallBorder,
           onTap: () => _showCandidateDetails(context, c, candidate),
           child: Container(
-            width: 56,
-            height: 56,
+            width: AppSize.previewThumb,
+            height: AppSize.previewThumb,
             decoration: BoxDecoration(
               color: AppColors.surfaceRaised,
               borderRadius: AppRadius.smallBorder,
@@ -1207,8 +1194,8 @@ class RecoveryScreen extends StatelessWidget {
           borderRadius: AppRadius.smallBorder,
           onTap: () => _showCandidateDetails(context, c, candidate),
           child: Container(
-            width: 56,
-            height: 56,
+            width: AppSize.previewThumb,
+            height: AppSize.previewThumb,
             decoration: BoxDecoration(
               color: AppColors.surfaceRaised,
               borderRadius: AppRadius.smallBorder,
@@ -1230,8 +1217,8 @@ class RecoveryScreen extends StatelessWidget {
         borderRadius: AppRadius.smallBorder,
         onTap: () => _showCandidateDetails(context, c, candidate),
         child: Container(
-          width: 56,
-          height: 56,
+          width: AppSize.previewThumb,
+          height: AppSize.previewThumb,
           decoration: BoxDecoration(
             color: AppColors.surfaceRaised,
             borderRadius: AppRadius.smallBorder,
@@ -1250,8 +1237,8 @@ class RecoveryScreen extends StatelessWidget {
                     children: [
                       Image.file(
                         File(preview.filePath!),
-                        width: 56,
-                        height: 56,
+                        width: AppSize.previewThumb,
+                        height: AppSize.previewThumb,
                         fit: BoxFit.cover,
                         errorBuilder: (context, error, stackTrace) =>
                             _unavailablePreviewIcon(),
@@ -1266,14 +1253,14 @@ class RecoveryScreen extends StatelessWidget {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.72),
-                              borderRadius: BorderRadius.circular(4),
+                              color: AppColors.scrim,
+                              borderRadius: AppRadius.tinyBorder,
                             ),
                             child: Text(
                               _durationLabel(candidate.durationMs!),
                               style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
+                                color: AppColors.textPrimary,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -1316,38 +1303,33 @@ class RecoveryScreen extends StatelessWidget {
     RecoveryCandidate candidate,
     String displayTitle,
   ) {
-    final selected = c.isSelected(candidate.candidateId);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: selected
+    return CandidateSelectionControl(
+      selected: c.isSelected(candidate.candidateId),
+      label: c.isSelected(candidate.candidateId)
           ? 'Deselect $displayTitle'
           : 'Select $displayTitle for restore',
-      child: InkWell(
-        borderRadius: AppRadius.pillBorder,
-        onTap: () => c.toggleSelection(candidate.candidateId),
-        child: Container(
-          width: 48,
-          height: 48,
-          alignment: Alignment.center,
-          child: Container(
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-              color: selected ? AppColors.primary : Colors.transparent,
-              border: Border.all(
-                color: selected ? AppColors.primary : AppColors.borderStrong,
-                width: 1.5,
-              ),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: selected
-                ? const Icon(Icons.check, size: 15, color: AppColors.onPrimary)
-                : null,
-          ),
-        ),
-      ),
+      onChanged: () => c.toggleSelection(candidate.candidateId),
     );
+  }
+
+  String _restorationEligibilityLabel(RecoveryCandidate candidate) {
+    if (candidate.accessibility == CandidateAccessibility.permissionDenied) {
+      return 'Unavailable — access is not authorized';
+    }
+    if (candidate.accessibility == CandidateAccessibility.volumeUnmounted) {
+      return 'Unavailable — storage is not connected';
+    }
+    if (candidate.encrypted) return 'Encrypted — contents cannot be restored here';
+    if (candidate.locatorKind == LocatorKind.embeddedInContainer) {
+      return 'Embedded copy — not eligible for restoration';
+    }
+    if (candidate.qualityClass == QualityClass.thumbnailSize) {
+      return 'Reduced-size thumbnail — original quality is not available';
+    }
+    if (candidate.restorationEligibility == RestorationEligibility.ineligible) {
+      return 'Not eligible for restoration';
+    }
+    return 'Restore unavailable for this source';
   }
 
   Widget _restoreOutcomeLine(
@@ -1385,6 +1367,12 @@ class RecoveryScreen extends StatelessWidget {
           Icons.info_outline,
         ),
     };
+    final visual = outcome.status == RestorationStatus.restored
+        ? restorationIntegrityPresentation(
+            actionLabel: text,
+            state: outcome.hashVerificationState,
+          )
+        : (label: text, color: color, icon: icon);
     final destination = _destinationLabel(outcome.destinationUri);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1393,9 +1381,14 @@ class RecoveryScreen extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 5),
-            Flexible(child: Text(text, style: AppText.caption.copyWith(color: color))),
+            Icon(visual.icon, size: AppIconSize.small, color: visual.color),
+            const SizedBox(width: AppSpacing.microGap),
+            Flexible(
+              child: Text(
+                visual.label,
+                style: AppText.caption.copyWith(color: visual.color),
+              ),
+            ),
           ],
         ),
         if (outcome.status == RestorationStatus.restored &&
@@ -1615,7 +1608,7 @@ class RecoveryScreen extends StatelessWidget {
         borderRadius: AppRadius.largeBorder,
         border: Border.all(color: AppColors.border),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x4, vertical: AppSpacing.x4),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1666,6 +1659,12 @@ class RecoveryScreen extends StatelessWidget {
   ) {
     final restoreOutcome = c.restoreResultFor(candidate.candidateId);
     final isRestored = restoreOutcome?.status == RestorationStatus.restored;
+    final restoredPresentation = isRestored
+        ? restorationIntegrityPresentation(
+            actionLabel: 'Restored',
+            state: restoreOutcome!.hashVerificationState,
+          )
+        : null;
     final restorable = c.restorableCandidates
         .any((x) => x.candidateId == candidate.candidateId);
     final displayTitle = candidate.displayName ?? candidate.candidateId;
@@ -1690,7 +1689,7 @@ class RecoveryScreen extends StatelessWidget {
             MediaQuery.of(sheetContext).size.height * 0.92;
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            padding: const EdgeInsets.fromLTRB(AppSpacing.x5, AppSpacing.x4, AppSpacing.x5, AppSpacing.x5),
             child: ConstrainedBox(
               constraints: BoxConstraints(maxHeight: maxSheetHeight),
               child: Column(
@@ -1970,7 +1969,7 @@ class RecoveryScreen extends StatelessWidget {
       height: 160,
       color: AppColors.surfaceRaised,
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x5),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -2101,7 +2100,7 @@ class RecoveryScreen extends StatelessWidget {
           'Preview text of ${candidate.displayName ?? candidate.candidateId}',
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppSpacing.x3),
         decoration: BoxDecoration(
           color: AppColors.surfaceRaised,
           borderRadius: AppRadius.mediumBorder,
@@ -2169,23 +2168,6 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
-  (String, Color) _classPresentationFor(RecoveryCandidate candidate) =>
-      switch (candidate.recoveryClass) {
-        RecoveryClass.verifiedDeleted =>
-          ('Confirmed in Trash', AppColors.success),
-        RecoveryClass.possibleSurvivingCopy =>
-          ('Copy found', AppColors.accent),
-        // Phase 3: cache/thumbnail artifacts carry their true measured
-        // quality. A reduced-size copy is labelled a thumbnail; a
-        // full-size cache copy is labelled a cache copy. Never both.
-        RecoveryClass.cachedOrThumbnail => candidate.qualityClass ==
-                QualityClass.thumbnailSize
-            ? ('Thumbnail copy', AppColors.warning)
-            : ('Cache copy', AppColors.warning),
-        RecoveryClass.existingMedia =>
-          ('Existing ${_kindWord(candidate.category)}', AppColors.neutral),
-        RecoveryClass.invalidOrIrrelevant => ('Invalid', AppColors.error),
-      };
 
   /// Phase 3/4 walk + carving source ids (mirror the Kotlin engine).
   /// Used only to word the empty-result summary honestly when file

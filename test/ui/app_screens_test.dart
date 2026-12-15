@@ -726,8 +726,9 @@ void main() {
             .height,
         greaterThanOrEqualTo(48),
       );
-      // Busy primary shows only the spinner (semantics label aside).
+      // Busy primary keeps a live, explicit state label beside its spinner.
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Starting…'), findsOneWidget);
       expect(find.text('Working'), findsNothing);
       expect(tester.takeException(), isNull);
     },

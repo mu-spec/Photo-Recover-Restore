@@ -9,6 +9,75 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/recovery_models.dart';
 import '../theme/design_tokens.dart';
 
+/// One Material outlined icon family, centralized for recovery semantics.
+abstract final class RecoveryIcons {
+  static const photo = Icons.photo_library_outlined;
+  static const video = Icons.video_library_outlined;
+  static const audio = Icons.audiotrack_outlined;
+  static const document = Icons.description_outlined;
+  static const archive = Icons.archive_outlined;
+  static const otherFile = Icons.insert_drive_file_outlined;
+  static const scan = Icons.search_outlined;
+  static const restore = Icons.restore_outlined;
+  static const trash = Icons.delete_outline;
+  static const cache = Icons.cached;
+  static const thumbnail = Icons.image_outlined;
+  static const embedded = Icons.layers_outlined;
+  static const removableStorage = Icons.sd_card_outlined;
+  static const folder = Icons.folder_open_outlined;
+  static const permission = Icons.lock_open_outlined;
+  static const settings = Icons.settings_outlined;
+  static const search = Icons.search_outlined;
+  static const filter = Icons.tune_outlined;
+  static const select = Icons.check_circle_outline;
+  static const preview = Icons.visibility_outlined;
+  static const share = Icons.share_outlined;
+  static const open = Icons.open_in_new_outlined;
+  static const security = Icons.shield_outlined;
+  static const information = Icons.info_outline;
+  static const warning = Icons.warning_amber_outlined;
+  static const error = Icons.error_outline;
+  static const success = Icons.check_circle_outline;
+}
+
+/// Shared icon lookup for the five supported product categories.
+abstract final class RecoveryCategoryIcons {
+  static IconData forCategory(FileCategory category) => switch (category) {
+        FileCategory.photo => RecoveryIcons.photo,
+        FileCategory.video => RecoveryIcons.video,
+        FileCategory.audio => RecoveryIcons.audio,
+        FileCategory.document => RecoveryIcons.document,
+        FileCategory.archive => RecoveryIcons.archive,
+        FileCategory.other => RecoveryIcons.otherFile,
+      };
+}
+
+/// Centered content frame with a responsive maximum width. Callers own
+/// outer gutters and scrolling; this widget only constrains line length.
+class AppContentFrame extends StatelessWidget {
+  const AppContentFrame({
+    super.key,
+    required this.child,
+    this.maxWidth,
+  });
+
+  final Widget child;
+  final double? maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: maxWidth ?? AppLayout.contentWidthFor(width),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
 // -- status colour mapping ------------------------------------------------------
 
 Color capabilityStatusColor(CapabilityStatus status) => switch (status) {
@@ -30,13 +99,12 @@ Color terminalStateColor(ScanTerminalState state) => switch (state) {
 
 // -- brand / header ---------------------------------------------------------------
 
-/// Compact app mark: gold photo glyph in a hairline-bordered raised
-/// tile. The tile carries a whisper-quiet diagonal gradient (raised ->
+/// Compact universal recovery mark in a hairline-bordered raised tile. The tile carries a whisper-quiet diagonal gradient (raised ->
 /// surface) instead of a flat fill, and a stronger hairline than body
 /// panels, so the mark reads as a deliberate brand element at 44dp
 /// without competing with the hero artwork below it.
 class AppLogoMark extends StatelessWidget {
-  const AppLogoMark({super.key, this.size = 44});
+  const AppLogoMark({super.key, this.size = AppSize.brandMark});
 
   final double size;
 
@@ -51,14 +119,16 @@ class AppLogoMark extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [AppColors.surfaceRaised, AppColors.surface],
         ),
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: AppRadius.mediumBorder,
         border: Border.all(color: AppColors.borderStrong),
       ),
       alignment: Alignment.center,
-      child: Icon(
-        Icons.photo_library_outlined,
-        size: size * 0.5,
-        color: AppColors.gold,
+      child: ExcludeSemantics(
+        child: Icon(
+          Icons.restore_page_outlined,
+          size: size * 0.5,
+          color: AppColors.gold,
+        ),
       ),
     );
   }
@@ -86,19 +156,22 @@ class AppHeader extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         const AppLogoMark(),
-        const SizedBox(width: 13),
+        const SizedBox(width: AppSpacing.x3),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                title,
-                style: AppText.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: AppText.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: AppSpacing.microGap),
               Text(
                 subtitle,
                 style: AppText.subtitle,
@@ -109,24 +182,11 @@ class AppHeader extends StatelessWidget {
           ),
         ),
         if (onSettings != null) ...[
-          const SizedBox(width: 8),
-          IconButton(
+          const SizedBox(width: AppSpacing.x2),
+          IconActionButton(
+            icon: RecoveryIcons.settings,
+            label: 'Settings',
             onPressed: onSettings,
-            icon: const Icon(Icons.settings_outlined, size: 21),
-            style: IconButton.styleFrom(
-              backgroundColor: AppColors.surfaceRaised,
-              foregroundColor: AppColors.textSecondary,
-              side: const BorderSide(color: AppColors.borderStrong),
-              minimumSize: const Size(
-                AppSpacing.minTouchTarget,
-                AppSpacing.minTouchTarget,
-              ),
-              padding: EdgeInsets.zero,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(13),
-              ),
-            ),
-            tooltip: 'Settings',
           ),
         ],
       ],
@@ -150,7 +210,10 @@ class SectionHeader extends StatelessWidget {
         Expanded(
           // Wraps (never ellipsizes) when narrow / text-scaled: section
           // headings stay fully readable at 320dp with 200% scaling.
-          child: Text(title.toUpperCase(), style: AppText.sectionHeader),
+          child: Semantics(
+            header: true,
+            child: Text(title.toUpperCase(), style: AppText.sectionHeader),
+          ),
         ),
         ?trailing,
       ],
@@ -205,7 +268,7 @@ class InfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.x1),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -255,20 +318,20 @@ class StatusPill extends StatelessWidget {
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x2, vertical: AppSpacing.x1),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.13),
+          color: color.withValues(alpha: AppOpacity.tint),
           borderRadius: AppRadius.pillBorder,
-          border: Border.all(color: color.withValues(alpha: 0.4)),
+          border: Border.all(color: color.withValues(alpha: AppOpacity.outlineTint)),
         ),
         child: Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 7,
-          runSpacing: 2,
+          spacing: AppSpacing.x2,
+          runSpacing: AppSpacing.microGap / 2,
           children: [
             Container(
-              width: 7,
-              height: 7,
+              width: AppSize.statusDot,
+              height: AppSize.statusDot,
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
             Text(
@@ -286,6 +349,187 @@ class StatusPill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Evidence label that never turns a surviving copy or thumbnail into a
+/// success claim. Color is paired with a distinct icon and literal text.
+class RecoveryEvidenceBadge extends StatelessWidget {
+  const RecoveryEvidenceBadge({super.key, required this.candidate});
+
+  final RecoveryCandidate candidate;
+
+  ({String label, Color color, IconData icon}) get presentation {
+    return switch (candidate.recoveryClass) {
+      RecoveryClass.verifiedDeleted =>
+        candidate.evidenceTier == EvidenceTier.e1MediaStoreTrashed
+            ? (label: 'Confirmed in Trash', color: AppColors.success, icon: RecoveryIcons.trash)
+            : (label: 'Trash status unverified', color: AppColors.warning, icon: RecoveryIcons.warning),
+      RecoveryClass.possibleSurvivingCopy =>
+        (label: 'Copy found', color: AppColors.textSecondary, icon: Icons.content_copy_outlined),
+      RecoveryClass.cachedOrThumbnail =>
+        candidate.qualityClass == QualityClass.thumbnailSize
+            ? (label: 'Thumbnail copy', color: AppColors.warning, icon: RecoveryIcons.thumbnail)
+            : (label: 'Cache copy', color: AppColors.warning, icon: RecoveryIcons.cache),
+      RecoveryClass.existingMedia =>
+        (label: 'Existing file', color: AppColors.neutral, icon: RecoveryIcons.information),
+      RecoveryClass.invalidOrIrrelevant =>
+        (label: 'Not validated', color: AppColors.error, icon: RecoveryIcons.error),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = presentation;
+    return Semantics(
+      label: state.label,
+      child: ExcludeSemantics(
+        child: Container(
+          constraints: const BoxConstraints(minHeight: AppSize.statusBadgeMinHeight),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x2, vertical: AppSpacing.x1),
+          decoration: BoxDecoration(
+            color: state.color.withValues(alpha: AppOpacity.tint),
+            borderRadius: AppRadius.smallBorder,
+            border: Border.all(color: state.color.withValues(alpha: AppOpacity.outlineTint)),
+          ),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.x1,
+            runSpacing: AppSpacing.microGap / 2,
+            children: [
+              Icon(state.icon, size: AppIconSize.small, color: state.color),
+              Text(
+                state.label,
+                style: AppText.caption.copyWith(
+                  color: state.color,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Consistent settings/navigation row with a full 48dp target.
+class AppNavigationRow extends StatelessWidget {
+  const AppNavigationRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.tone = AppColors.textSecondary,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final Color tone;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: '$title. $subtitle',
+        onTap: onTap,
+        child: ExcludeSemantics(
+          child: Material(
+            color: AppColors.surface,
+            borderRadius: AppRadius.mediumBorder,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: AppRadius.mediumBorder,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: AppSize.navigationRowMinHeight),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.x4,
+                  vertical: AppSpacing.x3,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: AppRadius.mediumBorder,
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Icon(icon, size: AppIconSize.large, color: tone),
+                    const SizedBox(width: AppSpacing.x3),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(title, style: AppText.bodySmall),
+                          Text(subtitle, style: AppText.caption),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.x2),
+                    const Icon(
+                      Icons.chevron_right,
+                      size: AppIconSize.standard,
+                      color: AppColors.textMuted,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Truthful treatment for restoration outcomes with an independent hash state.
+({String label, Color color, IconData icon}) restorationIntegrityPresentation({
+  required String actionLabel,
+  required HashVerificationState state,
+}) => switch (state) {
+      HashVerificationState.verified => (
+          label: actionLabel,
+          color: AppColors.success,
+          icon: RecoveryIcons.success,
+        ),
+      HashVerificationState.mismatch => (
+          label: '$actionLabel · integrity check failed',
+          color: AppColors.error,
+          icon: RecoveryIcons.error,
+        ),
+      _ => (
+          label: '$actionLabel · integrity not verified',
+          color: AppColors.warning,
+          icon: RecoveryIcons.information,
+        ),
+    };
+
+/// Neutral integrity note for states that need explanation without
+/// implying either failure or successful recovery.
+class RecoveryIntegrityNote extends StatelessWidget {
+  const RecoveryIntegrityNote({
+    super.key,
+    required this.label,
+    this.icon = Icons.info_outline,
+    this.color = AppColors.textSecondary,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: ExcludeSemantics(
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.microGap,
+            children: [
+              Icon(icon, size: AppIconSize.small, color: color),
+              Text(label, style: AppText.caption.copyWith(color: color)),
+            ],
+          ),
+        ),
+      );
 }
 
 // -- buttons --------------------------------------------------------------------------
@@ -349,39 +593,82 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final child = busy
-        ? const SizedBox(
-            width: 19,
-            height: 19,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.2,
-              color: AppColors.onPrimary,
-            ),
+        ? const Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.x2,
+            children: [
+              SizedBox(
+                width: 19,
+                height: 19,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: AppColors.onPrimary,
+                ),
+              ),
+              Text('Starting…', style: AppText.button),
+            ],
           )
         : _ButtonLabel(
             label: label,
             icon: icon,
-            style: AppText.button,
-            iconSize: 21,
-            gap: 10,
+            style: onPressed == null
+                ? AppText.button.copyWith(color: AppColors.disabledForeground)
+                : AppText.button,
+            iconSize: AppIconSize.standard,
+            iconColor: onPressed == null ? AppColors.disabledForeground : null,
+            gap: AppSpacing.x2,
           );
     return Semantics(
       button: true,
       enabled: onPressed != null && !busy,
+      liveRegion: busy,
+      value: busy ? 'In progress' : null,
       label: label,
       child: ElevatedButton(
         onPressed: busy ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.onPrimary,
-          disabledBackgroundColor: AppColors.surfaceRaised,
-          disabledForegroundColor: AppColors.textMuted,
-          elevation: 0,
-          overlayColor: AppColors.primaryPressed.withValues(alpha: 0.28),
-          minimumSize: const Size(double.infinity, AppSpacing.buttonHeight),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+        style: ButtonStyle(
+          backgroundColor: busy
+              ? const WidgetStatePropertyAll(AppColors.primary)
+              : WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return AppColors.disabledSurface;
+            }
+            if (states.contains(WidgetState.pressed)) {
+              return AppColors.primaryPressed;
+            }
+            return AppColors.primary;
+          }),
+          foregroundColor: busy
+              ? const WidgetStatePropertyAll(AppColors.onPrimary)
+              : WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return AppColors.disabledForeground;
+            }
+            if (states.contains(WidgetState.pressed)) {
+              return AppColors.onPrimaryPressed;
+            }
+            return AppColors.onPrimary;
+          }),
+          elevation: const WidgetStatePropertyAll(AppElevation.surface),
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return AppColors.focus.withValues(alpha: AppOpacity.focusFill);
+            }
+            if (states.contains(WidgetState.hovered)) {
+              return AppColors.focus.withValues(alpha: AppOpacity.subtle);
+            }
+            return Colors.transparent;
+          }),
+          minimumSize: const WidgetStatePropertyAll(
+            Size(double.infinity, AppSpacing.buttonHeight),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
+          ),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+          ),
         ),
         child: child,
       ),
@@ -406,16 +693,21 @@ class SecondaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = color ?? AppColors.textPrimary;
+    final foreground = onPressed == null
+        ? AppColors.disabledForeground
+        : color ?? AppColors.textPrimary;
     return OutlinedButton(
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
         foregroundColor: foreground,
         backgroundColor: Colors.transparent,
-        side: BorderSide(color: color?.withValues(alpha: 0.55) ?? AppColors.borderStrong),
+        side: BorderSide(color: color?.withValues(alpha: AppOpacity.outlineStrong) ?? AppColors.borderStrong),
+        disabledForegroundColor: AppColors.disabledForeground,
+        overlayColor: AppColors.pressedOverlay,
+        focusColor: AppColors.focus,
         minimumSize: const Size(0, AppSpacing.buttonHeightCompact),
         shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x4, vertical: AppSpacing.x3),
         textStyle: AppText.buttonSecondary,
       ),
       child: _ButtonLabel(
@@ -428,6 +720,212 @@ class SecondaryButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Accessible one-line permission explanation with an optional honest
+/// action. The icon is decorative because title and meaning carry the state.
+class PermissionAccessRow extends StatelessWidget {
+  const PermissionAccessRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.tone,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final Color tone;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ExcludeSemantics(
+                  child: Container(
+                    width: AppSize.accessGlyph,
+                    height: AppSize.accessGlyph,
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceRaised,
+                      borderRadius: AppRadius.smallBorder,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(icon, size: AppIconSize.standard, color: tone),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.x3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: AppText.body),
+                      const SizedBox(height: AppSpacing.microGap),
+                      Text(description, style: AppText.secondary),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: AppSpacing.x2),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SecondaryButton(
+                  label: actionLabel!,
+                  icon: RecoveryIcons.permission,
+                  onPressed: onAction,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+}
+
+/// 48dp icon-only action with a tooltip and an explicit semantic label.
+class IconActionButton extends StatelessWidget {
+  const IconActionButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.selected = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        onPressed: onPressed,
+        tooltip: label,
+        isSelected: selected,
+        icon: Icon(icon),
+        selectedIcon: Icon(icon),
+        style: IconButton.styleFrom(
+          foregroundColor: selected ? AppColors.primary : AppColors.textSecondary,
+          disabledForegroundColor: AppColors.disabledForeground,
+          overlayColor: AppColors.pressedOverlay,
+          focusColor: AppColors.focus,
+          backgroundColor: selected
+              ? AppColors.primary.withValues(alpha: AppOpacity.tint)
+              : AppColors.surfaceRaised,
+          side: BorderSide(
+            color: selected ? AppColors.primary : AppColors.borderStrong,
+          ),
+          minimumSize: const Size(
+            AppSpacing.minTouchTarget,
+            AppSpacing.minTouchTarget,
+          ),
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
+        ),
+      );
+}
+
+/// Accessible selection control for independent file candidates.
+class CandidateSelectionControl extends StatelessWidget {
+  const CandidateSelectionControl({
+    super.key,
+    required this.selected,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final bool selected;
+  final String label;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        checkbox: true,
+        checked: selected,
+        label: label,
+        onTap: onChanged,
+        child: ExcludeSemantics(
+          child: InkWell(
+            onTap: onChanged,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: AppSpacing.minTouchTarget,
+              height: AppSpacing.minTouchTarget,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: AppMotion.durationFor(context, AppMotion.short),
+                  curve: AppMotion.standardCurve,
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: selected ? AppColors.selected : Colors.transparent,
+                    border: Border.all(
+                      color: selected ? AppColors.selected : AppColors.borderStrong,
+                      width: AppStroke.emphasized,
+                    ),
+                    borderRadius: AppRadius.smallBorder,
+                  ),
+                  child: selected
+                      ? const Icon(Icons.check, size: AppIconSize.small, color: AppColors.onPrimary)
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Restrained destructive/stop action; never styled as a recovery success.
+class DestructiveButton extends StatelessWidget {
+  const DestructiveButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.error,
+          disabledForegroundColor: AppColors.disabledForeground,
+          overlayColor: AppColors.pressedOverlay,
+          focusColor: AppColors.focus,
+          side: BorderSide(
+            color: AppColors.error.withValues(alpha: AppOpacity.outlineStrong),
+          ),
+          minimumSize: const Size(0, AppSpacing.buttonHeightCompact),
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
+        ),
+        child: _ButtonLabel(
+          label: label,
+          icon: icon,
+          iconColor: onPressed == null
+              ? AppColors.disabledForeground
+              : AppColors.error,
+          style: AppText.buttonSecondary.copyWith(
+            color: onPressed == null
+                ? AppColors.disabledForeground
+                : AppColors.error,
+          ),
+        ),
+      );
 }
 
 /// Compact text action for inline affordances (Grant folder, View diagnostics).
@@ -451,17 +949,24 @@ class TextActionButton extends StatelessWidget {
       onPressed: onPressed,
       style: TextButton.styleFrom(
         foregroundColor: color,
+        disabledForegroundColor: AppColors.disabledForeground,
+        overlayColor: AppColors.pressedOverlay,
+        focusColor: AppColors.focus,
         minimumSize: const Size(0, AppSpacing.minTouchTarget),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x2, vertical: AppSpacing.x2),
+        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
       child: _ButtonLabel(
         label: label,
         icon: icon,
-        iconSize: 17,
-        iconColor: color,
-        gap: 6,
-        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+        iconSize: AppIconSize.small,
+        iconColor: onPressed == null ? AppColors.disabledForeground : color,
+        gap: AppSpacing.x1,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: onPressed == null ? AppColors.disabledForeground : color,
+        ),
       ),
     );
   }
@@ -486,17 +991,19 @@ class ErrorBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(AppSpacing.x3),
       decoration: BoxDecoration(
-        color: AppColors.error.withValues(alpha: 0.1),
+        color: AppColors.error.withValues(alpha: AppOpacity.tint),
         borderRadius: AppRadius.mediumBorder,
-        border: Border.all(color: AppColors.error.withValues(alpha: 0.45)),
+        border: Border.all(
+          color: AppColors.error.withValues(alpha: AppOpacity.alertBorder),
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Icon(Icons.error_outline, size: 20, color: AppColors.error),
-          const SizedBox(width: 11),
+          const SizedBox(width: AppSpacing.x3),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -504,13 +1011,11 @@ class ErrorBanner extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: 13.5,
+                  style: AppText.bodySmall.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: AppSpacing.microGap),
                 Text(message, style: AppText.secondary),
                 if (onRetry != null)
                   Align(
@@ -548,31 +1053,29 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.x4, horizontal: AppSpacing.x3),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 46,
-            height: 46,
+            width: AppSize.stateGlyph,
+            height: AppSize.stateGlyph,
             decoration: BoxDecoration(
               color: AppColors.surface,
               shape: BoxShape.circle,
               border: Border.all(color: AppColors.border),
             ),
-            child: Icon(icon, size: 22, color: AppColors.textSecondary),
+            child: ExcludeSemantics(
+              child: Icon(icon, size: AppIconSize.large, color: AppColors.textSecondary),
+            ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.x2),
           Text(
             title,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
+            style: AppText.sectionTitle,
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpacing.x1),
           Text(
             message,
             style: AppText.secondary,
@@ -600,8 +1103,8 @@ class ScanProgressBar extends StatelessWidget {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (reduceMotion) {
       return const SizedBox(
-        width: 76,
-        height: 76,
+        width: AppSize.scanIndicator,
+        height: AppSize.scanIndicator,
         child: Center(
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -612,11 +1115,11 @@ class ScanProgressBar extends StatelessWidget {
               ),
             ),
             child: SizedBox(
-              width: 76,
-              height: 76,
+              width: AppSize.scanIndicator,
+              height: AppSize.scanIndicator,
               child: Icon(
-                Icons.photo_library_outlined,
-                size: 30,
+                RecoveryIcons.restore,
+                size: AppIconSize.hero,
                 color: AppColors.textMuted,
               ),
             ),
@@ -625,8 +1128,8 @@ class ScanProgressBar extends StatelessWidget {
       );
     }
     return const SizedBox(
-      width: 76,
-      height: 76,
+      width: AppSize.scanIndicator,
+      height: AppSize.scanIndicator,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -637,8 +1140,8 @@ class ScanProgressBar extends StatelessWidget {
           ),
           Center(
             child: Icon(
-              Icons.photo_library_outlined,
-              size: 30,
+              RecoveryIcons.restore,
+              size: AppIconSize.hero,
               color: AppColors.accent,
             ),
           ),

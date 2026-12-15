@@ -29,26 +29,27 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Settings')),
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: AppSystemBars.overlay,
-        child: ListenableBuilder(
-          listenable: controller,
-          builder: (context, _) => _buildBody(),
+        child: SafeArea(
+          top: false,
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => _buildBody(context),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(BuildContext context) {
     final c = controller;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: AppSpacing.maxContentWidth),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.screenMargin,
-            8,
-            AppSpacing.screenMargin,
-            24,
-          ),
+    return AppContentFrame(
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(
+          AppLayout.gutterFor(MediaQuery.sizeOf(context).width),
+          AppSpacing.x2,
+          AppLayout.gutterFor(MediaQuery.sizeOf(context).width),
+          AppSpacing.x6,
+        ),
           children: [
             const SectionHeader('Access & storage'),
             const SizedBox(height: AppSpacing.tightGap),
@@ -129,63 +130,15 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
           ],
-        ),
       ),
     );
   }
 
-  Widget _diagnosticsRow() {
-    return Semantics(
-      button: true,
-      label: 'Engineering diagnostics',
-      child: InkWell(
+  Widget _diagnosticsRow() => AppNavigationRow(
+        icon: Icons.analytics_outlined,
+        title: 'Engineering diagnostics',
+        subtitle: 'API level, storage volumes, session details',
+        tone: AppColors.gold,
         onTap: onOpenDiagnostics,
-        borderRadius: AppRadius.largeBorder,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: AppRadius.largeBorder,
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceRaised,
-                  borderRadius: AppRadius.smallBorder,
-                ),
-                child: const Icon(
-                  Icons.analytics_outlined,
-                  size: 19,
-                  color: AppColors.gold,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Engineering diagnostics', style: AppText.bodySmall),
-                    Text(
-                      'API level, storage volumes, session details',
-                      style: AppText.caption,
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(
-                Icons.chevron_right,
-                size: 19,
-                color: AppColors.textMuted,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+      );
 }

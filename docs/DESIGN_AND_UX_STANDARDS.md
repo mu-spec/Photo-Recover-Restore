@@ -1,15 +1,17 @@
 # DESIGN AND UX STANDARDS
 
-> **Phase:** 0 — standards only. **No final screens or production UI are designed/built in
-> Phase 0.** Final screen designs require explicit visual approval by the project owner
-> before production implementation (Roadmap step 13 gate).
-> **Expansion amendment (2026-12-14):** §11 adds multi-category home/results planning
-> (no screens implemented in the planning step).
-> **Direction (locked, owner-approved reference):** charcoal · emerald · restrained
-> champagne gold. This supersedes the earlier midnight-navy / electric-blue direction
-> (retired in the Phase 1 visual-identity upgrade; historical notes in
-> PHASE_1_FINAL_REPORT.md predate it).
-
+> **Status (Phase 11):** Permanent charcoal · emerald · champagne-gold identity,
+> centralized Flutter tokens/theme, reusable design-system components, truthful
+> recovery-evidence semantics, responsive foundations and representative Home,
+> result, Settings and restoration integration are now implemented in source.
+> Phase 11 is a design-foundation phase, not the full screen-by-screen redesign.
+> Phase 12 applies and audits the system across every production screen.
+> **Visual rendering, accessibility services, build and tests remain unverified.**
+> **Direction (owner-specified):** charcoal · emerald · restrained champagne gold.
+> Earlier navy/blue directions and Phase 0/photo-only planning notes below are
+> historical and superseded where they conflict with this current identity and
+> the all-file product. Detailed Phase 11 implementation truth is in
+> `docs/PHASE_11_DESIGN_SYSTEM.md`.
 ---
 
 ## 1. Design promise
@@ -40,8 +42,8 @@ reference as guidance (never as a flattened background image).
 
 ## 3. Layout & navigation
 
-- **One primary action:** “Recover Photos” dominates Home. No secondary scan-type choices,
-  no feature carousel, no cross-promotion tiles.
+- **One primary action:** “Recover All Files” dominates Home. Quiet, independently
+  accessible category actions follow it; no feature carousel or cross-promotion tiles.
 - Bottom navigation (max 3–4 destinations): **Recover** · **Recovered** (history) ·
   **Assistant** · (Settings folded into Assistant/overflow if needed). Results appear as a
   pushed flow from Recover, not a tab.
@@ -61,10 +63,10 @@ reference as guidance (never as a flattened background image).
 ## 4. Screen-by-screen standards (content requirements, not final designs)
 
 ### 4.1 Home / Recover entry
-- Compact branded header (gold photo mark, “Photo Recovery”, one short subtitle line) with a refined **Settings** gear — the only header action.
+- Compact branded header (restrained gold recovery mark, “All File Recovery”, one short honest subtitle) with a refined **Settings** action — the only header action.
 - Premium photographic hero (bundled licensed landscapes: backdrop + overlapping framed photos + emerald recovery badge) with a short, honest introductory line. Reference-image counts/percentages/times are illustrative only and are never shipped as data.
 - Compact photo-access panel: one icon + one honest state title and meaning line in plain customer language (e.g. “Photo access enabled” / “Ready to search accessible photos.”) — Android-specific terminology (legacy grants, API levels, volume identities) belongs only in Engineering Diagnostics, and photo access must never be described as unrestricted device-storage access. No duplicated status pill, no storage summary, no SAF/refresh controls. The only in-context action is **Allow photo access** when access is denied/selected. No permission wall at cold start.
-- Single prominent emerald **Recover Photos** button — the centre of the screen — plus the subtle offline-privacy caption and immediately-understood idle/scanning/terminal/empty states.
+- Single prominent emerald **Recover All Files** button, followed by quiet category actions for genuinely supported categories, plus the subtle offline-privacy caption and honest idle/scanning/terminal/empty states.
 - Quiet secondary links (future): Restoration history · Recovery Assistant. Nothing else competes. In Phase 1 (no recovery sources registered) the scan ends in a compact honest “Recovery is under development” informational panel (plain hairline surface, one sentence, no failure-code exposition and no diagnostics control on the customer surface); the home surface must never imply recovery is already available.
 
 ### 4.2 In-context permission moment
@@ -162,9 +164,12 @@ visual density is compact.
 
 ## 11. Expansion UX planning — all file categories (amendment 2026-12-14)
 
-Planning only; no screens are built in this step. The charcoal/emerald/
-restrained-gold identity, tokenised components and premium-restraint rules above
-are unchanged — categories are *content*, not a new identity.
+Original 2026-12-14 planning amendment, partially realized by Phase 11's
+shared category icons, multi-category primary action and evidence components.
+Phase 12 still owns comprehensive screen-by-screen application. The
+charcoal/emerald/restrained-gold identity is unchanged — categories are
+*content*, not a new identity. This history is not evidence that every planned
+category-specific interaction has shipped.
 
 ### 11.1 Home (information hierarchy)
 - Primary action: **Recover All Files** (one unified scan across authorised
@@ -209,3 +214,17 @@ No fake “deep scan” percentage theatre; no audio autoplay; no document
 badge implying a format was validated when only listed. Category icons must be
 one consistent set (line style), drawn from the existing system — no emoji, no
 stock icon packs.
+
+
+## 12. Phase 11 implementation baseline
+
+The authoritative implementation is `lib/theme/design_tokens.dart`,
+`lib/theme/app_theme.dart` and `lib/components/app_components.dart`. New
+features consume semantic tokens and ThemeData; remaining legacy feature-local
+spacing/icon literals identified in Phase 11's design audit are explicitly
+assigned to Phase 12 migration rather than being described as fully centralized.
+Use `RecoveryEvidenceBadge` for candidate classification, `PermissionAccessRow`
+for permission meaning, `CandidateSelectionControl` for selection, and
+`PrimaryButton` for context-primary recovery/restoration actions. Do not create
+a second palette or reintroduce photo-only labels. See
+`docs/PHASE_11_DESIGN_SYSTEM.md` for exact inventories and Phase 12 gates.
