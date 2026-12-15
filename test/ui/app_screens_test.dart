@@ -200,6 +200,21 @@ Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
 Future<void> _scrollToText(WidgetTester tester, String text) =>
     _scrollToFinder(tester, find.text(text));
 
+/// Scrolls upward until [finder] is hittable. For widgets above the
+/// current viewport (e.g. filter chips after scrolling down to the
+/// last result row): lazily built list children may not exist yet,
+/// so ensureVisible alone would fail on an unbuilt widget — the
+/// negative-delta scroll constructs them on the way.
+Future<void> _scrollUpToFinder(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(
+    finder,
+    -120,
+    scrollable: find.byType(Scrollable).first,
+    maxScrolls: 200,
+  );
+  await tester.pump();
+}
+
 /// Pumps the home screen at a given width/scale, starts a scan via the
 /// real primary action, and returns the controller.
 ///
@@ -1668,7 +1683,8 @@ void main() {
 
       // Filtering to Documents hides the photo — and with it the only
       // restorable candidate, so no restore action is offered.
-      await tester.ensureVisible(
+      await _scrollUpToFinder(
+        tester,
         find.bySemanticsLabel('Show Documents results'),
       );
       await tester.tap(find.bySemanticsLabel('Show Documents results'));
@@ -1679,7 +1695,8 @@ void main() {
       expect(find.textContaining('Restore'), findsNothing);
 
       // Filtering back to Photos restores the photo and its action.
-      await tester.ensureVisible(
+      await _scrollUpToFinder(
+        tester,
         find.bySemanticsLabel('Show Photos results'),
       );
       await tester.tap(find.bySemanticsLabel('Show Photos results'));
@@ -1700,14 +1717,17 @@ void main() {
   // restoration eligibility. Verified at every phone width and text
   // scale without enlarging the test viewport to hide defects.
 
-  Future<void> _scrollSheetTo(WidgetTester tester, String text) async {
+  Future<void> scrollSheetTo(WidgetTester tester, String text) async {
+    final sheetScrollable = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.byType(Scrollable),
+    );
     await tester.scrollUntilVisible(
       find.textContaining(text),
       120,
-      scrollable: find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.byType(Scrollable),
-      ),
+      scrollable: sheetScrollable.evaluate().isEmpty
+          ? find.byType(SingleChildScrollView)
+          : sheetScrollable,
       maxScrolls: 200,
     );
     await tester.pump();
@@ -1744,14 +1764,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<ScanController> _sheetHost(
+  Future<ScanController> sheetHost(
     WidgetTester tester, {
     required double width,
     required double scale,
     _FakeHost? host,
   }) async {
     _setView(tester, Size(width, 640));
-    final controller = await _loadedController(host ?? _FakeHost());
+    final fakeHost = host ?? _FakeHost();
+    final controller = await _loadedController(fakeHost);
     await tester.pumpWidget(
       _responsiveApp(
         textScale: scale,
@@ -1763,6 +1784,17 @@ void main() {
       ),
     );
     await tester.pump();
+    // Start a real scan through the primary action so the controller
+    // holds a session. Seeded batches/terminals are dropped unless
+    // their session is current (ScanController._isCurrentSession),
+    // which is why these helpers must never seed before a scan
+    // starts — the Round 3 "Bad state: No element" failures came
+    // from seeding into a session-less controller.
+    await _scrollToText(tester, 'Recover All Files');
+    await tester.tap(find.text('Recover All Files'));
+    await tester.pump();
+    await tester.pump();
+    expect(fakeHost.lastRequest?.scope, domain.ScanScope.all);
     return controller;
   }
 
@@ -1771,7 +1803,7 @@ void main() {
     (tester) async {
       for (final width in <double>[320, 360, 390]) {
         for (final scale in <double>[1.0, 1.5, 2.0]) {
-          final controller = await _sheetHost(
+          final controller = await sheetHost(
             tester,
             width: width,
             scale: scale,
@@ -1816,12 +1848,12 @@ void main() {
           // Evidence and the restore action remain reachable by
           // scrolling the sheet body (correct bottom-sheet scrollable),
           // in top-to-bottom content order.
-          await _scrollSheetTo(tester, 'Confirmed in the system trash');
+          await scrollSheetTo(tester, 'Confirmed in the system trash');
           expect(
             find.textContaining('Confirmed in the system trash'),
             findsWidgets,
           );
-          await _scrollSheetTo(tester, 'Restore this file');
+          await scrollSheetTo(tester, 'Restore this file');
           expect(find.text('Restore this file'), findsOneWidget);
           expect(tester.takeException(), isNull);
 
@@ -1836,7 +1868,7 @@ void main() {
   testWidgets(
     'embedded carved details stay reachable and honest at 320dp/200%',
     (tester) async {
-      final controller = await _sheetHost(tester, width: 320, scale: 2.0);
+      final controller = await sheetHost(tester, width: 320, scale: 2.0);
       await seedSingleCandidate(
         tester,
         controller,
@@ -1869,9 +1901,9 @@ void main() {
       );
       expect(find.textContaining('can still be restored'), findsNothing);
       expect(find.textContaining('424242'), findsNothing);
-      await _scrollSheetTo(tester, 'Inside another file');
+      await scrollSheetTo(tester, 'Inside another file');
       expect(find.text('Inside another file'), findsOneWidget);
-      await _scrollSheetTo(tester, 'Not restorable from this copy');
+      await scrollSheetTo(tester, 'Not restorable from this copy');
       expect(find.text('Not restorable from this copy'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -1880,7 +1912,7 @@ void main() {
   testWidgets('document details show ineligible wording and pages fact', (
     tester,
   ) async {
-    final controller = await _sheetHost(tester, width: 360, scale: 1.5);
+    final controller = await sheetHost(tester, width: 360, scale: 1.5);
     await seedSingleCandidate(
       tester,
       controller,
@@ -1908,9 +1940,9 @@ void main() {
       findsWidgets,
     );
     expect(find.textContaining('can still be restored'), findsNothing);
-    await _scrollSheetTo(tester, 'Pages');
+    await scrollSheetTo(tester, 'Pages');
     expect(find.text('Pages'), findsOneWidget);
-    await _scrollSheetTo(tester, 'Not restorable from this copy');
+    await scrollSheetTo(tester, 'Not restorable from this copy');
     expect(find.text('Not restorable from this copy'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1918,7 +1950,7 @@ void main() {
   testWidgets('archive details show ineligible wording at 390dp', (
     tester,
   ) async {
-    final controller = await _sheetHost(tester, width: 390, scale: 1.0);
+    final controller = await sheetHost(tester, width: 390, scale: 1.0);
     await seedSingleCandidate(
       tester,
       controller,
@@ -1944,7 +1976,7 @@ void main() {
       findsWidgets,
     );
     expect(find.textContaining('can still be restored'), findsNothing);
-    await _scrollSheetTo(tester, 'Not restorable from this copy');
+    await scrollSheetTo(tester, 'Not restorable from this copy');
     expect(find.text('Not restorable from this copy'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1952,7 +1984,7 @@ void main() {
   testWidgets('audio details hero stays reachable at 320dp/200%', (
     tester,
   ) async {
-    final controller = await _sheetHost(tester, width: 320, scale: 2.0);
+    final controller = await sheetHost(tester, width: 320, scale: 2.0);
     await seedSingleCandidate(
       tester,
       controller,
@@ -1978,7 +2010,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Play audio'), findsOneWidget);
-    await _scrollSheetTo(tester, 'Restore this file');
+    await scrollSheetTo(tester, 'Restore this file');
     expect(find.text('Restore this file'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -2014,7 +2046,7 @@ void main() {
                 widthPx: w,
                 heightPx: h,
               );
-        final controller = await _sheetHost(
+        final controller = await sheetHost(
           tester,
           width: 320,
           scale: 2.0,
@@ -2037,7 +2069,10 @@ void main() {
           semanticsLabel: 'View photo details: IMG_$name.jpg',
         );
 
-        final imageFinder = find.byType(Image);
+        final imageFinder = find.descendant(
+          of: find.byType(SingleChildScrollView),
+          matching: find.byType(Image),
+        );
         expect(imageFinder, findsOneWidget);
         // Preview height is capped at 45% of the 640dp viewport.
         expect(

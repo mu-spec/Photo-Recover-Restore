@@ -6,6 +6,12 @@ automation — including in later phases. Amendments require owner approval and 
 18, 19 amended; new rule 28A). v1.2 (2026-12-14) — milestone-based verification workflow
 (new rule 4A): the Phase 1/2 execution gate is owner-deferred to the consolidated
 milestone after Phase 5A; deferred verification is recorded as outstanding, never passed.
+v1.3 (2026-12-14) — revised verification workflow (rule 4A rewritten; new rule 26A):
+current checkpoint is source corrections plus the owner APK compilation check; Phases 6–9
+are continuous implementation without intermediate execution testing; Phase 10 is the
+consolidated recovery-engine verification; Phases 11–14 are continuous implementation;
+Phase 15 is final comprehensive verification and release preparation. A permanent
+verification ledger (MILESTONE_1_VERIFICATION_PLAN.md §7) records every outstanding check.
 All other rules unchanged and binding.
 
 ## 1. Phase & execution discipline
@@ -18,14 +24,20 @@ All other rules unchanged and binding.
    `NOT EXECUTED — RESERVED FOR PROJECT OWNER`.
 4. Never claim a result (pass, metric, recovery rate, screenshot) that was not actually produced
    by the owner’s run or a cited official source. “Should work” is not evidence.
-4A. **Milestone-based verification (owner-approved 2026-12-14).** The previous Phase 1/2
-   execution-verification gate is **explicitly deferred by the owner**. Implementation of
-   Phases 3A → 3 → 4 → 4A → 5 → 5A continues in sequence with separate implementation
-   commits and completion reports per phase, while every outstanding verification
-   requirement is recorded in the phase report. The first consolidated execution-based
-   verification milestone (builds, analysis, tests, devices) follows completion of
-   Phase 5A. **Deferred is never passed:** no report, commit message or conversation may
-   represent deferred checks as run or green.
+4A. **Revised verification workflow (owner-approved 2026-12-14; supersedes the v1.2
+   milestone-after-5A gate).** Execution-based verification is consolidated into two
+   owner-run milestones so implementation is not interrupted: **Phase 10** (consolidated
+   recovery-engine verification — builds, analysis, the full Flutter/Kotlin suites,
+   integration checks and the physical-device matrix for everything implemented through
+   Phase 9) and **Phase 15** (final comprehensive verification and release preparation).
+   Phases 6–9 and 11–14 are continuous-implementation phases with **no intermediate
+   execution-based testing**. The current checkpoint (end of Milestone 1 corrections) is
+   source corrections plus the owner's APK compilation check. Every outstanding Flutter,
+   Kotlin, integration and physical-device check is recorded in the **permanent
+   verification ledger** (`docs/MILESTONE_1_VERIFICATION_PLAN.md` §7); ledger entries move
+   only on owner-reported evidence. **Deferred is never passed:** no report, commit
+   message or conversation may represent deferred checks as run or green, and
+   agent-authored tests remain labelled NOT EXECUTED until the owner runs them.
 
 ## 2. Truth rules (anti-fake charter)
 5. Maximum genuine recovery; **zero misleading results**. Existing/active files of any
@@ -94,6 +106,11 @@ All other rules unchanged and binding.
 25. Zero-tolerance metrics (validation plan §1) are release blockers: false presentations = 0,
     mislabels = 0, restore integrity = 100%-or-reported. A failed technique is downgraded, not hidden.
 26. Release checklist (compatibility §9) must be fully green — owner-run — before any submission.
+26A. **Verification ledger.** Every deferred execution check lives in the permanent ledger
+    (MILESTONE_1_VERIFICATION_PLAN.md §7) with exactly one status: NOT EXECUTED,
+    OWNER-REPORTED (with result, date and commit), or WAIVED by the owner (with reason).
+    Phase 10 clears the ledger for Phases 1–9; Phase 15 clears everything remaining. An
+    unlisted check is still outstanding — absence from the ledger never implies a pass.
 
 ## 8. Change control
 27. Deviations from locked specs (PRD §2), evidence rules (§2 above) or scope (§3) require a

@@ -1,7 +1,8 @@
 # Milestone 1 Consolidated Verification Plan — Phases 1–5A
 
-- **Scope:** everything implemented in source from Phase 1 (photo trash recovery) through Phase 5A (documents/archives), bridge contract v8. Phase 6 is forbidden until this plan passes.
-- **Status of all phases:** source-implemented + tests prepared; **execution verification DEFERRED to the project owner**. Nothing below has been compiled, analysed, unit-tested, built, emulated, device-run, or CI-run by the agent. Implemented source ≠ proven physical-device recovery.
+- **Scope:** everything implemented in source from Phase 1 (photo trash recovery) through Phase 5A (documents/archives), bridge contract v8.
+- **Current checkpoint (2026-12-14, owner-approved revised workflow):** Milestone 1 source corrections are being completed, followed by the **owner APK compilation check**. Execution-based verification is consolidated: **Phase 10** clears this plan's ledger for Phases 1–9; **Phase 15** clears everything remaining. Phases 6–9 and 11–14 run continuous implementation with no intermediate execution testing. Phase 6 implementation begins only on owner authorization.
+- **Status of all phases:** source-implemented + tests prepared by the agent (the agent has executed **nothing** — no analysis, tests, builds, emulators or CI). The owner has run intermediate checks during the correction rounds; owner-reported results are recorded in the §7 ledger exactly as reported, and every post-correction re-run remains outstanding until the owner reports it. Implemented source ≠ proven physical-device recovery.
 - **Companion:** `docs/REAL_DEVICE_VALIDATION_PLAN.md` holds device/evidence procedures; this plan is the consolidated owner checklist (build → unit tests → device matrix → per-phase acceptance).
 
 ## 1. Build & static checks (owner)
@@ -9,7 +10,7 @@
 1. `flutter pub get` (network-enabled environment; the sandbox's offline cache cannot resolve `pigeon` — use `dart run pigeon --input pigeons/recovery_api.dart` only for regeneration, never hand-edit generated files).
 2. Regenerate bridge if the schema changed since last generation; confirm `recoveryContractVersion = 8` on both generated sides.
 3. `flutter analyze` — expect zero errors; triage warnings.
-4. `./gradlew :app:assembleDebug` (Android toolchain/SDK 36 as per project setup) and `:app:testDebugUnitTest`.
+4. `./gradlew :app:assembleDebug` (Android toolchain/SDK 36 as per project setup) and `:app:testDebugUnitTest`. **The APK compilation check is the current checkpoint item** — a successful owner compile of the corrected Milestone 1 tree is the first Kotlin-side evidence; unit-test execution remains ledger-outstanding until run/reported.
 5. `flutter test` (full Dart suite).
 6. Record exact tool versions, device model, Android version, and build flavour in the verification log.
 
@@ -26,6 +27,7 @@ Kotlin (`android/app/src/test/...`):
 Dart (`test/`):
 - `test/domain/recovery_models_test.dart`, `media_v6_models_test.dart`, `multi_file_models_test.dart`, `phase5_v7_models_test.dart`, `phase5a_v8_models_test.dart`.
 - `test/bridge/recovery_service_test.dart`, controller/service/coordinator tests, `test/support/fixtures.dart` (v8-current).
+- `test/ui/app_screens_test.dart` (widget matrix incl. multi-file home, per-category scopes/permissions/filters, details-sheet bounds at 320/360/390dp × 100/150/200%).
 
 Any failure: fix forward in a new commit; do not weaken honesty assertions (no fake counters, no relaxed isolation) to make suites pass.
 
@@ -87,6 +89,7 @@ Run the acceptance checks in §4 on each configuration that applies:
 - [ ] Phase 5A Files-trash visibility recorded (device, OEM, Android version, observed behaviour).
 - [ ] Known-limitation fixtures verified on device: genuine DOC/XLS/PPT files, ZIP64 archive (>4 GiB or forced ZIP64), encrypted PDF/ZIP.
 - [ ] Sign-off: Milestone 1 verified (or residual risks listed) → Phase 6 may be scoped.
+- [ ] Ledger (§7) updated with owner-reported evidence only; no entry marked passed on agent assertion. Phase 10 clears ledger items for Phases 1–9; Phase 15 clears the remainder.
 
 ## 6. Residual risks carried into verification
 
@@ -94,3 +97,29 @@ Run the acceptance checks in §4 on each configuration that applies:
 - Files-trash (`MediaStore.Files` IS_TRASHED) visibility is OEM/Android-version dependent — the lane is probe-gated and honest either way, but E1 document **restore** remains unavailable until a handler is established (general copy restore = Phase 8).
 - CSV/TXT classification is a content heuristic; adversarial mixed files may classify either way — bounded and disclosed.
 - Emulator-only verification is insufficient for SD/removable and trash behaviours; at least one physical device per §3 rows A+B is required for sign-off.
+
+## 7. Permanent verification ledger (binding — GLOBAL rules §26A)
+
+Every deferred execution check for Milestone 1 lives here permanently. Statuses: **NOT EXECUTED**
+(agent has run nothing), **OWNER-REPORTED** (owner result recorded verbatim with date/commit), or
+**WAIVED** (owner, with reason). An entry moves only on owner-reported evidence. Deferred is
+never passed. Owner runs during correction rounds are recorded below; each correction commit
+returns the affected rows to outstanding until the owner re-runs and reports.
+
+| ID | Check | Owner-reported evidence so far | Status |
+|---|---|---|---|
+| L-01 | `flutter analyze` (full project) | Owner runs: R1 = 13 issues (10 errors, 1 warning, 2 lints) at `37a59a6`; R2/R3 = clean except 2 lint notices (private-helper names) at `14132ec`/`f0a279f` | **OUTSTANDING re-run** after Round 4 renames |
+| L-02 | `flutter test` (full Dart suite) | Owner runs: 62 passed/3 suites compile-failed (R1) → 114/31 (R2) → 149/4 of 153 (R3) → 152/7 of 159, all `Bad state: No element` (R4 pre-fix at `f0a279f`) | **OUTSTANDING re-run** after Round 4 fixes |
+| L-03 | Kotlin unit tests (`:app:testDebugUnitTest`, all prepared suites §2) | None reported | **NOT EXECUTED** |
+| L-04 | **APK compilation check** (`assembleDebug` at minimum; Kotlin compile of all new validators/sources) | Designated current checkpoint; awaiting owner run on corrected tree | **NOT EXECUTED** |
+| L-05 | Full Gradle build configuration (release/AAB path) | Deferred to Phase 10/15 milestones | **NOT EXECUTED** |
+| L-06 | Bridge v8 runtime integration (Pigeon channel on Android runtime) | None reported | **NOT EXECUTED** |
+| L-07 | Physical-device matrix configurations A–F (§3) | None reported | **NOT EXECUTED** |
+| L-08 | Per-phase device acceptance (§4, incl. Files-trash probe record per OEM, genuine DOC/XLS/PPT fixtures, ZIP64 fixture) | None reported | **NOT EXECUTED** |
+| L-09 | Emulator runs (any configuration) | None reported | **NOT EXECUTED** |
+| L-10 | CI pipeline | None configured/reported | **NOT EXECUTED** |
+
+Ledger rules: (1) corrections never clear rows — only owner re-runs do; (2) test counts above are
+owner-reported at specific commits and must not be restated as current results; (3) Phase 10
+clears L-01…L-10 for Phases 1–9 (new rows appended for Phases 6–9 checks); Phase 15 clears all
+remaining rows before release.
