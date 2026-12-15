@@ -229,7 +229,7 @@ class RecoveryScreen extends StatelessWidget {
               const SizedBox(height: 12),
               _accessRow(
                 presentation: _documentAccessPresentation(c),
-                onAllow: () => widget.onOpenSettings(),
+                onAllow: onOpenSettings,
                 allowLabel: 'Grant folders',
               ),
             ],
@@ -1699,6 +1699,56 @@ class RecoveryScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  ({String title, String meaning, Color color, IconData icon})
+      _accessPresentation(PhotoAccessState? state, bool loaded) {
+    if (!loaded || state == null) {
+      return (
+        title: 'Checking photo access…',
+        meaning: 'Reading the permissions granted to this app.',
+        color: AppColors.neutral,
+        icon: Icons.shield_outlined,
+      );
+    }
+    return switch (state) {
+      // Customer wording only — Android-specific terminology (legacy
+      // grants, API levels) stays inside Engineering Diagnostics. States
+      // describe photo access as granted, never as unrestricted device
+      // storage access.
+      PhotoAccessState.fullAccess => (
+          title: 'Photo access enabled',
+          meaning:
+              'Full photo library access is on. '
+              'Ready to search accessible photos.',
+          color: AppColors.success,
+          icon: Icons.shield_outlined,
+        ),
+      PhotoAccessState.legacyFullAccess => (
+          title: 'Photo access enabled',
+          meaning: 'Ready to search accessible photos.',
+          color: AppColors.success,
+          icon: Icons.shield_outlined,
+        ),
+      PhotoAccessState.selectedAccess => (
+          title: 'Selected photos only',
+          meaning: 'Only the photos you chose can be searched.',
+          color: AppColors.warning,
+          icon: Icons.photo_outlined,
+        ),
+      PhotoAccessState.denied => (
+          title: 'Photo access denied',
+          meaning: 'Recovery can’t search photos until access is allowed.',
+          color: AppColors.error,
+          icon: Icons.lock_outlined,
+        ),
+      PhotoAccessState.unsupported => (
+          title: 'Photo access unavailable',
+          meaning: 'Photo access isn’t available on this Android version.',
+          color: AppColors.neutral,
+          icon: Icons.info_outline,
+        ),
+    };
   }
 
   ({String title, String meaning, Color color, IconData icon})

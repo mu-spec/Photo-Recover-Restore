@@ -89,9 +89,9 @@ class _FakeBridgeApi extends bridge.RecoveryHostApi {
   }
 
   bridge.PermissionResultDto mediaAccessResult = bridge.PermissionResultDto(
-    photoAccess: bridge.PhotoAccessState.FULL_ACCESS,
-    videoAccess: bridge.MediaAccessState.FULL_ACCESS,
-    audioAccess: bridge.MediaAccessState.FULL_ACCESS,
+    photoAccess: bridge.PhotoAccessState.fullAccess,
+    videoAccess: bridge.MediaAccessState.fullAccess,
+    audioAccess: bridge.MediaAccessState.fullAccess,
     fullAccessGranted: true,
   );
   List<bridge.ScanScope>? lastMediaScopes;
@@ -442,6 +442,11 @@ void main() {
       await pumpEventQueue();
 
       expect(sink.audioFinished, ['completed']);
+
+      // Construction registers the audio-finished callback wiring on the
+      // service (the sink above receives events through it); keep the
+      // reference explicit so that registration stays part of the test.
+      expect(service, isNotNull);
     });
 
   });

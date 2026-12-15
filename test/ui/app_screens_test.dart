@@ -907,7 +907,7 @@ void main() {
 
   // -- Phase 2 results: previews, selection, restore ---------------------------
 
-  Future<void> _seedVerifiedCandidate(
+  Future<void> seedVerifiedCandidate(
     WidgetTester tester,
     ScanController controller,
   ) async {
@@ -946,7 +946,7 @@ void main() {
       width: 390,
       textScale: 1.0,
     );
-    await _seedVerifiedCandidate(tester, controller);
+    await seedVerifiedCandidate(tester, controller);
 
     await _scrollToText(tester, 'Found photos');
     expect(find.text('IMG_2048.jpg'), findsWidgets);
@@ -982,7 +982,7 @@ void main() {
       width: 390,
       textScale: 1.0,
     );
-    await _seedVerifiedCandidate(tester, controller);
+    await seedVerifiedCandidate(tester, controller);
 
     await _scrollToText(tester, 'IMG_2048.jpg');
     await tester.tap(
@@ -1034,7 +1034,7 @@ void main() {
 
   // -- Phase 3 walk presentation: honest E3/E4 labelling ------------------------
 
-  Future<void> _seedWalkCandidate(
+  Future<void> seedWalkCandidate(
     WidgetTester tester,
     ScanController controller, {
     required String candidateId,
@@ -1092,7 +1092,7 @@ void main() {
       width: 390,
       textScale: 1.0,
     );
-    await _seedWalkCandidate(
+    await seedWalkCandidate(
       tester,
       controller,
       candidateId: 'walk-e3',
@@ -1134,7 +1134,7 @@ void main() {
       width: 390,
       textScale: 1.0,
     );
-    await _seedWalkCandidate(
+    await seedWalkCandidate(
       tester,
       controller,
       candidateId: 'walk-e4t',
@@ -1161,7 +1161,7 @@ void main() {
       width: 390,
       textScale: 1.0,
     );
-    await _seedWalkCandidate(
+    await seedWalkCandidate(
       tester,
       controller,
       candidateId: 'walk-e4f',
@@ -1383,7 +1383,7 @@ void main() {
       width: 390,
       textScale: 1.0,
     );
-    await _seedWalkCandidate(
+    await seedWalkCandidate(
       tester,
       controller,
       candidateId: 'carve-e3',

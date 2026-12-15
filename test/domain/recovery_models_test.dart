@@ -141,6 +141,11 @@ void main() {
         restorationStatus: dto.restorationStatus,
         failureReason: dto.failureReason,
         recoveryClass: dto.recoveryClass,
+        category: dto.category,
+        fileFormat: dto.fileFormat,
+        hashVerificationState: dto.hashVerificationState,
+        previewAvailable: dto.previewAvailable,
+        encrypted: dto.encrypted,
       );
       final candidate = domain.RecoveryCandidate.fromDto(embedded);
       expect(candidate.locatorKind, domain.LocatorKind.embeddedInContainer);
