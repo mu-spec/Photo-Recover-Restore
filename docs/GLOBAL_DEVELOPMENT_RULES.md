@@ -2,6 +2,8 @@
 
 Permanent working rules for this project. They bind the agent, contributors and any future
 automation — including in later phases. Amendments require owner approval and a version bump here.
+**Amendment log:** v1.1 (2026-12-14) — owner-approved All-Files scope expansion (rules 5, 12,
+18, 19 amended; new rule 28A). All other rules unchanged and binding.
 
 ## 1. Phase & execution discipline
 1. **Phase order is sacred.** Work happens in the roadmap’s 17 steps, in order, behind gates.
@@ -15,7 +17,9 @@ automation — including in later phases. Amendments require owner approval and 
    by the owner’s run or a cited official source. “Should work” is not evidence.
 
 ## 2. Truth rules (anti-fake charter)
-5. Maximum genuine recovery; **zero misleading results**. Existing gallery photos are never presented as deleted.
+5. Maximum genuine recovery; **zero misleading results**. Existing/active files of any
+   category are never presented as deleted. Category never substitutes for evidence:
+   a video/audio/document/archive is presented as deleted only on its own tier proof.
 6. Labels follow evidence tiers E1–E4 (PRD §8.2). Hidden location, age, filename or MediaStore
    absence never prove deletion. Thumbnails are labelled thumbnails with measured dimensions — always.
 7. No invented metadata, no regenerated/AI-upscaled pixels presented as originals, no back-dated synthetic names.
@@ -28,7 +32,10 @@ automation — including in later phases. Amendments require owner approval and 
 10. Flutter+Dart UI; Kotlin engine; C/C++ only behind a profiling justification. Offline-only:
     **no INTERNET permission**, no ads, no analytics, no accounts in initial release.
 11. minSdk 24 · targetSdk/compileSdk 36 · ABIs `arm64-v8a` + `x86_64` only · 16 KB supported.
-12. Photos only. One primary action (“Recover Photos”). Seven result domains. No root/Shizuku/ADB/bypasses — ever.
+12. **All file categories** (photos, videos, audio, documents, archives/other) under the
+   expansion amendment (PRD §13A). One primary action (“Recover All Files”) plus optional
+   per-category entries; no Standard/Deep modes. Seven result domains preserved. Per-format
+   claims only behind their validator gates (RAR/7Z unclaimed until gated). No root/Shizuku/ADB/bypasses — ever.
 13. Other apps’ private storage (`Android/data`, `/data/data`) and encrypted backups are never read/decrypted (T-15/T-17).
 
 ## 4. Engineering standards
@@ -40,7 +47,9 @@ automation — including in later phases. Amendments require owner approval and 
 17. Typed, versioned Flutter↔Kotlin contract; DTOs only across the bridge; errors are typed values, not crashes.
 18. Permissions requested in context, minimally scoped per API level, re-read on resume;
     every denial has a working reduced path. `MANAGE_EXTERNAL_STORAGE` stays out of the baseline manifest.
-19. No photo bytes leave the device; EXIF read locally only; diagnostics local-only (export = explicit user action).
+19. No candidate bytes leave the device; metadata read locally only; diagnostics local-only
+   (export = explicit user action). Document/archive content is never executed, converted or
+   uploaded — previews are renders/excerpts, restore is a byte copy.
 
 ## 5. Design standards
 20. Charcoal / emerald / restrained champagne gold (owner-approved identity, superseding navy/blue); consistent icon system; realistic photographic artwork; premium restraint. The app must never resemble a generic AI-generated product, a Flutter template, or a developer dashboard.
@@ -80,3 +89,10 @@ automation — including in later phases. Amendments require owner approval and 
     written amendment: rationale, evidence, policy impact, owner sign-off. Convenience is not rationale.
 28. When in doubt, choose the honest label, the smaller permission, the validated candidate,
     and the slower-but-true scan. **Truth is the feature.**
+28A. **Expansion truth rules (2026-12-14):** (a) never claim unrestricted recovery of
+    permanently deleted internal-storage data on modern non-rooted Android, for any
+    category; (b) distinct trashed items stay individually restorable even if
+    byte-identical — hash grouping is presentation-only and must never discard,
+    merge or rename a distinct item or its evidence (FR-21);
+    (c) every category meets the zero-tolerance false-presentation bar independently
+    (PRD §11) — recall averages across categories are forbidden in reporting.

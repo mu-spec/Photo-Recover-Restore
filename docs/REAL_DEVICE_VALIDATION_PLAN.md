@@ -1,6 +1,7 @@
 # REAL DEVICE VALIDATION PLAN
 
 > **Phase:** 0 — plan only. **Nothing in this plan is executed in Phase 0**
+> **Expansion amendment (2026-12-14):** E-13…E-17 added for video/audio/documents/archives.
 > (agent does not run builds, tests, emulators or devices — all execution is reserved
 > for the project owner). Test *files/fixtures* may be authored in later phases;
 > execution remains the owner’s.
@@ -114,3 +115,47 @@ tablet, reduced motion, insets on API 35/36 devices, screenshot-vs-real-screen a
 Real-user photo recovery rates (unknowable without ground truth), removable-card raw-cluster recovery via USB Host mass storage (T-25/Phase-16 spike — and, separately, internal block-device access, which remains impossible for a normal app),
 cloud-bin APIs (don’t exist publicly), and any claim about permanently-deleted internal files —
 the plan exists precisely to prove those boundaries.
+
+
+---
+
+## Expansion experiments (amendment 2026-12-14)
+
+### E-13 Video trash end-to-end (T-26/T-30)
+Fixtures: trash an MP4 (system gallery), an MKV/WebM if the device writes them,
+a >256 MB video (lazy-hash policy). Expect: MATCH_ONLY rows with IS_TRASHED=1
+independently verified; DATE_EXPIRES shown; durations/dimensions match
+`MediaMetadataRetriever`; frame preview genuine; un-trash restores in place;
+identical planted copies grouped, each still restorable (FR-21). Zero tolerance:
+any active (non-trashed) video presented as deleted = FAIL.
+
+### E-14 Audio trash end-to-end (T-27/T-31)
+Fixtures: trash MP3/M4A/FLAC/OGG/WAV; a voice recording deleted inside its
+recorder app (expect: absent if app-private — honest absence, no fabrication).
+Expect per-format header verdicts correct on truncated variants; metadata
+measured, not invented; consent restore verified per item.
+
+### E-15 Documents: Files provider + app bins (T-28/T-29)
+Probe MediaStore.Files on API 33/34/35/36 devices: the trash columns exist
+(FileColumns implements MediaColumns — verified) — probe what actually matters:
+which SAF-ungranted documents are visible at all, whether trashed document rows
+surface under trash matching in our permission plane, owner-permission behaviour,
+and whether `createTrashRequest` restore works on Files URIs — record per device/OEM. Probe Files-by-Google `.trashed-*` naming/expiry on current
+versions; confirm E2-vs-E3 tiering matches observed behaviour. SAF-tree
+survivor recall measured on a planted corpus (Documents tree, SD subfolder, document-picker grants). **Picker-probe cases (API 30+):** internal root, SD root and Download root must be refused as tree targets; the app must fall back to subfolder/file grants (compat §3.1) with no error loop and no promise of root access.
+
+### E-16 Document/archive validation & safety (T-32/T-33)
+Fixtures: valid PDF/DOCX/XLSX/PPTX/ODT/TXT/CSV; truncated and magic-spoofed
+variants; macro-bearing DOCM (must validate as container, never execute);
+password-protected Office (opaque-valid labelled); ZIP with CRC-bad member,
+zip-slip names, nested archives, bomb-ratio member (caps must reject safely);
+RAR/7Z files (must list with honest unsupported state, never “recoverable”).
+
+### E-17 Unified-scan performance & battery (all categories)
+Reference corpus: mixed library (≥2,000 photos, ≥200 videos incl. ≥5 large,
+≥500 audio, ≥300 documents, archives). Measure first-result latency per
+category, total scan time, peak RSS, battery delta, and cancellation latency
+mid-stream. Targets: photos per PRD §10; video/audio first results 3–8 s;
+no category silently truncated; diagnostics counts reconcile with UI per
+category. Report per-category precision/recall on planted fixtures (zero
+false-presentations required for release, per PRD §11 as amended).

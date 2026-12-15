@@ -3,7 +3,10 @@
 > **Evidence rule:** *Advertised* = what the store listing claims. *Verified* = what an
 > independent source (the listing’s own data-safety figures, its own caveats, or a
 > reproduced behaviour) proves. Nothing below fabricates reviews, ratings or capabilities.
-> Listings were inspected on **2026-12-14** via Google Play. **No competitor app was
+> Listings were inspected on **2026-12-14** via Google Play. DiskDigger's listing was
+> **re-inspected the same day for the expansion amendment** (figures consistent: 2.9★,
+> ~0.51M reviews, 100M+ downloads, explicit All-Files + limited-non-root caveats —
+> see §1.1 refresh note). **No competitor app was
 > installed or executed in Phase 0** (owner-reserved device work — see validation plan).
 > Ratings/download figures are the listing’s own displayed figures on that date and will drift.
 

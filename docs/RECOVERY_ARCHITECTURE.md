@@ -1,6 +1,6 @@
 # RECOVERY ARCHITECTURE — Kotlin Engine + Flutter Shell
 
-> **Phase:** 0 (design only — no production engine code is written in this phase)
+> **Phase:** 0 design, Phases 1–2 implemented (photos); **expansion amendment 2026-12-14** (§13) generalises this architecture to all file categories without renumbering or discarding the photo engine
 > **Companion docs:** MASTER_PRD.md · RECOVERY_TECHNIQUE_MATRIX.md · GLOBAL_DEVELOPMENT_RULES.md
 
 ---
@@ -57,6 +57,13 @@ Play alignment checks. Prefer Kotlin/JVM + platform codecs first.
   - `FULL` (API 33+ `READ_MEDIA_IMAGES` granted)
   - `SELECTED` (API 34+ `READ_MEDIA_VISUAL_USER_SELECTED` — user picked a subset)
   - `NONE`
+- **Expansion (2026-12-14):** access state is tracked **per media type** — images,
+  video (same FULL/SELECTED model via `READ_MEDIA_VIDEO` /
+  `READ_MEDIA_VISUAL_USER_SELECTED`), audio (API 33+ `READ_MEDIA_AUDIO`, granted or
+  not — no selected variant), plus SAF/document visibility. A source declares the
+  exact (type, level) it needs; the coordinator runs it only when that type's state
+  authorises it, and diagnostics name the missing type honestly (e.g. “video access
+  not granted — photos and audio still scanned”).
 - Trash query support (API 30+ and provider behaves — probed, not assumed).
 - Volumes: each with `volumeName` (MediaStore), mounted state, removable, SAF grant?
 - All-Files-Access state **only if** the release variant declares it (default: absent).
@@ -91,7 +98,17 @@ One interface, many adapters. Each adapter: `id`, `domain(s)`, `requiredCapabili
 | `CacheThumbnailSource` (accessible caches, `.thumbnails`, EXIF thumbs, cache blobs) | 5 Cache/Thumbnails | T-07/T-08 |
 | `CarvingSource` (inside files/containers handed over by other sources) | inherits host domain | T-09–T-14 |
 | `ArchiveBackupSource` (user-accessible backups/archives, nested images) | 6 SD/Other or 7 Unknown | T-16 |
-| `SafTreeSource` (user-granted trees on any volume) | mapped by path rules (§5) | T-04/T-15 |
+| `SafTreeSource` (user-granted **subfolder** trees + document-picker grants; API 30+ picker bars internal/SD/Download roots — compat §3.1 fallbacks apply) | mapped by path rules (§5) | T-04/T-15 |
+
+**Expansion registry additions (Phase 3+, §13):** the E1 trash adapter generalises
+from Images-only to a **collection-parameterised MediaStore trash source**
+(Images/Video/Audio configs sharing the Phase-2 query/evidence/validation pipeline);
+new adapters `DocumentsFilesSource` (MediaStore.Files + SAF document trees),
+`ArchiveInspectSource` (ZIP directory inspection of trash/survivor archives) and
+per-category walk adapters reuse the same `RecoverySource` interface — no new
+coordination machinery. Sources remain category-isolated: a video source can never
+publish a photo candidate and vice versa (category is asserted by construction and
+re-checked by the classifier).
 
 Sources stream candidates into the coordinator; none of them decides final labels.
 Classification is centralised so labelling rules cannot drift per-source.
@@ -156,6 +173,14 @@ Heuristic signals, combined — never a single brittle rule:
   an E1/E2 candidate whose bytes also exist in the active gallery **keeps its verified-deleted
   class** and is flagged `identicalActiveCopyExists` — shown with that fact, excluded from
   “newly recovered” headline counts, and restorable only as a deliberate, warned action.
+  **Expansion correction (FR-21):** byte-identical *distinct* items (two trashed
+  copies, or a trashed item + a survivor) are grouped for presentation but **each
+  keeps its own evidence and restorability** — group counts must never consume a
+  restorable item. (Phase 2 rejected within-source duplicate hashes; Phase 3 replaces
+  rejection with grouping.) **Hash grouping is presentation-only:** every distinct
+  item keeps its own URI identity, evidence class, expiry and restorability; group
+  headers count copies, diagnostics count distinct items, and grouping must never
+  discard, merge or rename an independently restorable deleted item.
   Only E3/E4 candidates identical to active media become `EXCLUDED_EXISTING`. Restoring a
   non-active exact group restores one byte-copy (per-copy restore remains possible; history records it).
 - **Similar (perceptual):** dHash/average-hash on a ≤32×32 luma thumb (decode-once,
@@ -199,8 +224,12 @@ Re-verify each URI is still trashed immediately before requesting (stale selecti
 **Path B — Byte-preserving copy (surviving copies, thumbnails, carved items):**
 1. Re-resolve source; recompute SHA-256; abort if changed/unreadable since scan.
 2. Re-check active-exclusion (file may have been restored by the user meanwhile).
-3. Insert into `MediaStore.Images` under **`Pictures/Photo Recovery/`** with `IS_PENDING=1`
-   (or write into a user-granted SAF destination, same pending discipline).
+3. Insert under the **category destination** with `IS_PENDING=1`: `Pictures/File Recovery/`
+   (Images), `Movies/File Recovery/` (Video), `Music/File Recovery/` (Audio),
+   `Documents/File Recovery/` (Files collection; archives/other also land here unless the
+   user chose an SAF destination) — or write into a user-granted SAF
+   destination, same pending discipline. MIME type is taken from the validated format,
+   never from the (possibly wrong) source extension.
 4. Stream-copy bytes verbatim (no decode/re-encode, no EXIF rewrite), `fsync`.
 5. Verify SHA-256(copied) == SHA-256(source). Mismatch ⇒ delete the pending copy, report failure.
 6. Publish (`IS_PENDING=0`), collision-safe naming (`name`, `name (1)`, …), never overwrite.
@@ -265,3 +294,104 @@ validation/fixtures/       ← artificial parser fixtures + manifest (no real us
 
 Phase 0 creates **documents only** (plus this layout as a plan). No code skeleton is
 generated in Phase 0, per the phase restrictions.
+
+
+---
+
+## 13. Expansion architecture — all file categories (amendment, 2026-12-14)
+
+Phase 3 generalises the shipped photo pipeline; nothing in §§1–12 is discarded.
+The coordinator, capability model, volumes, bridge discipline, classifier and
+restore paths are reused; category handling is added behind the same contracts.
+
+### 13.1 Generic candidate model
+`RecoveryCandidate` gains: `category` (PHOTO/VIDEO/AUDIO/DOCUMENT/ARCHIVE/OTHER),
+`formatFamily` (e.g. `JPEG`, `MP4`, `MP3`, `PDF`, `ZIP` — extends the existing
+`ImageFormat` enum into a format registry, wire-compatible via bridge v3), and
+category facts as nullable measured fields: `durationMs` (video/audio),
+`pageCount` (documents, only when genuinely measured by a bounded parse — else
+null, never guessed). Identity stays **volume + item URI/id** (provider-stable),
+never content-derived alone: two trashed items with identical bytes are two
+candidates with two identities (FR-21). Content hash remains an attribute used
+for grouping/twin detection, not identity.
+
+### 13.2 Generalised E1 trash source
+The Phase-2 `MediaStoreTrashSource` was written Images-only; the expansion
+refactors it to one collection-parameterised adapter
+(`MediaStoreTrashSource` configs for `Images`/`Video`/`Audio`): same
+`MATCH_ONLY` query, same independent `IS_TRASHED=1` verification, same expiry
+handling, same per-volume failure honesty — with the **category validator** and
+**category access requirement** injected per config (`READ_MEDIA_IMAGES` /
+`READ_MEDIA_VIDEO` (+selected) / `READ_MEDIA_AUDIO`). Official basis (verified
+2026-12-14): `MediaStore.Video.Media` and `MediaStore.Audio.Media` both inherit
+`MediaColumns.IS_TRASHED`; `MediaStore.createTrashRequest` is collection-agnostic.
+
+### 13.3 Validator registry (category isolation by construction)
+Each source config binds exactly one `CandidateContentValidator` family:
+- **Photo:** shipped pipeline (streaming SHA-256 + `ImageHeaderParser` + sampled
+  decode). **Source audit (2026-12-14):** the implemented+tested set is exactly
+  JPEG/PNG/WebP/GIF/HEIF (incl. HEIC brands)/AVIF. **BMP and RAW (DNG/TIFF-family)
+  are NOT implemented** — no sniffer, no `ImageFormat` value, no test — and must not
+  be described as supported until a dedicated validator+test gate lands (any future
+  RAW support would validate structurally with embedded-JPEG preview, honestly labelled).
+- **Video:** ISO-BMFF box walk (`ftyp/moov/mdat`; MP4/MOV/3GP brands), EBML
+  header (MKV/WebM), RIFF (AVI); bounded `MediaMetadataRetriever` probe
+  (duration/dimensions/rotation) + sampled first-frame decode. Full transcode
+  decode is never attempted in-scan.
+- **Audio:** MP3 (ID3v2 + frame-sync walk), WAV (RIFF/fmt/data), AAC (ADTS
+  sync / MP4 audio track), M4A (ISO-BMFF), FLAC (`fLaC` + STREAMINFO), OGG
+  (capture pattern + Vorbis/Opus id headers); bounded retriever metadata.
+  Integrity verdict = structural parse success; bit-level perfection of long
+  recordings is sampled (head/mid/tail windows), honestly reported.
+- **Document:** PDF (`%PDF-` + xref/trailer sanity, bounded), OOXML/ODF (ZIP
+  container + `[Content_Types].xml`/`mimetype` checks), legacy Office (OLE2
+  `D0CF11E0` magic + stream sanity), TXT/CSV (charset/text heuristics — weakest
+  tier, labelled as such). Macros/scripts are never executed.
+- **Archive:** ZIP central-directory parse + per-member CRC spot validation on
+  demand; RAR/7Z unclaimed pending their own gates (§13.8).
+
+Every validator returns the same `ContentValidation` shape; failure preserves
+deletion evidence exactly as photos do (evidence ≠ readability).
+
+### 13.4 Previews per category
+Photo: shipped. Video: sampled frame JPEG (rotation-applied) + duration badge.
+Audio: metadata tile (title/artist/album/duration from retriever) and — only on
+explicit user tap — playback of the candidate's own bytes via a bounded player;
+no autoplay, ever. Document: first-page render (`PdfRenderer`, API 21+) for PDF,
+bounded text excerpt for TXT/CSV, format tile for Office (no conversion
+pretence). Archive: member listing sheet. All previews are generated natively,
+cached app-privately with caps, and honest when unavailable.
+
+### 13.5 Dedup, restore, diagnostics per category
+- **Dedup:** SHA-256 grouping is category-scoped **presentation only** (FR-21);
+  identical trashed items stay individually restorable (un-trash is per-URI). Group
+  counts display copies; they never reduce the distinct-item count, an item's
+  evidence, or its restore eligibility.
+  Large-media hashing policy (§13.7) keeps scan cost bounded.
+- **Restore Path A** (un-trash) is unchanged mechanically for Video/Audio URIs.
+  **Path B** destinations are per-category (§8 edit). Collision policy identical.
+- **Diagnostics:** every counter gains a category breakdown
+  (`recordsInspectedByCategory` etc. as structured per-source fields in bridge
+  v3); UI/engine/diagnostics counts must reconcile per category.
+
+### 13.6 Bridge v3 (planned, Phase 3A)
+Additive, versioned: `category` on candidate DTOs; `durationMs`/`pageCount`
+nullable; per-source counter breakdowns; `getCandidatePreview` unchanged
+(category preview is still a bounded JPEG path + facts). Old sessions remain
+readable under v2 rules; no field is repurposed.
+
+### 13.7 Large-file hashing policy
+Hashing a multi-gigabyte video during discovery is an IO/battery tax with
+diminishing value. Policy: files ≤256 MB are content-hashed in-scan (dedup +
+twin detection as today); larger media use size+duration+collection-id
+fingerprints for grouping hints, labelled weaker in diagnostics, and are
+hash-verified at restore time (pre/post) regardless — integrity at restore is
+never weakened. Nothing is silently skipped: the policy and counts are visible
+in diagnostics.
+
+### 13.8 Deferred formats (no claim until gated)
+RAR and 7Z recovery/inspection: no platform API exists; a supported decoder is a
+dedicated feasibility spike (format complexity, dependency justification,
+16 KB/alignment, Play SDK scrutiny). Until that gate passes, `.rar`/`.7z` items
+may be *listed* from trash/SAF with an honest “archive type not yet supported
+for inspection” state — never presented as recoverable archives.

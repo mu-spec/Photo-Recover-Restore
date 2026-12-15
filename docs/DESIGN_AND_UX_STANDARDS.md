@@ -3,6 +3,8 @@
 > **Phase:** 0 — standards only. **No final screens or production UI are designed/built in
 > Phase 0.** Final screen designs require explicit visual approval by the project owner
 > before production implementation (Roadmap step 13 gate).
+> **Expansion amendment (2026-12-14):** §11 adds multi-category home/results planning
+> (no screens implemented in the planning step).
 > **Direction (locked, owner-approved reference):** charcoal · emerald · restrained
 > champagne gold. This supersedes the earlier midnight-navy / electric-blue direction
 > (retired in the Phase 1 visual-identity upgrade; historical notes in
@@ -154,3 +156,56 @@ visual density is compact.
 2. **Phase 13:** production screens + motion prototypes (static fidelity first) → owner approval per screen.
 3. No *final production* screen enters implementation without its gate. Store screenshots (Phase 16) must be
    captures of approved screens — never mocks that overstate behaviour (Play deceptive-behaviour risk).
+
+
+---
+
+## 11. Expansion UX planning — all file categories (amendment 2026-12-14)
+
+Planning only; no screens are built in this step. The charcoal/emerald/
+restrained-gold identity, tokenised components and premium-restraint rules above
+are unchanged — categories are *content*, not a new identity.
+
+### 11.1 Home (information hierarchy)
+- Primary action: **Recover All Files** (one unified scan across authorised
+  categories). Below it, quiet category entries — Photo Recovery, Video
+  Recovery, Audio Recovery, Document Recovery, Other File Recovery — each
+  scoping the same engines to one category (same lifecycle, same honesty rules).
+- Settings stays a secondary destination; Engineering Diagnostics remains
+  behind Settings, never a home surface.
+- Every entry names what it can reach given *current* permission state
+  (e.g. “Video access not granted”) — never a dead-end promise.
+
+### 11.2 Scan behaviour (all categories)
+- One tap starts; progressive results; honest progress (items examined per
+  category, no fake percentages); responsive cancel; terminal states
+  Completed / Partial / Cancelled / Failed exactly as shipped for photos.
+- No “Standard/Deep” modes, ever. Depth differences come only from permission
+  state and evidence availability, stated plainly.
+
+### 11.3 Results per category (planning)
+- **Photos:** shipped grid/previews; groups for identical copies (FR-21) with
+  per-item evidence preserved.
+- **Videos:** thumbnails (sampled frame, labelled as frame) + measured duration
+  + dimensions; corrupt/undecodable videos are rejected with reason, never
+  shown with fake thumbnails.
+- **Audio:** metadata tiles (title/artist/album/duration measured); playback
+  preview only on explicit tap of the candidate's own bytes; no autoplay.
+- **Documents:** name + format + size; safe preview (first page render for PDF,
+  text excerpt for TXT/CSV, honest tile otherwise); never execute content.
+- **Archives/other:** member listing on tap; RAR/7Z carry an honest
+  “not yet supported for inspection” state until gated (T-33).
+
+### 11.4 Selection & restore (unchanged rules)
+Per-category selection with category subtotals; restore button states exactly
+what will happen per item (un-trash in place — original location preserved — vs copy to the category `*File Recovery*` folder: `Pictures|Movies|Music|Documents/File Recovery/`);
+collisions named, never overwritten; per-item outcomes reported. Honest
+classification wording (“Verified deleted”, “Possible surviving copy”, …) is
+policy-relevant copy — changes need the same review as recovery claims.
+
+### 11.5 Anti-patterns (expansion-specific)
+No fake “deep scan” percentage theatre; no audio autoplay; no document
+“conversion” pretence; no archive member counts before inspection; no category
+badge implying a format was validated when only listed. Category icons must be
+one consistent set (line style), drawn from the existing system — no emoji, no
+stock icon packs.

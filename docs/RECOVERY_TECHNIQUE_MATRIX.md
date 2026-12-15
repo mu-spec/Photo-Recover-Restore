@@ -1,6 +1,8 @@
 # RECOVERY TECHNIQUE MATRIX
 
-> **Phase:** 0 — feasibility design. **No technique here is implemented in Phase 0.**
+> **Phase:** 0 — feasibility design, **amended 2026-12-14 for the All-Files expansion**
+> (T-26…T-34 added; T-01 generalised). Photo techniques T-01…T-25 stand as the
+> Phase-0 record; verdict changes only on recorded evidence (experiment IDs).
 > Verdict key: **CONFIRMED** = a working path exists via official APIs on supported Android
 > versions (API feasibility — **not** a claim of physical-device proof; device proof requires
 > owner-run validation, REAL_DEVICE_VALIDATION_PLAN.md) ·
@@ -14,7 +16,7 @@ recovery value · limitations · policy · **verdict**.
 ---
 
 ## T-01 MediaStore trash query + un-trash
-- **What:** Query `MediaStore.Images` with `QUERY_ARG_MATCH_TRASHED = MATCH_ONLY` (API 30+); restore via `createTrashRequest(resolver, uris, false)`.
+- **What:** Query `MediaStore.Images` with `QUERY_ARG_MATCH_TRASHED = MATCH_ONLY` (API 30+); restore via `createTrashRequest(resolver, uris, false)`. **Expansion (2026-12-14):** the same mechanism is documented for `MediaStore.Video` and `MediaStore.Audio` (both inherit `MediaColumns.IS_TRASHED`/`DATE_EXPIRES` — verified against the official references; see T-26/T-27).
 - **Feasibility:** Official API; the only true “deleted but retained” mechanism Android exposes to apps. Per-volume via `getContentUri(volumeName)`.
 - **Permissions:** Read: `READ_MEDIA_IMAGES` (API 33+) / `READ_EXTERNAL_STORAGE` (≤32); selected-photos mode limits visibility. Restore: system consent dialog (or media-management special access where eligible — not assumed).
 - **Compatibility:** API 30+. API 24–29: no system trash (fall back to T-02/T-03). `DATE_EXPIRES` typically ≈30 days — read it, never promise it. API 36: `createTrashRequest` capped at 2,000 URIs/request → chunking required.
@@ -226,10 +228,94 @@ recovery value · limitations · policy · **verdict**.
 - **Feasibility (corrected Phase 1):** **Conditionally feasible through authorised USB Host communication.** Android USB Host APIs (`UsbManager`, `UsbDeviceConnection`, bulk transfers) let a user-granted app claim a card reader/mass-storage interface and implement Bulk-Only Transport + SCSI READ/WRITE(10) + a FAT32/exFAT parser in-app, yielding sector/cluster access to the *removable* medium — including unallocated clusters. This is categorically different from internal-storage block devices (`/dev/block/*`), which a normal app still cannot open. Conditions/risks: explicit per-device user permission; OEM USB-host support (`android.hardware.usb.host` feature); conflict handling if Android/vold also mounts the volume; reader bridge quirks; exFAT patent/licence handling for a from-scratch parser.
 - **Permissions:** No storage permission grants this; access is via `UsbManager.requestPermission()` per device at runtime (Phase 16 only). Not in the v1 baseline.
 - **Compatibility:** USB-Host-capable devices (most phones/tablets with OTG); Android 12+ (API 31) is where `UsbManager` host APIs are fully modern — exact floor set by the Phase-16 spike.
-- **Value:** Potentially the only route to *truly* deleted-but-not-overwritten photos on portable cards (FAT32/exFAT cards are not device-encrypted when used as portable storage) — including formatted cards where structures survive.
+- **Value:** Potentially the only route to *truly* deleted-but-not-overwritten files (all categories) on portable cards (FAT32/exFAT cards are not device-encrypted when used as portable storage) — including formatted cards where structures survive.
 - **Limitations:** Adopted/encrypted cards remain unreadable; fragmented deleted files still face T-13 limits; writing anything back to the source card is forbidden (read-only carving, restore elsewhere); host/mount exclusivity must be proven per device.
 - **Policy:** Legitimate if implemented via official USB Host APIs with user permission; no privilege escalation. Must never be marketed as internal-storage recovery.
 - **Verdict: CONDITIONAL (Phase-16 research spike with evidence gate; excluded from all v1 claims).** A rival’s USB-reader claim is therefore *plausible as a technique class* — its actual mechanism remains unverified without device evidence.
+
+
+---
+
+## T-26 Video MediaStore trash (E1 extension) *(expansion)*
+- **What:** Query `MediaStore.Video` with `QUERY_ARG_MATCH_TRASHED = MATCH_ONLY` (API 30+), independently verify `IS_TRASHED=1` + `DATE_EXPIRES` per row, validate structurally (T-30), restore via `createTrashRequest(..., false)`.
+- **Feasibility:** Official API surface verified 2026-12-14: `MediaStore.Video.Media` inherits `MediaColumns.IS_TRASHED` (“Flag indicating if a media item is trashed”) and `DATE_EXPIRES`; `createTrashRequest` is collection-agnostic. Same provider table/behaviour class as T-01.
+- **Permissions:** `READ_MEDIA_VIDEO` (API 33+; Play Photo & Video declaration required) / `READ_EXTERNAL_STORAGE` (≤32); API 34+ selected-video access via `READ_MEDIA_VISUAL_USER_SELECTED` limits visibility honestly.
+- **Compatibility:** API 30+ for trash; API 24–29 survivors only (T-03 generalises).
+- **Value:** Highest-integrity video recovery — original file/location, provable E1 evidence.
+- **Limitations:** Only provider-trashed items; expiry purges; consent per batch; very large files need the lazy-hash policy (T-34).
+- **Policy:** Clean — official API + declaration. **Verdict: CONFIRMED (API feasibility; device proof via E-13).**
+
+## T-27 Audio MediaStore trash (E1 extension) *(expansion)*
+- **What:** As T-26 against `MediaStore.Audio` (recordings, music, voice notes exposed as media rows).
+- **Feasibility:** Official API surface verified 2026-12-14 (`IS_TRASHED` inherited on `MediaStore.Audio.Media`). Note the evidence nuance: audio deleted *inside* recorder apps may live in app-private dirs (T-17, unreachable) rather than MediaStore — such items are simply absent, never fabricated.
+- **Permissions:** `READ_MEDIA_AUDIO` (API 33+) — a **dangerous runtime permission** (manifest + in-context runtime consent), **not** a normal-protection permission; it is simply outside Play's Photo & Video *declaration* regime (no declaration form), which must not be confused with “no consent needed”. Legacy storage ≤32. No selected-audio mode exists (all-or-nothing).
+- **Compatibility:** API 30+ trash; 24–29 survivors only.
+- **Value:** Highest-integrity audio recovery where the row exists.
+- **Limitations:** Recorder-app private stores are out of reach by design; expiry/consent as T-26.
+- **Policy:** Clean. **Verdict: CONFIRMED (API feasibility; device proof via E-14).**
+
+## T-28 Documents via MediaStore.Files + SAF trees *(expansion)*
+- **What:** Enumerate documents/other files via `MediaStore.Files` (MIME-filtered) where the provider exposes them, plus user-granted SAF **subfolder** trees (e.g. Documents, an SD subfolder — API 30+ bars internal/SD/Download *roots* as tree targets, compat §3.1) and document-picker file grants, walked boundedly; validate per T-32.
+- **Feasibility:** SAF subfolder trees + document-picker grants: official and reliable (mind the API 30+ root bars above; fallbacks in compat §3.1). **Corrected API finding (2026-12-14):** `MediaStore.Files.FileColumns` **implements `MediaColumns`** (official FileColumns reference), so `IS_TRASHED`/`DATE_EXPIRES` **are** inherited on the Files API surface — an earlier “not documented” conclusion rested on an inconclusive page extraction and is withdrawn. What stays CONDITIONAL is *behaviour*, not columns: whether other apps' document rows appear under trash matching within our permission plane, owner-permission enforcement, and whether `createTrashRequest` restores Files URIs are provider/device-dependent → any Files-trash support is CONDITIONAL on E-15 probe evidence, never assumed; the honest core path remains SAF + surviving copies.
+- **Permissions:** SAF grants (user-chosen trees); legacy `READ_EXTERNAL_STORAGE` ≤32; `MANAGE_EXTERNAL_STORAGE` only behind the §4.3A evidence gate (not baseline).
+- **Compatibility:** API 24+ (mechanism varies sharply by level/OEM).
+- **Value:** The only legitimate route to deleted-document recovery on modern Android: provider trash where proven, SAF-visible survivors and backups elsewhere — all honestly tiered (E1 only with proof, else E3).
+- **Limitations:** No universal document trash exists; picker/SAF friction must be one-tap-clear; encrypted Office files (IRM/password) validate as opaque (labelled, restorable byte-copy only).
+- **Policy:** Clean via SAF/official APIs. **Verdict: CONDITIONAL (SAF path confirmed; Files-trash rows unverified until E-15).**
+
+## T-29 App-bin document files (Files by Google `.trashed-*`, OEM equivalents) *(expansion)*
+- **What:** Files moved by file-manager apps into same-directory `.trashed-<expiry>-<name>` (or documented OEM equivalents) — readable plain files where the directory is legitimately accessible (SAF/MediaStore-visible roots).
+- **Feasibility:** Pattern is documented by the apps' own behaviour; readability depends on the root's access plane. Evidence tiering: E2 **only** where the naming/expiry pattern is documented *and* device-probed for that app/version; otherwise E3 (“copy found”) — a `.trashed-` name alone never upgrades evidence (same anti-name rule as T-02).
+- **Permissions:** Follows the access plane (SAF subfolder tree or document-picker grant, API 24–28 legacy path access, API 29 transitional, or MediaStore-visible paths API 30+; never a barred root grant).
+- **Compatibility:** App/version-specific; probe per E-15.
+- **Value:** Medium-high for documents/downloads deleted through file managers — the closest thing to a document recycle bin Android offers.
+- **Limitations:** Expiry auto-purge by the owning app; pattern drift across versions; never rename/restore-in-place tricks — restore is Path B copy (or un-trash only if a real provider row exists).
+- **Policy:** Clean (reading user-accessible files). **Verdict: CONDITIONAL (evidence per probe; default E3).**
+
+## T-30 Video structural validation + sampled frame probe *(expansion)*
+- **What:** ISO-BMFF box walk (`ftyp/moov/mdat`, MP4/MOV/3GP brands), EBML header (MKV/WebM), RIFF (AVI); bounded `MediaMetadataRetriever` facts (duration, dimensions, rotation) + one sampled frame decode for the preview/probe. No full decode/transcode in-scan.
+- **Feasibility:** Platform APIs only; bounded memory (frame sampled to ≤512 px edge like the photo probe).
+- **Permissions:** Follows the source's access plane.
+- **Compatibility:** API 24+ retriever; codec support varies (MKV/AVI decode support is device-dependent — container validity is still provable structurally; honest per-item “preview unavailable” where the platform cannot decode).
+- **Value:** Real integrity gate for the category (truncated/corrupt videos rejected, never shown as recoverable).
+- **Limitations:** Structural validity ≠ every frame decodes; very long files sampled at head/mid/tail windows for the probe verdict, labelled as such.
+- **Policy:** Clean. **Verdict: CONFIRMED (design; device proof via E-13/E-17).**
+
+## T-31 Audio header integrity validation *(expansion)*
+- **What:** Format walks: MP3 (ID3v2 + MPEG frame-sync scan), WAV (RIFF/fmt/data chunk sizes vs file size), AAC (ADTS syncwords / MP4 track), M4A (ISO-BMFF), FLAC (`fLaC` + STREAMINFO), OGG (capture pattern + OpusHead/Vorbis header); bounded retriever metadata (duration/title/artist).
+- **Feasibility:** Pure streaming parsers over ≤ bounded windows; cheap even for large files.
+- **Permissions:** Follows the source's access plane.
+- **Compatibility:** All API levels (parsers are ours; retriever behaviour varies slightly).
+- **Value:** Rejects truncated/fake audio honestly; measured duration powers previews/filters.
+- **Limitations:** Full bitstream perfection proof is sampled, not exhaustive — verdicts say what was checked.
+- **Policy:** Clean. **Verdict: CONFIRMED (design; device proof via E-14/E-17).**
+
+## T-32 Document structural validation + safe preview *(expansion)*
+- **What:** PDF header + xref/trailer sanity (bounded tail read); OOXML/ODF ZIP-container checks (magic + required members, no macro execution); legacy Office OLE2 magic + stream sanity; TXT/CSV charset/text heuristics (weakest — labelled). Preview: first-page render for PDF (`PdfRenderer`), bounded text excerpt for TXT/CSV, honest format tile otherwise.
+- **Feasibility:** Platform/own parsers only; nothing executes file content (no macros, no embedded scripts, no external entity resolution) — previews are renders/excerpts, restore is byte-copy.
+- **Permissions:** Follows the source's access plane (T-28).
+- **Compatibility:** API 24+ (`PdfRenderer` API 21+).
+- **Value:** Prevents corrupt/random files being sold as “recovered documents”; safe previews users can trust.
+- **Limitations:** Deep document validation (full PDF parse, spreadsheet formula graph) is out of scope by design — verdicts state the checks performed; password/IRM-protected files are opaque-valid (magic only).
+- **Policy:** Clean; security-reviewed surface (parser hardening + size caps mandatory). **Verdict: CONFIRMED (design; device proof via E-16).**
+
+## T-33 Archive inspection: ZIP now, RAR/7Z deferred *(expansion)*
+- **What:** ZIP: central-directory parse (member names/sizes/CRC) + on-demand member extraction with CRC validation. RAR/7Z: **no technique claimed** in the expansion baseline.
+- **Feasibility:** ZIP directory parsing is simple, bounded and dependency-free. RAR (proprietary, LZSS variants) and 7Z (LZMA) have no platform API; a compliant decoder means significant new code and/or a justified dependency with 16 KB/Play review — a dedicated spike with its own gate, not an assumption.
+- **Permissions:** Follows the source's access plane; extraction only to app-private temp or user-chosen restore.
+- **Compatibility:** ZIP all levels; RAR/7Z n/a until gated.
+- **Value:** ZIP-contained survivors (backups, shared archives) become honestly inspectable/restorable; member-level validation prevents fake “recovered archive” claims.
+- **Limitations:** Archive bombs/zip-slip defences mandatory (entry caps, expanded-size caps, path sanitisation); encrypted archives opaque; RAR/7Z items may be *listed* with an honest unsupported state.
+- **Policy:** Clean with defences; dependency addition needs owner approval. **Verdict: ZIP CONFIRMED (design); RAR/7Z UNVERIFIED — no claim until a future gate.**
+
+## T-34 Large-media lazy hashing policy *(expansion)*
+- **What:** Files ≤256 MB are SHA-256-hashed during scan (dedup/twin detection); larger media are grouped by size+duration+id fingerprints (labelled weaker) and always hash-verified pre/post at restore.
+- **Feasibility:** Policy over existing streaming hasher; restore-time verification is already mandatory (T-24).
+- **Permissions:** Follows the source's plane.
+- **Compatibility:** All levels.
+- **Value:** Keeps unified scans inside battery/IO budgets on video-heavy libraries without weakening restore integrity or hiding the trade-off (counts visible in diagnostics).
+- **Limitations:** In-scan exact-dedup for >256 MB media is heuristic-grouped, never silently merged (FR-21 presentation grouping only).
+- **Policy:** Clean. **Verdict: CONFIRMED (design; budgets proven in E-17).**
 
 ---
 
@@ -262,6 +348,15 @@ recovery value · limitations · policy · **verdict**.
 | T-23 | Provenance & domain isolation | CONFIRMED | 8 |
 | T-24 | Byte-preserving restore + verify | CONFIRMED | 9 |
 | T-25 | Raw USB/FAT/exFAT sector carving (USB Host mass storage, removable media only) | CONDITIONAL (Phase-16 spike) | 16 |
+| T-26 | Video MediaStore trash (E1 extension) | **CONFIRMED** (device proof E-13) | 4 |
+| T-27 | Audio MediaStore trash (E1 extension) | **CONFIRMED** (device proof E-14) | 4 |
+| T-28 | Documents via MediaStore.Files + SAF (trash columns inherited; visibility/restore probe-gated) | CONDITIONAL | 5 |
+| T-29 | App-bin `.trashed-*` document files | CONDITIONAL (default E3) | 5 |
+| T-30 | Video validation + sampled frame | CONFIRMED (design) | 4 |
+| T-31 | Audio header integrity | CONFIRMED (design) | 4 |
+| T-32 | Document validation + safe preview | CONFIRMED (design) | 5 |
+| T-33 | ZIP inspection; RAR/7Z deferred | CONFIRMED (ZIP) / UNVERIFIED (RAR/7Z) | 5 |
+| T-34 | Large-media lazy hashing policy | CONFIRMED (design) | 4 |
 
 **The one-sentence version:** Everything labelled CONFIRMED is reachable with official APIs
 and permissions a Play app may legitimately hold; everything else is either conditional on

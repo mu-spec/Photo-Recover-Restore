@@ -2,7 +2,10 @@
 
 > **Phase:** 0 — policy/compatibility design. This is engineering guidance, not legal advice;
 > final Play declarations are the project owner’s responsibility at release time.
-> **Checked:** 2026-12-14 against official Android/Play documentation (sources §10).
+> **Checked:** 2026-12-14 against official Android/Play documentation (sources §10);
+> **expansion re-verified the same day** (media training pages, API 13/14 behaviour-change
+> pages, manage-all-files training page updated 2026-12-04, MediaStore Video/Audio/Files
+> references) — see §4.2/§4.3 and §10 additions.
 
 ---
 
@@ -19,11 +22,11 @@
 
 | API | Version | Storage/permission reality | Engine consequence |
 |---|---|---|---|
-| 24–28 | Android 7–9 | `READ/WRITE_EXTERNAL_STORAGE`; direct paths broadly available with permission; no system trash; no scoped storage | T-03 legacy path; evidence capped at E3/E4; legacy write only where unavoidable |
-| 29 | Android 10 | Scoped storage introduced (target-gated); `IS_PENDING` insert pattern | Prefer MediaStore inserts; respect target-gated behaviour on our API-36 target |
-| 30–32 | Android 11–12L | Scoped storage enforced for target 30+; **MediaStore trash** (`IS_TRASHED`, `QUERY_ARG_MATCH_TRASHED`, `createTrashRequest`, `DATE_EXPIRES` ≈30 d); `MANAGE_EXTERNAL_STORAGE` exists (Play-gated); SAF picker cannot target volume roots/`Android/data`/`Download` root | T-01 core path; SAF folder-specific grants only; All-Files decision per §4 |
-| 33 | Android 13 | Granular media permissions: `READ_MEDIA_IMAGES` (+VIDEO — **we declare Images only; photo-only product**); `READ_EXTERNAL_STORAGE` ineffective | Request Images in context; Play Photo/Video declaration required (§4) |
-| 34 | Android 14 | **Selected Photos Access:** user may grant only chosen photos (`READ_MEDIA_VISUAL_USER_SELECTED`); compatibility-mode expiry if undeclared (declare it) | `SELECTED` capability mode: reduced MediaStore scope, honest copy, re-select/upgrade affordances; re-check permissions on resume |
+| 24–28 | Android 7–9 | **Legacy band.** `READ/WRITE_EXTERNAL_STORAGE` (runtime-dangerous) grants broad shared-storage traversal by file path; no system trash; no scoped storage. Other apps' private dirs remain unreachable | T-03 legacy path; evidence capped at E3/E4; legacy write only where unavoidable |
+| 29 | Android 10 | **Transitional band.** Scoped storage introduced, target-gated; `requestLegacyExternalStorage` opt-out exists only for targetSdk 29 (one-release transition). `IS_PENDING` insert pattern | Our target-36 build follows scoped behaviour on API 29 — never rely on the legacy opt-out; prefer MediaStore inserts |
+| 30–32 | Android 11–12L | **Scoped band (enforced).** Scoped storage for target 30+; **MediaStore trash** (`IS_TRASHED`, `QUERY_ARG_MATCH_TRASHED`, `createTrashRequest`, `DATE_EXPIRES` ≈30 d); `MANAGE_EXTERNAL_STORAGE` exists (Play-gated); SAF picker cannot target volume roots/`Android/data`/`Download` root (§3.1). `READ_EXTERNAL_STORAGE` on this band grants MediaStore media reads **only — not unrestricted filesystem traversal** | T-01 core path; MediaStore/SAF only; All-Files decision per §4 |
+| 33 | Android 13 | Granular media permissions **by type**: `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`; `READ_EXTERNAL_STORAGE` ineffective for media. **Expansion:** we declare Images + Video (Photo & Video policy) and request Audio — a **dangerous runtime permission** (user consent in context), simply outside the Play Photo & Video declaration regime | Request each type in context; Play Photo/Video declaration covers Images+Video (§4.2, approval conditional); Audio needs no Play declaration but full dangerous-permission UX |
+| 34 | Android 14 | **Selected Photos/Video Access:** user may grant only chosen images+videos (`READ_MEDIA_VISUAL_USER_SELECTED`); compatibility-mode expiry if undeclared (declare it). **Audio has no selected variant** (all-or-nothing `READ_MEDIA_AUDIO`) | Per-type `SELECTED` capability modes: reduced scope, honest copy naming the affected types, re-select/upgrade affordances; re-check permissions on resume |
 | 35 | Android 15 | Edge-to-edge enforced (opt-out exists but deprecated); 16 KB devices appear; large-screen behaviour begins | Insets-correct UI (standards doc); 16 KB compliance (§5) |
 | 36 | Android 16 | Edge-to-edge **opt-out removed**; predictive back default (`onBackPressed` not called); ≥600dp screens ignore orientation/resize locks; `createTrashRequest` ≤2,000 URIs | No opt-outs relied upon; chunked trash requests; responsive layouts mandatory, portrait-lock assumptions banned |
 | 37+ (expected) | Android 17 (2027) | Annual target bump; unknown behaviour changes | Scheduled upgrade task in roadmap (Phase 16); never discover at submission time |
@@ -38,6 +41,8 @@ battery savers vary — validation plan covers Samsung/Xiaomi behaviour explicit
 | Permission | Declare? | Why / handling |
 |---|---|---|
 | `READ_MEDIA_IMAGES` | **Yes** (API 33+) | Core broad photo access. Requires Play Photo/Video declaration (§4). Requested in context at first Recover tap |
+| `READ_MEDIA_VIDEO` | **Yes** (API 33+) | Core broad video access (expansion). Same Photo & Video declaration as Images (§4.2). Requested & VIDEO/IMAGES dialog behaviour (single combined dialog when both requested) handled in context |
+| `READ_MEDIA_AUDIO` | **Yes** (API 33+) | Broad audio access (expansion). **Dangerous runtime permission** (manifest + runtime consent, in-context request) — **not** a normal-protection permission. It is simply outside Play's Photo & Video *declaration* regime, which covers only IMAGES/VIDEO. All-or-nothing; no selected variant |
 | `READ_MEDIA_VISUAL_USER_SELECTED` | **Yes** (API 34+) | Correct partial-access handling + re-selection; avoids session-only compatibility-mode expiry traps |
 | `READ_EXTERNAL_STORAGE` | Yes, `maxSdkVersion="32"` | Legacy full access ≤API 32; inert on 33+ |
 | `WRITE_EXTERNAL_STORAGE` | Only if legacy restore needs it, `maxSdkVersion="28"` (or 29 pending Phase-2 test) | Modern restores use MediaStore pending inserts / SAF — no broad write needed |
@@ -52,9 +57,27 @@ Capabilities describe **authorised access**, not device coverage. The engine kee
 | Plane | Mechanism | Grants | Does NOT grant |
 |---|---|---|---|
 | **MediaStore** | `MediaStore.Images` (+ per-volume URIs), trash queries | Indexed media (full or user-selected subset); trashed rows via `MATCH_TRASHED` | Unindexed files (`.nomedia` remnants, extensionless, cache blobs); other apps’ private dirs |
-| **Legacy filesystem** | Direct `File` paths (API ≤32 with storage permission; narrower on 29+) | Readable shared-storage files incl. hidden dirs | Anything scoped storage/FUSE redacts or denies; `Android/data` of other apps |
-| **SAF** | `ACTION_OPEN_DOCUMENT_TREE` user-granted trees (persisted URI grants) | Exactly the chosen subtree on any volume (incl. SD) | Volume roots / `Android/data` / `Download` root as picker targets (API 30+); un-granted areas |
+| **Legacy filesystem** | Direct `File` paths — broad traversal **only on the API 24–28 legacy band** with storage permission; target-gated transitional behaviour on API 29; **not** a traversal plane on API 30+ even with `READ_EXTERNAL_STORAGE` (scoped) | Readable shared-storage files incl. hidden dirs (legacy band only) | Anything scoped storage/FUSE redacts or denies; `Android/data` of other apps |
+| **SAF** | `ACTION_OPEN_DOCUMENT_TREE` user-granted **subfolder** trees (persisted URI grants) + `ACTION_OPEN_DOCUMENT(_S)` file picks | Exactly the chosen subtree / picked files. API 30+ bars volume/Download roots as tree targets — see §3.1 fallbacks | Volume roots / `Android/data` / `Download` root as picker targets (API 30+); un-granted areas |
 | **All Files Access (future, conditional)** | `MANAGE_EXTERNAL_STORAGE` | Broad shared-storage paths beyond MediaStore indexing | Other apps’ `Android/data` or `/data/data` (**still blocked**); internal block devices |
+
+### 3.1 SAF tree-grant restrictions (API 30+, target 30+) — verified against official docs, 2026-12-14
+On Android 11+ the storage picker **cannot** grant, via `ACTION_OPEN_DOCUMENT_TREE`:
+the **root of the internal storage volume**; the **root of each reliable SD-card volume**
+(emulated or removable); or the **Download directory**. Via either tree or document
+intents it also cannot select individual files under **`Android/data/` or `Android/obb/`**.
+Any UX/scan design that assumed “pick Downloads / pick the SD card” is therefore wrong on
+modern Android. **Legitimate fallbacks (no All-Files Access needed):**
+1. **Subfolder tree grants** — any *subdirectory* (e.g. `Documents/`, a chosen SD subfolder,
+   a Downloads subfolder) as a persisted tree URI; bounded walks inside it.
+2. **Document-picker file grants** — `ACTION_OPEN_DOCUMENT` / `ACTION_OPEN_DOCUMENTS`
+   single/multi-pick, including individual files physically in Download.
+3. **MediaStore planes** — `MediaStore.Downloads` (API 29+) and `MediaStore.Files`
+   queries inside the permission plane (§3/T-28), plus media collections.
+4. **Legacy bands** — API 24–28 path walks within the runtime grant; API 29 transitional
+   rules only for target-29 builds (ours targets 36).
+Copy and onboarding must offer 1–3 plainly (“choose a folder” / “choose files”) and never
+promise a root-level grant the picker will refuse.
 
 A source is `AVAILABLE` only for the plane that actually authorised it; `LIMITED` (selected-photos), `DENIED`, `UNSUPPORTED` (API/OEM), `INACCESSIBLE` (granted in principle, unreadable in practice) and `UNMOUNTED` are distinct capability states (see architecture §3–§4). Phase-16 USB Host mass storage is a fifth, removable-media-only plane — not part of the baseline.
 
@@ -77,7 +100,7 @@ Since Oct 2023 (fully enforced 22 Jan / 28 May 2025), carrying `READ_MEDIA_IMAGE
   picker insufficiency with the recovery/trash evidence above, plus a demo video and test
   instructions showing: permission request in context, full vs selected access, scan, labelling, restore.
 - The app must still *accommodate* partial access gracefully (policy expectation + Android 14 reality).
-- **Owner action before release:** submit declaration; do not ship `READ_MEDIA_IMAGES` undeclared.
+- **Owner action before release:** submit declaration; do not ship `READ_MEDIA_IMAGES` undeclared. **Approval is conditional and never assumed** in planning, copy or timelines; if denied or delayed, the §4.2A reduced-access fallbacks are the shipped behaviour (release checklist §9 keeps “approved” as a gate, not a presumption).
 
 ### 4.3 All-Files Access (`MANAGE_EXTERNAL_STORAGE`) — conditional only
 Play restricts this to core-functionality cases (file managers, **backup/restore**,
@@ -89,6 +112,41 @@ still cannot read other apps’ `Android/data`.
 spike proves a core technique (e.g. T-07 unindexed thumbnail files) is impossible via
 MediaStore+SAF *and* the owner accepts declaration risk. If ever added: separate release
 variant, removal from all other tracks, prominent in-app justification, prompt only in context.
+
+### 4.2A Expansion delta — re-verified 2026-12-14 (official sources)
+- **Images + Video share one declaration regime.** Android's media training page now
+  states both `READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO` are restricted to Play-policy
+  use cases requiring a declaration; the picker-insufficiency argument in §4.2 extends
+  verbatim (whole-library + trash enumeration for recovery is core functionality the
+  Photo/Video picker cannot perform). The submission should present both types, the
+  selected-access accommodation, and the trash-recovery demo.
+- **`READ_MEDIA_AUDIO` needs no Play declaration** — but it remains a **dangerous
+  runtime permission** (manifest declaration + runtime consent with in-context
+  justification UX), not a normal-protection permission. “No declaration regime” must
+  never be misread as “no consent needed”. No selected-audio exists: request it all-or-nothing and
+  keep a working audio-less path on denial. Audio justification copy must still be honest.
+- **Documents/archives:** baseline = SAF user-granted trees + MediaStore.Files where
+  visible. No new restricted permission is needed for the baseline. `MANAGE_EXTERNAL_STORAGE`
+  remains **off** (§4.3) — expansion does not change the necessity analysis:
+  E1 media trash needs no AFA; document discovery is SAF-centric by design; the only
+  candidates AFA would unlock (unchosen-tree breadth) are not core-critical.
+- **Fallback architecture if any declaration/approval fails:** (1) Images/Video without
+  broad access → the picker is *not* recovery-equivalent (no trash query), so the honest
+  fallback is selected-access mode only, with copy that says trash recovery needs full
+  access, scanning only what permission state legitimately exposes; (2) Documents ->
+  SAF-guided scanning (user grants a *subfolder* tree or picks files — API 30+ picker bars Download/internal/SD roots, §3.1) — fully functional,
+  marginally more taps; (3) Audio → degrade to SAF-granted trees only. No category blocks
+  another: each has an independent honest reduced path (never a fake "full recovery" claim).
+
+### 4.3A Fallback & AFA reconsideration gate (expansion)
+Reconsider AFA **only if** a device experiment proves the SAF/MediaStore baseline cannot
+reach a *core* technique's targets (e.g. Documents E3 survivor recall collapses on real
+devices), AND the owner accepts Play declaration risk (All Files Access declaration form,
+narrow permitted-use argument citing Google's own examples — file managers, backup/restore,
+document management, on-device search — plus demo video). Until then the fallback above is
+the shipped architecture. AFA, if ever approved, is a *separate opt-in release behaviour*
+(settings-level, purpose-explained, revocable), never a silent baseline flip — and it still
+never opens other apps' `Android/data`.
 
 ### 4.4 Deceptive Behaviour / misrepresentation
 Play prohibits functionally-impossible claims and inaccurate metadata (title, description,
@@ -159,3 +217,4 @@ no colour-only signalling (badge = icon + text + measured size).
 - Play Console Help — Target API level requirements (API 36 from 31 Aug 2026); Photo & Video Permissions policy & declaration; All-Files Access policy; Deceptive Behaviour policy; Developer Program Policy.
 - AOSP — Scoped storage; 16 KB page size.
 - Flutter Docs — Build/release for Android (min/target defaults, ABI packaging).
+- Expansion re-verification (2026-12-14): `training/data-storage/shared/media` (IMAGES+VIDEO restricted/declaration; AUDIO a dangerous runtime permission outside that declaration regime; trash overview); `about/versions/13/behavior-changes-13` (granular table); `about/versions/14/behavior-changes-14` (selected access); `training/data-storage/manage-all-files` (AFA permitted-use examples incl. backup/restore, last updated 2026-12-04); `MediaStore.Video.Media` / `MediaStore.Audio.Media` references (trash columns inherited); `MediaStore.Files.FileColumns` reference — **FileColumns implements MediaColumns, so `IS_TRASHED`/`DATE_EXPIRES` are inherited on the Files API surface** (verified 2026-12-14, superseding an earlier inconclusive extraction); T-28 stays CONDITIONAL because *visibility/restoration* of other apps' document rows is probe-gated (E-15), not because the columns are absent. `about/versions/11/privacy/storage` — SAF picker bars internal/SD/Download roots as tree targets and `Android/data`|`obb` file picks on API 30+ (§3.1).
