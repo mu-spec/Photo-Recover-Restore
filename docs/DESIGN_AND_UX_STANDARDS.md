@@ -22,7 +22,7 @@ no cartoon artwork, no placeholder illustrations, no cluttered card-walls.
 
 | Element | Standard |
 |---|---|
-| **Palette** | Midnight navy surface family (deep blue-black, not purple); precision blue primary action; icy cyan reserved for highlights/progress/success-state accents. Semantic colours (verified/copy/thumbnail) must remain distinguishable **without colour alone** (icon + text always). No rainbow gradients; at most a single restrained navy→blue gradient on the hero/empty-state artwork where it earns its place |
+| **Palette** | Midnight navy surface family (deep blue-black, not purple); precision blue primary action; icy cyan reserved for highlights/progress/success-state accents. Locked as design tokens in `lib/theme/design_tokens.dart` and consumed via `lib/theme/app_theme.dart`; screens/components must not hard-code colours. Semantic colours (verified/copy/thumbnail) must remain distinguishable **without colour alone** (icon + text always). No rainbow gradients; at most a single restrained navy→blue gradient on the hero/empty-state artwork where it earns its place |
 | **Typography** | One grotesque family, bundled offline (open-license, e.g. Inter-class) with explicit weights: Display (tight, -1% tracking), Title, Body, Caption/labels in tracked uppercase micro-type for evidence badges. Fallbacks degrade to platform sans without layout shift. Minimum body 14sp; scan-critical labels never below 11sp |
 | **Iconography** | Single consistent stroke family (1.75dp stroke, rounded caps, 24dp grid — Material Symbols / custom set drawn to the same spec). Domain icons, evidence-badge icons and nav icons share the system. No mixed emoji/icon-font/illustration mashups |
 | **Artwork** | Realistic, high-resolution professional imagery only where artwork is needed (onboarding-empty state, assistant illustrations). Photographic/3D-render quality, navy/blue graded. **Zero** cartoon mascots, zero stock-photo-of-a-phone-on-a-desk filler |
@@ -36,6 +36,12 @@ no cartoon artwork, no placeholder illustrations, no cluttered card-walls.
 - Bottom navigation (max 3–4 destinations): **Recover** · **Recovered** (history) ·
   **Assistant** · (Settings folded into Assistant/overflow if needed). Results appear as a
   pushed flow from Recover, not a tab.
+- **Engineering Diagnostics is a separate destination, never the home surface** (development
+  builds and internal verification): it carries API levels, contract versions, volume ids,
+  raw capability states, session ids, failure codes and manual reconciliation actions.
+  The primary surface links to it quietly (header action + one settings-style row) and shows
+  plain-language access/scan states only. Do not expose an engineering dashboard as the
+  customer experience at any phase.
 - Edge-to-edge correct on API 35/36 (insets-aware bars, gesture-bar clearance), predictive-back
   compatible, large-screen responsive (≥600dp: two-pane results/inspector where it helps;
   never a stretched phone layout). Portrait is the phone default, **not** a lock.
@@ -110,12 +116,24 @@ no cartoon artwork, no placeholder illustrations, no cluttered card-walls.
 
 ## 6. Accessibility & responsiveness
 WCAG AA-minded contrast on navy (phase-13 audit), forced-colour/`prefers-reduced-transparency`
-consideration, TalkBack-first badge semantics, 1.3× font-scale survival, landscape/tablet/foldable
-layouts tested at ≥600dp, dark-first design (app is dark-mode native; light theme only if it meets
-the same premium bar — no washed-out afterthought).
+consideration, TalkBack-first badge semantics, **320dp screen widths and 200% text scaling
+without overflow, truncation of critical labels, or loss of primary actions**, reduced-motion
+support (scan indicators stop/replace animation under system reduced-motion and always stop
+at authoritative termination), landscape/tablet/foldable layouts tested at ≥600dp,
+edge-to-edge status/navigation bar handling with safe-area insets at every API level,
+dark-first design (app is dark-mode native; light theme only if it meets
+the same premium bar — no washed-out afterthought). Touch targets ≥48dp even where
+visual density is compact.
 
 ## 7. Approval gates
-1. **Phase 12:** visual identity board (palette/type/icon/art direction) → owner approval.
+0. **Already established (Phase 1 corrections, owner device-verified):** the tokenised design
+   system (`lib/theme`), reusable components (`lib/components`), the primary Recovery
+   interaction organisation, and the separate Engineering Diagnostics destination. These are
+   the permanent foundation; later phases refine tokens/artwork within them rather than
+   restructuring. Any change that weakens presentation quality below this bar is a regression.
+1. **Phase 12:** visual identity board (palette/type/icon/art direction refinement, bundled
+   typeface, final artwork direction) → owner approval. Refinement must preserve the token
+   contracts established here or migrate them in one reviewed change.
 2. **Phase 13:** production screens + motion prototypes (static fidelity first) → owner approval per screen.
-3. No screen enters production implementation without its gate. Store screenshots (Phase 16) must be
+3. No *final production* screen enters implementation without its gate. Store screenshots (Phase 16) must be
    captures of approved screens — never mocks that overstate behaviour (Play deceptive-behaviour risk).

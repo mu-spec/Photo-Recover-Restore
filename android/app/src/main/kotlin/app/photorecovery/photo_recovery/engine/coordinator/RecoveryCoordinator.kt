@@ -27,6 +27,7 @@ import app.photorecovery.photo_recovery.engine.validation.ValidationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -34,6 +35,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -102,6 +104,17 @@ class RecoveryCoordinator(
             .forEach { diagnosticsBySession.remove(it) }
         val controller = CancellationController()
         controllers[session.sessionId] = controller
+        // Create the RUNNING diagnostics entry synchronously at start, so
+        // getDiagnostics() for a genuinely active scan always returns a
+        // RUNNING snapshot — never "unknown session" merely because no
+        // terminal diagnostics exist yet. finishSession overwrites this
+        // entry with the terminal record. (Dropped-event counters are
+        // local to runScan and land with the terminal overwrite.)
+        diagnosticsBySession[session.sessionId] = RecoveryDiagnostics(
+            sessionId = session.sessionId,
+            state = ScanTerminalState.RUNNING,
+            startedAtEpochMs = session.startedAtEpochMs,
+        )
         val job = scope.launch {
             runScan(session, request, controller)
         }
@@ -118,8 +131,20 @@ class RecoveryCoordinator(
 
     fun isActive(sessionId: String): Boolean = sessionManager.isActive(sessionId)
 
-    fun diagnostics(sessionId: String): RecoveryDiagnostics? =
-        diagnosticsBySession[sessionId]
+    fun diagnostics(sessionId: String): RecoveryDiagnostics? {
+        val stored = diagnosticsBySession[sessionId] ?: return null
+        if (!sessionManager.isActive(sessionId)) return stored
+        // Live values for an active scan; unknown/expired sessions (no
+        // entry at all) still return null -> typed session_not_found.
+        val elapsedMs = maxOf(
+            0L,
+            System.currentTimeMillis() - stored.startedAtEpochMs,
+        )
+        return stored.copy(
+            elapsedMs = elapsedMs,
+            totalCandidates = candidateStore.count(sessionId),
+        )
+    }
 
     fun candidatesPage(
         sessionId: String,
@@ -385,7 +410,11 @@ class RecoveryCoordinator(
                 copy
             }
             if (batch.isNotEmpty()) {
-                val delivered = deliver(CandidateBatchEvent(session.sessionId, batch))
+                // NonCancellable: cleanup notification must not be aborted
+                // just because the coroutine itself was cancelled.
+                val delivered = withContext(NonCancellable) {
+                    deliver(CandidateBatchEvent(session.sessionId, batch))
+                }
                 if (!delivered) droppedBatches.incrementAndGet()
             }
         } catch (e: CancellationException) {
@@ -443,16 +472,23 @@ class RecoveryCoordinator(
         diagnosticsBySession[session.sessionId] = diagnostics
         // Exactly-one terminal transition; stale duplicate finishes are no-ops.
         sessionManager.markTerminal(session.sessionId, state)
-        deliver(
-            ScanTerminatedEvent(
-                sessionId = session.sessionId,
-                state = state,
-                totalCandidates = diagnostics.totalCandidates,
-                sources = orderedOutcomes,
-                failureReason = failureReason,
-                detailCode = detailCode,
-            ),
-        )
+        // Cancellation-safe emission: finishSession runs from runScan's
+        // finally, possibly inside an already-cancelled coroutine. Without
+        // NonCancellable a suspending listener could abort before delivery.
+        // Diagnostics above are already recorded either way; the Dart side
+        // reconciles against them as a backstop if delivery still fails.
+        withContext(NonCancellable) {
+            deliver(
+                ScanTerminatedEvent(
+                    sessionId = session.sessionId,
+                    state = state,
+                    totalCandidates = diagnostics.totalCandidates,
+                    sources = orderedOutcomes,
+                    failureReason = failureReason,
+                    detailCode = detailCode,
+                ),
+            )
+        }
     }
 
     companion object {

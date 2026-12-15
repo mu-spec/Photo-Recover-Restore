@@ -3,7 +3,10 @@
 // Wraps the generated Pigeon host API, owns the generated event callback
 // registration, performs DTO -> domain conversion, and enforces client-side
 // lifecycle guards (one active scan, session correlation, stale-event
-// rejection). It contains no scan logic of its own: the Kotlin engine is the
+// rejection). Native events that arrive while a startScan call is still in
+// flight (session id not yet known to Dart) are buffered and replayed in
+// arrival order once the session is established, so a fast-terminal scan
+// can never be lost to the startup race. It contains no scan logic of its own: the Kotlin engine is the
 // sole authority for scanning. This service is the seam the Phase 1 UI
 // controller and later phases/tests depend on instead of the generated DTOs.
 import 'package:flutter/services.dart' show PlatformException;
@@ -84,6 +87,17 @@ class RecoveryService implements RecoveryHost {
   String? _activeSessionId;
   String? get activeSessionId => _activeSessionId;
 
+  /// True between the native startScan call and its reply. Events arriving
+  /// in this window cannot yet be correlated to a session id, so they are
+  /// buffered (bounded) and replayed once the id is known.
+  bool _startInFlight = false;
+
+  final List<RecoveryEvent> _earlyEvents = <RecoveryEvent>[];
+
+  /// Upper bound for the startup buffer. Terminal events are retained
+  /// preferentially when the buffer fills.
+  static const int _maxEarlyEvents = 256;
+
   void _registerCallbacks() {
     bridge.RecoveryEventApi.setUp(
       _RecoveryEventCallbackAdapter(
@@ -102,29 +116,78 @@ class RecoveryService implements RecoveryHost {
   // The native side already filters its outbound events to the active
   // session; these client guards are defence-in-depth so stale or foreign
   // events can never mutate UI state if the native side misbehaves.
+  //
+  // Startup race: a scan can terminate natively before the Dart startScan
+  // future resolves with the session id. While a start is in flight,
+  // unmatched events are buffered and replayed in arrival order as soon as
+  // the session id is established; events for other sessions are discarded
+  // at replay. Once a terminal event has been delivered, the active-session
+  // guard is released and any later events for that session are stale.
 
   bool _isCurrent(String sessionId) =>
       _activeSessionId != null && _activeSessionId == sessionId;
 
+  void _bufferEarlyEvent(RecoveryEvent event) {
+    if (_earlyEvents.length >= _maxEarlyEvents) {
+      // Prefer retaining terminal events: evict the oldest non-terminal.
+      final evictIndex =
+          _earlyEvents.indexWhere((e) => e is! ScanTerminatedEvent);
+      if (evictIndex < 0) return;
+      _earlyEvents.removeAt(evictIndex);
+    }
+    _earlyEvents.add(event);
+  }
+
+  void _replayEarlyEvents(String sessionId) {
+    if (_earlyEvents.isEmpty) return;
+    final buffered = List<RecoveryEvent>.from(_earlyEvents);
+    _earlyEvents.clear();
+    for (final event in buffered) {
+      if (event.sessionId != sessionId) continue;
+      switch (event) {
+        case ScanProgressEvent e:
+          _dispatchProgress(e);
+        case CandidateBatchEvent e:
+          _dispatchBatch(e);
+        case SourceFinishedEvent e:
+          _dispatchFinished(e);
+        case ScanTerminatedEvent e:
+          _dispatchTerminated(e);
+      }
+    }
+  }
+
   void _dispatchProgress(ScanProgressEvent event) {
-    if (!_isCurrent(event.sessionId)) return;
-    sink?.onProgress(event);
+    if (_isCurrent(event.sessionId)) {
+      sink?.onProgress(event);
+    } else if (_startInFlight) {
+      _bufferEarlyEvent(event);
+    }
   }
 
   void _dispatchBatch(CandidateBatchEvent event) {
-    if (!_isCurrent(event.sessionId)) return;
-    sink?.onCandidateBatch(event);
+    if (_isCurrent(event.sessionId)) {
+      sink?.onCandidateBatch(event);
+    } else if (_startInFlight) {
+      _bufferEarlyEvent(event);
+    }
   }
 
   void _dispatchFinished(SourceFinishedEvent event) {
-    if (!_isCurrent(event.sessionId)) return;
-    sink?.onSourceFinished(event);
+    if (_isCurrent(event.sessionId)) {
+      sink?.onSourceFinished(event);
+    } else if (_startInFlight) {
+      _bufferEarlyEvent(event);
+    }
   }
 
   void _dispatchTerminated(ScanTerminatedEvent event) {
-    if (!_isCurrent(event.sessionId)) return;
-    _activeSessionId = null;
-    sink?.onScanTerminated(event);
+    if (_isCurrent(event.sessionId)) {
+      _activeSessionId = null;
+      sink?.onScanTerminated(event);
+    } else if (_startInFlight) {
+      _bufferEarlyEvent(event);
+    }
   }
 
   // -- error translation ------------------------------------------------------
@@ -212,16 +275,27 @@ class RecoveryService implements RecoveryHost {
   Future<String> startScan(ScanRequest request) => _guard(
         'startScan',
         () async {
-          if (_activeSessionId != null) {
+          if (_activeSessionId != null || _startInFlight) {
             throw const RecoveryBridgeException(
               'scan_already_active',
               'A scan session is already active on the client.',
             );
           }
-          final sessionId = await _hostApi.startScan(request.toDto());
-          // Only correlate events to this session from now on.
-          _activeSessionId = sessionId;
-          return sessionId;
+          _startInFlight = true;
+          try {
+            final sessionId = await _hostApi.startScan(request.toDto());
+            // Correlate events to this session, then replay anything that
+            // arrived during the startup window (in arrival order). A
+            // replayed terminal event releases the guard again immediately.
+            _activeSessionId = sessionId;
+            _startInFlight = false;
+            _replayEarlyEvents(sessionId);
+            return sessionId;
+          } catch (e) {
+            _startInFlight = false;
+            _earlyEvents.clear();
+            rethrow;
+          }
         },
       );
 

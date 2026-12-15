@@ -1,0 +1,502 @@
+// Engineering Diagnostics — every technical detail removed from the primary
+// customer surface lives here: Android API level, bridge contract version,
+// raw capability states, storage-volume identities, scan session ids,
+// internal failure codes, per-source diagnostics, SAF grant URIs, and the
+// manual verification actions. All values are live engine state; nothing
+// is fabricated or hard-coded.
+import 'package:material_ui/material_ui.dart';
+
+import '../../components/app_components.dart';
+import '../../domain/recovery_models.dart';
+import '../../state/scan_controller.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/design_tokens.dart';
+
+class DiagnosticsScreen extends StatelessWidget {
+  const DiagnosticsScreen({super.key, required this.controller});
+
+  final ScanController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Engineering Diagnostics'),
+        actions: [
+          IconButton(
+            onPressed: controller.refreshCapabilities,
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh capabilities',
+          ),
+        ],
+      ),
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppSystemBars.overlay,
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => _buildBody(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    final c = controller;
+    final caps = c.capabilities;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppSpacing.maxContentWidth),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.screenMargin,
+            8,
+            AppSpacing.screenMargin,
+            28,
+          ),
+          children: [
+            if (c.hasError) ...[
+              ErrorBanner(
+                title: 'Bridge error [${c.errorCode}]',
+                message: c.errorMessage ?? '',
+                onRetry: c.refreshCapabilities,
+              ),
+              const SizedBox(height: AppSpacing.sectionGap),
+            ],
+            const SectionHeader('Device & contract'),
+            const SizedBox(height: AppSpacing.tightGap),
+            SurfacePanel(
+              child: caps == null
+                  ? Text(
+                      c.capabilitiesLoading
+                          ? 'Loading capabilities…'
+                          : 'No capability snapshot loaded yet.',
+                      style: AppText.secondary,
+                    )
+                  : Column(
+                      children: [
+                        InfoRow(
+                          label: 'Android API level',
+                          value: '${caps.sdkInt}',
+                        ),
+                        InfoRow(
+                          label: 'Bridge contract version',
+                          value: '${caps.contractVersion}',
+                        ),
+                        InfoRow(
+                          label: 'Photo access (raw)',
+                          value: caps.photoAccess.name,
+                        ),
+                        InfoRow(
+                          label: 'MediaStore trash supported (API 30+)',
+                          value: caps.mediaStoreTrashSupported ? 'Yes' : 'No',
+                        ),
+                        InfoRow(
+                          label: 'All Files Access granted',
+                          value: caps.allFilesAccessGranted ? 'Yes' : 'No',
+                        ),
+                      ],
+                    ),
+            ),
+            const SizedBox(height: AppSpacing.blockGap),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                SecondaryButton(
+                  label: 'Request photo access',
+                  icon: Icons.lock_open_outlined,
+                  onPressed: c.requestPhotoAccess,
+                ),
+                SecondaryButton(
+                  label: 'Grant SAF folder',
+                  icon: Icons.folder_open_outlined,
+                  onPressed: c.requestSafAccess,
+                ),
+                SecondaryButton(
+                  label: 'Refresh volumes',
+                  icon: Icons.storage_outlined,
+                  onPressed: c.refreshVolumes,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sectionGap),
+            const SectionHeader('Recovery sources'),
+            const SizedBox(height: AppSpacing.tightGap),
+            SurfacePanel(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: c.sources.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 10),
+                      child: Text(
+                        'No sources registered. Scans terminate FAILED / '
+                        'no_sources_registered until Phase 2+ adds engines.',
+                        style: AppText.secondary,
+                      ),
+                    )
+                  : Column(
+                      children: [
+                        for (var i = 0; i < c.sources.length; i++) ...[
+                          if (i > 0) hairlineDivider,
+                          _sourceRow(c.sources[i]),
+                        ],
+                      ],
+                    ),
+            ),
+            const SizedBox(height: AppSpacing.sectionGap),
+            const SectionHeader('Storage volumes'),
+            const SizedBox(height: AppSpacing.tightGap),
+            if (c.volumes.isEmpty)
+              const Text('No volumes reported.', style: AppText.secondary)
+            else
+              for (final volume in c.volumes) ...[
+                _volumePanel(volume),
+                const SizedBox(height: AppSpacing.blockGap),
+              ],
+            const SizedBox(height: AppSpacing.sectionGap - 10),
+            const SectionHeader('SAF grants (read-only, persisted)'),
+            const SizedBox(height: AppSpacing.tightGap),
+            SurfacePanel(
+              child: c.safGrants.isEmpty
+                  ? const Text(
+                      'No SAF grants. Folder grants below are for one tree '
+                      'only — they never imply whole-volume access.',
+                      style: AppText.secondary,
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final grant in c.safGrants) ...[
+                          Text(
+                            grant.treeUri,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              height: 1.45,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          Text(
+                            'volume: ${grant.volumeId ?? 'unresolved'}',
+                            style: AppText.caption,
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                      ],
+                    ),
+            ),
+            const SizedBox(height: AppSpacing.sectionGap),
+            const SectionHeader('Scan session'),
+            const SizedBox(height: AppSpacing.tightGap),
+            SurfacePanel(
+              child: Column(
+                children: [
+                  InfoRow(label: 'Phase', value: c.phase.name),
+                  InfoRow(
+                    label: 'Session ID',
+                    value: c.sessionId ?? '—',
+                    valueStyle: AppText.technical,
+                  ),
+                  InfoRow(
+                    label: 'Last session ID',
+                    value: c.lastSessionId ?? '—',
+                    valueStyle: AppText.technical,
+                  ),
+                  InfoRow(
+                    label: 'Candidates listed',
+                    value: '${c.candidates.length}',
+                  ),
+                  InfoRow(
+                    label: 'Terminal state',
+                    value: c.terminal?.state.name ?? '—',
+                  ),
+                  InfoRow(
+                    label: 'Terminal failure',
+                    value: c.terminal == null
+                        ? '—'
+                        : '${c.terminal!.failureReason.name}'
+                            '${c.terminal!.detailCode == null ? '' : ' / ${c.terminal!.detailCode}'}',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.blockGap),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                SecondaryButton(
+                  label: 'Start scan',
+                  icon: Icons.play_arrow_outlined,
+                  onPressed: c.isScanning ? null : () => c.startScan(),
+                ),
+                SecondaryButton(
+                  label: 'Cancel scan',
+                  icon: Icons.cancel_outlined,
+                  color: AppColors.error,
+                  onPressed:
+                      (c.phase == ScanPhase.running ||
+                              c.phase == ScanPhase.starting)
+                          ? c.cancelScan
+                          : null,
+                ),
+                SecondaryButton(
+                  label: 'Refresh diagnostics',
+                  icon: Icons.refresh,
+                  onPressed:
+                      (c.sessionId ?? c.lastSessionId) == null
+                          ? null
+                          : c.reconcileDiagnostics,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sectionGap),
+            const SectionHeader('Source diagnostics'),
+            const SizedBox(height: AppSpacing.tightGap),
+            _sourceDiagnostics(c),
+            const SizedBox(height: AppSpacing.sectionGap),
+            const SectionHeader('Last diagnostics snapshot'),
+            const SizedBox(height: AppSpacing.tightGap),
+            _diagnosticsSnapshot(c),
+            if (c.lastRestoreReport != null) ...[
+              const SizedBox(height: AppSpacing.sectionGap),
+              const SectionHeader('Last restore report'),
+              const SizedBox(height: AppSpacing.tightGap),
+              _restoreReport(c),
+            ],
+            const SizedBox(height: AppSpacing.sectionGap),
+            const SectionHeader('Candidates (verification list)'),
+            const SizedBox(height: AppSpacing.tightGap),
+            _candidatesList(c),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sourceRow(SourceCapability source) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(source.sourceId, style: AppText.bodySmall),
+                Text(
+                  '${source.plane.name}'
+                  '${source.reasonCode == null ? '' : ' · ${source.reasonCode}'}',
+                  style: AppText.caption,
+                ),
+              ],
+            ),
+          ),
+          StatusPill(
+            label: source.status.name,
+            color: capabilityStatusColor(source.status),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _volumePanel(VolumeInfo volume) {
+    return SurfacePanel(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  volume.label,
+                  style: AppText.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              StatusPill(
+                label: volume.state.name,
+                color: _volumeStateColor(volume.state),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          InfoRow(label: 'Volume ID', value: volume.volumeId),
+          InfoRow(
+            label: 'MediaStore name',
+            value: volume.mediaStoreVolumeName ?? '— (legacy/single collection)',
+          ),
+          InfoRow(label: 'Primary', value: volume.isPrimary ? 'Yes' : 'No'),
+          InfoRow(label: 'Removable', value: volume.isRemovable ? 'Yes' : 'No'),
+          InfoRow(label: 'Emulated', value: volume.isEmulated ? 'Yes' : 'No'),
+          InfoRow(
+            label: 'MediaStore indexed',
+            value: volume.mediaStoreIndexed ? 'Yes' : 'No',
+          ),
+          InfoRow(
+            label: 'Filesystem readable',
+            value: volume.fileSystemReadable ? 'Yes' : 'No',
+            valueColor: volume.fileSystemReadable
+                ? AppColors.success
+                : AppColors.textPrimary,
+          ),
+          InfoRow(
+            label: 'SAF grant present',
+            value: volume.safGranted ? 'Yes' : 'No',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _volumeStateColor(VolumeState state) => switch (state) {
+        VolumeState.mounted => AppColors.success,
+        VolumeState.mountedReadOnly => AppColors.warning,
+        VolumeState.checking => AppColors.accent,
+        VolumeState.unmounted => AppColors.warning,
+        VolumeState.removed => AppColors.error,
+        VolumeState.unknown => AppColors.neutral,
+      };
+
+  Widget _sourceDiagnostics(ScanController c) {
+    if (c.progressBySource.isEmpty && c.outcomesBySource.isEmpty) {
+      return const Text(
+        'No per-source events for the current/last session yet.',
+        style: AppText.secondary,
+      );
+    }
+    return SurfacePanel(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final entry in c.progressBySource.entries) ...[
+            Text(
+              'progress ${entry.key}: items=${entry.value.itemsScanned} '
+              'found=${entry.value.candidatesFound}',
+              style: AppText.technical,
+            ),
+            const SizedBox(height: 4),
+          ],
+          for (final outcome in c.outcomesBySource.values) ...[
+            Text(
+              'finished ${outcome.sourceId}: ${outcome.status.name} '
+              'emitted=${outcome.candidatesEmitted} '
+              'failure=${outcome.failureReason.name}'
+              '${outcome.detailCode == null ? '' : ' / ${outcome.detailCode}'}',
+              style: AppText.technical,
+            ),
+            const SizedBox(height: 4),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _diagnosticsSnapshot(ScanController c) {
+    final diag = c.lastDiagnostics;
+    if (diag == null) {
+      return const Text(
+        'No diagnostics fetched yet — tap “Refresh diagnostics”.',
+        style: AppText.secondary,
+      );
+    }
+    return SurfacePanel(
+      child: Column(
+        children: [
+          InfoRow(label: 'State', value: diag.state.name),
+          InfoRow(label: 'Contract version', value: '${diag.contractVersion}'),
+          InfoRow(label: 'Total candidates', value: '${diag.totalCandidates}'),
+          InfoRow(label: 'Elapsed', value: '${diag.elapsedMs} ms'),
+          InfoRow(
+            label: 'Progress events dropped',
+            value: '${diag.progressEventsDropped}',
+          ),
+          InfoRow(
+            label: 'Candidate batches dropped',
+            value: '${diag.candidateBatchesDropped}',
+          ),
+          InfoRow(
+            label: 'Failure',
+            value: '${diag.failureReason.name}'
+                '${diag.detailCode == null ? '' : ' / ${diag.detailCode}'}',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _restoreReport(ScanController c) {
+    final report = c.lastRestoreReport!;
+    return SurfacePanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InfoRow(label: 'Restored', value: '${report.restoredCount}'),
+          InfoRow(label: 'Failed', value: '${report.failedCount}'),
+          InfoRow(label: 'Skipped', value: '${report.skippedCount}'),
+          for (final item in report.items) ...[
+            const SizedBox(height: 4),
+            Text(
+              '${item.candidateId}: ${item.status.name} '
+              'failure=${item.failureReason.name}'
+              '${item.destinationUri == null ? '' : ' → ${item.destinationUri}'}',
+              style: AppText.technical,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _candidatesList(ScanController c) {
+    if (c.candidates.isEmpty) {
+      return const Text(
+        'No candidates in the current/last session.',
+        style: AppText.secondary,
+      );
+    }
+    return SurfacePanel(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (var i = 0; i < c.candidates.length; i++) ...[
+            if (i > 0) hairlineDivider,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          c.candidates[i].displayName ??
+                              c.candidates[i].candidateId,
+                          style: AppText.bodySmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          'class=${c.candidates[i].recoveryClass.name} '
+                          'evidence=${c.candidates[i].evidenceTier.name} '
+                          'quality=${c.candidates[i].qualityClass.name} '
+                          'eligibility=${c.candidates[i].restorationEligibility.name}',
+                          style: AppText.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

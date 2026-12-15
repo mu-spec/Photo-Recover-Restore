@@ -7,6 +7,8 @@
 // stale-session rejection, per-source accounting, exactly-once terminal
 // finalisation, diagnostics reconciliation, honest FAILED surfacing, and
 // restore argument shaping.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_recovery/bridge/recovery_service.dart';
 import 'package:photo_recovery/domain/recovery_models.dart' as domain;
@@ -21,7 +23,12 @@ class _FakeHost implements RecoveryHost {
   int startCalls = 0;
   int _sessionCounter = 0;
   String? cancelledSessionId;
-  domain.Diagnostics? diagnosticsResult;
+  Completer<String>? startCompleter;
+  Object? diagnosticsError;
+  domain.Diagnostics diagnosticsResult = domainDiagnostics(
+    sessionId: kSessionId,
+    state: domain.ScanTerminalState.running,
+  );
   domain.CandidatePage pageResult = const domain.CandidatePage(
     sessionId: kSessionId,
     totalMatching: 0,
@@ -66,6 +73,8 @@ class _FakeHost implements RecoveryHost {
     startCalls++;
     final error = startError;
     if (error != null) throw error;
+    final pending = startCompleter;
+    if (pending != null) return pending.future;
     _sessionCounter++;
     return 'session-$_sessionCounter';
   }
@@ -76,8 +85,11 @@ class _FakeHost implements RecoveryHost {
   }
 
   @override
-  Future<domain.Diagnostics> getDiagnostics(String sessionId) async =>
-      diagnosticsResult!;
+  Future<domain.Diagnostics> getDiagnostics(String sessionId) async {
+    final error = diagnosticsError;
+    if (error != null) throw error;
+    return diagnosticsResult;
+  }
 
   @override
   Future<domain.CandidatePage> getCandidatesPage({
@@ -370,6 +382,147 @@ void main() {
       await controller.loadCandidatePage(offset: 0, limit: 50);
       expect(controller.candidates.map((c) => c.candidateId),
           ['cand-1', 'cand-2', 'cand-3']);
+      controller.dispose();
+    });
+  });
+
+  group('startup races and reconciliation', () {
+    test('terminal event arriving during startup finalizes the scan', () async {
+      final host = _FakeHost();
+      final completer = Completer<String>();
+      host.startCompleter = completer;
+      final controller = ScanController(host: host);
+      final started = controller.startScan();
+      // Empty-registry native scan terminates before Dart learns the id.
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.failed,
+          totalCandidates: 0,
+          sources: [],
+          failureReason: domain.FailureReason.sourceFailed,
+          detailCode: 'no_sources_registered',
+        ),
+      );
+      completer.complete('session-1');
+      expect(await started, isTrue);
+      expect(controller.phase, ScanPhase.terminated);
+      expect(controller.sessionId, isNull);
+      expect(controller.terminal?.detailCode, 'no_sources_registered');
+      controller.dispose();
+    });
+
+    test('events arriving during startup are replayed in order', () async {
+      final host = _FakeHost();
+      final completer = Completer<String>();
+      host.startCompleter = completer;
+      final controller = ScanController(host: host);
+      final started = controller.startScan();
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(candidateId: 'cand-early'),
+        ]),
+      );
+      controller.onProgress(
+        const domain.ScanProgressEvent(
+          'session-1',
+          sourceId: kSourceId,
+          itemsScanned: 5,
+          candidatesFound: 1,
+        ),
+      );
+      completer.complete('session-1');
+      expect(await started, isTrue);
+      expect(controller.phase, ScanPhase.running);
+      expect(controller.candidates.map((c) => c.candidateId), ['cand-early']);
+      expect(controller.progressBySource[kSourceId]?.itemsScanned, 5);
+      controller.dispose();
+    });
+
+    test('immediate reconciliation finalizes a missed terminal event', () async {
+      final host = _FakeHost()
+        ..diagnosticsResult = domainDiagnostics(
+          sessionId: 'session-1',
+          state: domain.ScanTerminalState.failed,
+          failureReason: domain.FailureReason.sourceFailed,
+          detailCode: 'no_sources_registered',
+        );
+      final controller = ScanController(host: host);
+      expect(await controller.startScan(), isTrue);
+      await pumpEventQueue();
+      await pumpEventQueue();
+      expect(controller.phase, ScanPhase.terminated);
+      expect(controller.terminal?.state, domain.ScanTerminalState.failed);
+      expect(controller.terminal?.detailCode, 'no_sources_registered');
+      controller.dispose();
+    });
+
+    test('unknown-session diagnostics finalize as FAILED, never endless', () async {
+      final host = _FakeHost()
+        ..diagnosticsError = const RecoveryBridgeException(
+          'session_not_found',
+          'Unknown or expired scan session',
+        );
+      final controller = ScanController(host: host);
+      expect(await controller.startScan(), isTrue);
+      await pumpEventQueue();
+      await pumpEventQueue();
+      expect(controller.phase, ScanPhase.terminated);
+      expect(controller.terminal?.state, domain.ScanTerminalState.failed);
+      expect(controller.terminal?.detailCode, 'session_unknown');
+      controller.dispose();
+    });
+
+    test('disposed controller ignores late events without throwing', () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      controller.dispose();
+      controller.onProgress(
+        const domain.ScanProgressEvent(
+          'session-1',
+          sourceId: kSourceId,
+          itemsScanned: 1,
+          candidatesFound: 1,
+        ),
+      );
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(candidateId: 'cand-late'),
+        ]),
+      );
+      expect(controller.candidates, isEmpty);
+    });
+
+    test('consecutive scans work and clear prior candidates', () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(candidateId: 'cand-first'),
+        ]),
+      );
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.completed,
+          totalCandidates: 1,
+          sources: [],
+          failureReason: domain.FailureReason.none,
+        ),
+      );
+      expect(await controller.startScan(), isTrue);
+      expect(controller.sessionId, 'session-2');
+      expect(controller.candidates, isEmpty);
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-2',
+          state: domain.ScanTerminalState.completed,
+          totalCandidates: 0,
+          sources: [],
+          failureReason: domain.FailureReason.none,
+        ),
+      );
+      expect(controller.phase, ScanPhase.terminated);
       controller.dispose();
     });
   });

@@ -14,6 +14,15 @@
 //    reconciliation proving a terminal native state),
 //  * stale events for other sessions are ignored,
 //  * bridge failures surface as typed error state, never silent success.
+//
+// Startup races are handled at two levels (service + here): events arriving
+// before the session id is known are buffered and replayed in order. On top
+// of that, diagnostics reconciliation runs immediately after a session is
+// established and then periodically while scanning, so even a completely
+// lost terminal event is recovered authoritatively instead of leaving the
+// UI in a perpetual Running/Cancelling state.
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../bridge/recovery_service.dart';
@@ -90,6 +99,33 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   String? _lastSessionId;
   String? get lastSessionId => _lastSessionId;
+
+  /// True while [startScan] awaits the native session id. Sink events that
+  /// arrive in this window are buffered and replayed in arrival order once
+  /// the id is assigned.
+  bool _awaitingSessionId = false;
+
+  final List<RecoveryEvent> _startupEvents = <RecoveryEvent>[];
+
+  static const int _maxStartupEvents = 256;
+
+  /// Periodic diagnostics reconciliation while a scan is active.
+  Timer? _reconcileTimer;
+
+  /// Non-overlap guard for reconciliation ticks.
+  bool _reconcileInFlight = false;
+
+  bool _disposed = false;
+
+  static const Duration reconcileInterval = Duration(seconds: 1);
+
+  /// Native error codes meaning the session no longer exists natively
+  /// (expired/unknown), as opposed to a genuinely running scan.
+  static const Set<String> _unknownSessionCodes = <String>{
+    'session_not_found',
+    'unknown_session',
+    'session_expired',
+  };
 
   final List<RecoveryCandidate> _candidates = <RecoveryCandidate>[];
   List<RecoveryCandidate> get candidates =>
@@ -211,7 +247,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   // -- scan actions --------------------------------------------------------------
 
   Future<bool> startScan({List<String>? sourceIds}) async {
-    if (isScanning) {
+    if (_disposed || isScanning) {
       // Client-side duplicate prevention (native side enforces it too).
       return false;
     }
@@ -221,7 +257,9 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _progressBySource.clear();
     _outcomesBySource.clear();
     _terminal = null;
+    _startupEvents.clear();
     _phase = ScanPhase.starting;
+    _awaitingSessionId = true;
     notifyListeners();
     try {
       final id = await _host.startScan(
@@ -229,10 +267,23 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       );
       _sessionId = id;
       _lastSessionId = id;
+      _awaitingSessionId = false;
       _phase = ScanPhase.running;
+      // Apply anything that arrived during the startup window, in order.
+      // A replayed terminal event finalizes the scan right here.
+      _replayStartupEvents(id);
+      if (_phase == ScanPhase.running && !_disposed) {
+        // Authoritative backstop: check native state immediately, then
+        // keep reconciling periodically until termination. This recovers
+        // even a terminal event lost at any layer.
+        _startReconciliation();
+        unawaited(_reconcileTick());
+      }
       notifyListeners();
       return true;
     } catch (e) {
+      _awaitingSessionId = false;
+      _startupEvents.clear();
       _recordError(e);
       _phase = ScanPhase.idle;
       notifyListeners();
@@ -247,7 +298,10 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     notifyListeners();
     try {
       await _host.cancelScan(id);
-      // The terminal event (or reconcileDiagnostics) finalizes the phase.
+      // The terminal event (or the next reconciliation tick) finalizes
+      // the phase; reconciliation is also running periodically, so the
+      // Cancelling state is always bounded by authoritative native state.
+      unawaited(_reconcileTick());
     } catch (e) {
       _recordError(e);
       // If cancellation itself failed, reconciliation against diagnostics
@@ -258,25 +312,79 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   /// Reconciles controller state against authoritative native diagnostics.
   /// Used when an event may have been missed (engine process death, stream
-  /// drop) and by the owner-verification screen's refresh action.
+  /// drop) and by the diagnostics screen's refresh action. Automatic
+  /// reconciliation (immediate + periodic) uses the same path internally.
   Future<void> reconcileDiagnostics() async {
+    if (_disposed || _reconcileInFlight) return;
     final id = _sessionId ?? _lastSessionId;
     if (id == null) return;
     _clearError();
+    _reconcileInFlight = true;
+    try {
+      await _reconcileSession(id);
+    } finally {
+      _reconcileInFlight = false;
+    }
+  }
+
+  Future<void> _reconcileTick() async {
+    if (_disposed || _reconcileInFlight) return;
+    final id = _sessionId;
+    if (id == null) return;
+    _reconcileInFlight = true;
+    try {
+      await _reconcileSession(id);
+    } finally {
+      _reconcileInFlight = false;
+    }
+  }
+
+  Future<void> _reconcileSession(String id) async {
     try {
       final diag = await _host.getDiagnostics(id);
+      if (_disposed || !_isCurrentSession(id)) return;
       _lastDiagnostics = diag;
       for (final outcome in diag.sources) {
         _outcomesBySource[outcome.sourceId] = outcome;
       }
-      if (diag.state != ScanTerminalState.running && _isCurrentSession(id)) {
+      if (diag.state != ScanTerminalState.running) {
         _finalizeFromDiagnostics(diag);
       }
       notifyListeners();
+    } on RecoveryBridgeException catch (e) {
+      if (_disposed) return;
+      if (_isUnknownSessionError(e) && _isCurrentSession(id)) {
+        // Native side no longer knows this session (expired after engine
+        // restart/teardown): that is an authoritative FAILED end, never a
+        // perpetually running scan. It is surfaced honestly as such.
+        _finalizeUnknownSession(id);
+        notifyListeners();
+      } else if (!_isUnknownSessionError(e) || _isCurrentSession(id)) {
+        _recordError(e);
+        notifyListeners();
+      }
+      // Unknown-session errors for an already-terminated last session are
+      // expected on manual refresh after native expiry: stay silent.
     } catch (e) {
+      if (_disposed) return;
       _recordError(e);
       notifyListeners();
     }
+  }
+
+  bool _isUnknownSessionError(RecoveryBridgeException e) =>
+      _unknownSessionCodes.contains(e.code);
+
+  void _startReconciliation() {
+    _reconcileTimer ??= Timer.periodic(
+      reconcileInterval,
+      (_) => unawaited(_reconcileTick()),
+    );
+  }
+
+  void _stopReconciliation() {
+    _reconcileTimer?.cancel();
+    _reconcileTimer = null;
   }
 
   void _finalizeFromDiagnostics(Diagnostics diag) {
@@ -291,6 +399,22 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _lastSessionId = diag.sessionId;
     _sessionId = null;
     _phase = ScanPhase.terminated;
+    _stopReconciliation();
+  }
+
+  void _finalizeUnknownSession(String sessionId) {
+    _terminal = ScanTerminatedEvent(
+      sessionId,
+      state: ScanTerminalState.failed,
+      totalCandidates: _candidates.length,
+      sources: _outcomesBySource.values.toList(),
+      failureReason: FailureReason.unknown,
+      detailCode: 'session_unknown',
+    );
+    _lastSessionId = sessionId;
+    _sessionId = null;
+    _phase = ScanPhase.terminated;
+    _stopReconciliation();
   }
 
   /// Loads one deterministic page of candidates for the active/last session
@@ -351,8 +475,42 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   // -- RecoveryEventSink ----------------------------------------------------------
 
+  void _bufferStartupEvent(RecoveryEvent event) {
+    if (_startupEvents.length >= _maxStartupEvents) {
+      final evictIndex =
+          _startupEvents.indexWhere((e) => e is! ScanTerminatedEvent);
+      if (evictIndex < 0) return;
+      _startupEvents.removeAt(evictIndex);
+    }
+    _startupEvents.add(event);
+  }
+
+  void _replayStartupEvents(String sessionId) {
+    if (_startupEvents.isEmpty) return;
+    final buffered = List<RecoveryEvent>.from(_startupEvents);
+    _startupEvents.clear();
+    for (final event in buffered) {
+      if (event.sessionId != sessionId) continue;
+      switch (event) {
+        case ScanProgressEvent e:
+          onProgress(e);
+        case CandidateBatchEvent e:
+          onCandidateBatch(e);
+        case SourceFinishedEvent e:
+          onSourceFinished(e);
+        case ScanTerminatedEvent e:
+          onScanTerminated(e);
+      }
+    }
+  }
+
   @override
   void onProgress(ScanProgressEvent event) {
+    if (_disposed) return;
+    if (_awaitingSessionId) {
+      _bufferStartupEvent(event);
+      return;
+    }
     if (!_isCurrentSession(event.sessionId)) return;
     _progressBySource[event.sourceId] = SourceProgress(
       itemsScanned: event.itemsScanned,
@@ -363,6 +521,11 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   @override
   void onCandidateBatch(CandidateBatchEvent event) {
+    if (_disposed) return;
+    if (_awaitingSessionId) {
+      _bufferStartupEvent(event);
+      return;
+    }
     if (!_isCurrentSession(event.sessionId)) return;
     var changed = false;
     for (final candidate in event.candidates) {
@@ -376,6 +539,11 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   @override
   void onSourceFinished(SourceFinishedEvent event) {
+    if (_disposed) return;
+    if (_awaitingSessionId) {
+      _bufferStartupEvent(event);
+      return;
+    }
     if (!_isCurrentSession(event.sessionId)) return;
     _outcomesBySource[event.outcome.sourceId] = event.outcome;
     notifyListeners();
@@ -383,6 +551,11 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   @override
   void onScanTerminated(ScanTerminatedEvent event) {
+    if (_disposed) return;
+    if (_awaitingSessionId) {
+      _bufferStartupEvent(event);
+      return;
+    }
     if (!_isCurrentSession(event.sessionId)) return;
     _terminal = event;
     for (final outcome in event.sources) {
@@ -391,11 +564,15 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _lastSessionId = event.sessionId;
     _sessionId = null;
     _phase = ScanPhase.terminated;
+    _stopReconciliation();
     notifyListeners();
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    _stopReconciliation();
+    _startupEvents.clear();
     final h = _host;
     if (h is RecoveryService && h.sink == this) {
       h.sink = null;

@@ -10,6 +10,8 @@ import app.photorecovery.photo_recovery.engine.model.ScanProgressEvent
 import app.photorecovery.photo_recovery.engine.model.ScanTerminatedEvent
 import app.photorecovery.photo_recovery.engine.model.SourceFinishedEvent
 import app.photorecovery.photo_recovery.engine.restore.RestoreRequest
+import android.os.Handler
+import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
 
 /**
@@ -123,49 +125,63 @@ class RecoveryHostApiImpl(
 
 /**
  * Engine -> Dart typed event delivery via the generated [RecoveryEventApi].
- * Each call is a suspending platform-channel round trip; failures return
- * false so the coordinator counts the drop. No candidate data is logged.
+ *
+ * The coordinator calls listeners from background IO threads; platform-channel
+ * sends must happen on the Android main thread. Delivery therefore maps the
+ * DTO on the caller thread, then *posts* the actual send to the main thread
+ * and returns whether the post was accepted — it never blocks the scan on
+ * the UI thread. A single main-thread queue preserves event ordering. If a
+ * posted send still fails (e.g. engine torn down mid-delivery), the failure
+ * is swallowed here (a broken bridge must never crash the engine); the Dart
+ * side reconciles terminal state from diagnostics, so no scan can be left
+ * "running" by a lost event. No candidate data is logged.
+ *
+ * [mainThreadPoster] is injectable for JVM tests; production uses a
+ * [Handler] bound to the main looper.
  */
 class RecoveryEventBridge(
     binaryMessenger: BinaryMessenger,
+    private val mainThreadPoster: ((Runnable) -> Boolean)? = null,
 ) : ScanEventListener {
 
     private val flutterApi = RecoveryEventApi(binaryMessenger)
 
-    override suspend fun onProgress(event: ScanProgressEvent): Boolean =
-        try {
-            flutterApi.onScanProgress(event.toDto())
-            true
-        } catch (e: Throwable) {
-            false
-        }
+    private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
 
-    override suspend fun onCandidateBatch(event: CandidateBatchEvent): Boolean =
-        try {
-            flutterApi.onCandidateBatch(
-                CandidateBatchDto(
-                    sessionId = event.sessionId,
-                    candidates = event.candidates.map { it.toDto() },
-                ),
-            )
-            true
-        } catch (e: Throwable) {
-            false
-        }
+    override suspend fun onProgress(event: ScanProgressEvent): Boolean {
+        val dto = event.toDto()
+        return postToMain { flutterApi.onScanProgress(dto) }
+    }
 
-    override suspend fun onSourceFinished(event: SourceFinishedEvent): Boolean =
-        try {
-            flutterApi.onSourceFinished(event.outcome.toDto())
-            true
-        } catch (e: Throwable) {
-            false
-        }
+    override suspend fun onCandidateBatch(event: CandidateBatchEvent): Boolean {
+        val dto = CandidateBatchDto(
+            sessionId = event.sessionId,
+            candidates = event.candidates.map { it.toDto() },
+        )
+        return postToMain { flutterApi.onCandidateBatch(dto) }
+    }
 
-    override suspend fun onTerminated(event: ScanTerminatedEvent): Boolean =
-        try {
-            flutterApi.onScanTerminated(event.toDto())
-            true
-        } catch (e: Throwable) {
-            false
+    override suspend fun onSourceFinished(event: SourceFinishedEvent): Boolean {
+        val dto = event.outcome.toDto()
+        return postToMain { flutterApi.onSourceFinished(dto) }
+    }
+
+    override suspend fun onTerminated(event: ScanTerminatedEvent): Boolean {
+        val dto = event.toDto()
+        return postToMain { flutterApi.onScanTerminated(dto) }
+    }
+
+    private fun postToMain(action: () -> Unit): Boolean = try {
+        val poster = mainThreadPoster
+        val runnable = Runnable {
+            try {
+                action()
+            } catch (e: Throwable) {
+                // Lost delivery: counted/reconciled Dart-side via diagnostics.
+            }
         }
+        if (poster != null) poster(runnable) else mainHandler.post(runnable)
+    } catch (e: Throwable) {
+        false
+    }
 }

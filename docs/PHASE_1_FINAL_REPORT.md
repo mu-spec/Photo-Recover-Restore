@@ -140,3 +140,87 @@ Owner verification results: `flutter test` **36 passed / 0 failed**; `flutter an
 3. **`lib/bridge/recovery_service.dart`** — resolved both analyzer infos without suppression: `sink` is now a public field set via the `this.sink` initializing formal (fixes `prefer_initializing_formals` and `unnecessary_getters_setters`). Public API (`RecoveryService({hostApi, sink, expectedContractVersion})`, read/write `sink`) and callback behaviour are identical; `ScanController`'s sink wiring is source-compatible unchanged.
 
 Equivalent-defect audit: a symbol-vs-import audit over all 33 hand-written Kotlin files (main + test) found no other missing imports (single false positive: `ActivityResultLauncher.launch(...)` member call in `SafManager.kt`). No architecture, contract, version, minSdk 24, or ABI changes. Phase 2 not started.
+
+---
+
+## Addendum 2 — Phase 1 complete technical & design corrections (owner device verification)
+
+Owner built/installed/launched on Android 9 (API 28); device verification found: (1) legacy
+access reported unavailable despite grants, (2) Start Scan stuck in Running indefinitely,
+(3) generic verification-screen design. Corrections applied (source only — **NOT executed:
+builds/analysis/tests NOT EXECUTED — RESERVED FOR PROJECT OWNER**):
+
+- **Legacy storage (API 24–29):** `StorageVolumeProvider` rewritten with explicit SDK guards
+  (directory/UUID/description/isEmulated are API 30+; MediaStore volume name API 29+ — legacy
+  levels now report no per-volume name instead of a hardcoded `external_primary` collection).
+  Legacy primary discovery via `Environment.getExternalStorageDirectory()`; removable probe via
+  system-provided `getExternalFilesDirs`. `fileSystemReadable` now = legacy grant + mounted +
+  probe (pure `LegacyVolumeLogic`, JVM-tested); SAF grants set only `safGranted`, never
+  volume-wide readability. PermissionManager audited: already correctly version-guarded.
+- **Scan lifecycle:** root cause was a startup race (native terminal emitted before Dart
+  learned the session id → dropped by session guards) compounded by event sends from IO
+  threads. Fixes: bounded early-event buffering + ordered replay in **both** `RecoveryService`
+  and `ScanController`; `RecoveryEventBridge` now posts sends to the Android main thread
+  (non-blocking); coordinator terminal/batch emission wrapped in `NonCancellable`;
+  **automatic diagnostics reconciliation** (immediate + 1s periodic, non-overlapping) with
+  unknown/expired-session (`session_not_found`) promotion to an honest FAILED terminal;
+  timers/listeners disposed deterministically; consecutive scans supported without restart.
+- **Design system & organisation:** tokenised midnight-navy design system
+  (`lib/theme/design_tokens.dart`, `app_theme.dart`, app-wide edge-to-edge system bars +
+  navy window theme resources), reusable components (`lib/components/app_components.dart`),
+  and a reorganised UI: customer-facing **Photo Recovery** screen (compact header, plain-
+  language access status, one prominent Recover Photos action, honest scanning/terminal/
+  empty states, "under development" honesty for the empty registry) plus a separate
+  **Engineering Diagnostics** destination carrying all former verification content (API level,
+  contract version, volume ids, raw states, session ids, failure codes, SAF URIs, manual
+  actions). Old verification screen removed. Supports 320dp, 200% text scaling, reduced
+  motion, ≥48dp targets, screen-reader semantics.
+- **Standards updated:** DESIGN_AND_UX_STANDARDS.md (foundation-from-Phase-1, diagnostics
+  separation, 320dp/200%/reduced-motion floors, revised gates) and
+  GLOBAL_DEVELOPMENT_RULES.md §5 (rules 20–22: premium presentation from the first build,
+  diagnostics separation, claims rule renumbered to 22).
+- **Tests prepared (not executed):** Dart — service startup-race replay via real Pigeon
+  channel injection, controller startup races, immediate/unknown-session reconciliation,
+  disposal, consecutive scans, widget tests (320dp/200% no-overflow, loading, scanning→
+  honest terminal, diagnostics content). Kotlin — `LegacyVolumeLogicTest` (full API matrix),
+  `RecoveryEventBridgeTest` (main-thread posting order/failure), coordinator
+  throwing-terminal-listener diagnostics test.
+- No dependency/Gradle/version changes; minSdk 24 and arm64-v8a/x86_64 preserved; Phase 2
+  not started. Changes are uncommitted pending owner verification.
+
+---
+
+## Addendum 3 — Final API-level compatibility correction (supersedes Addendum 2 level claims)
+
+Owner-verified against official Android documentation; Addendum 2's API-level assumptions for
+`getUuid`/`getDescription`/`isEmulated` were incorrect and are corrected here:
+
+| API | Correct level | Handling |
+|---|---|---|
+| `StorageVolume.getUuid()` | **API 24+** | Used directly on all supported levels (no modern gate) |
+| `StorageVolume.getDescription()` | **API 24+** | Platform label used directly; generic fallback only when blank |
+| `StorageVolume.isEmulated()` | **API 24+** | Platform value used directly |
+| `StorageVolume.getDirectory()` | API 30+ | Explicit `sdk >= 30` guard; legacy discovery (primary dir / `getExternalFilesDirs`) below |
+| `StorageVolume.getMediaStoreVolumeName()` | **API 30+** (was wrongly 29+) | Explicit `sdk >= 30` guard |
+| `MediaStore.getExternalVolumeNames(Context)` | API 29+ | Used on API 29 to verify indexed volumes; names derived MediaStore-style (primary=`external_primary`, removable=UUID) |
+
+API 24–28 keeps the legitimate legacy path: single external MediaStore collection
+(`MediaStore.Images.Media.EXTERNAL_CONTENT_URI`), no fabricated per-volume collection name.
+No supported capability is disabled by incorrect guards anymore.
+
+**Reconciliation audit (source inspection):** a genuinely active scan could previously be
+misclassified — `diagnosticsBySession` only gained an entry at terminal time, so
+`getDiagnostics()` during a long running scan threw `session_not_found`, which the Dart
+reconciler could promote to FAILED. Fixed at the root: the coordinator now creates a
+**RUNNING** diagnostics entry synchronously in `start()` (before the `Started` reply) and
+returns live elapsed/candidate counts for active sessions; `session_not_found` now occurs
+only for genuinely unknown/expired sessions (never started, pruned by a newer scan, or from
+a previous engine lifetime). Dart reconciliation logic is unchanged and now sound: it
+finalizes on terminal states or genuine unknown-session errors only.
+
+Tests corrected/added (not executed): `LegacyVolumeLogicTest` expectations rewritten to the
+official levels (UUID/description/emulated at every level; MediaStore name 30+ platform /
+29 derived+enumerated / <29 none; indexed rules per level); `RecoveryCoordinatorTest` gains
+`diagnosticsReportRunningWhileScanIsActive` and `diagnosticsForUnknownSessionIsNull`.
+No architecture, UI/design, lifecycle-buffering, or dependency changes. **NOT EXECUTED —
+RESERVED FOR PROJECT OWNER.**

@@ -4,6 +4,8 @@
 // service's own guarantees can be verified without a native side:
 // contract-version enforcement, PlatformException translation, the
 // client-side single-active-scan guard, and paging argument forwarding.
+import 'dart:async';
+
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_recovery/bridge/recovery_api.g.dart' as bridge;
@@ -17,6 +19,7 @@ class _FakeBridgeApi extends bridge.RecoveryHostApi {
   Object? capabilitiesError;
   bridge.DiagnosticsDto? diagnosticsResult;
   String startResult = kSessionId;
+  Completer<String>? startCompleter;
   Object? startError;
   int startCalls = 0;
   String? cancelledSessionId;
@@ -39,6 +42,8 @@ class _FakeBridgeApi extends bridge.RecoveryHostApi {
     startCalls++;
     final error = startError;
     if (error != null) throw error;
+    final pending = startCompleter;
+    if (pending != null) return pending.future;
     return startResult;
   }
 
@@ -65,6 +70,50 @@ class _FakeBridgeApi extends bridge.RecoveryHostApi {
     );
   }
 }
+
+class _RecordingSink implements RecoveryEventSink {
+  final List<domain.ScanProgressEvent> progress = [];
+  final List<domain.CandidateBatchEvent> batches = [];
+  final List<domain.SourceFinishedEvent> finished = [];
+  final List<domain.ScanTerminatedEvent> terminated = [];
+
+  @override
+  void onProgress(domain.ScanProgressEvent event) => progress.add(event);
+
+  @override
+  void onCandidateBatch(domain.CandidateBatchEvent event) =>
+      batches.add(event);
+
+  @override
+  void onSourceFinished(domain.SourceFinishedEvent event) =>
+      finished.add(event);
+
+  @override
+  void onScanTerminated(domain.ScanTerminatedEvent event) =>
+      terminated.add(event);
+}
+
+/// Simulates a native -> Dart Pigeon event on the real channel/codec.
+Future<void> _injectTerminated(String sessionId) async {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final encoded = bridge.RecoveryEventApi.pigeonChannelCodec.encodeMessage([
+    bridge.ScanTerminatedDto(
+      sessionId: sessionId,
+      state: bridge.ScanTerminalState.failed,
+      totalCandidates: 0,
+      sources: const [],
+      failureReason: bridge.FailureReason.sourceFailed,
+      detailCode: 'no_sources_registered',
+    ),
+  ]);
+  await messenger.handlePlatformMessage(
+    'dev.flutter.pigeon.photo_recovery.RecoveryEventApi.onScanTerminated',
+    encoded,
+    (_) {},
+  );
+}
+
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -179,5 +228,51 @@ void main() {
         throwsA(isA<RecoveryBridgeException>()),
       );
     });
+
+    test('terminal event during startup is buffered and replayed', () async {
+      final api = _FakeBridgeApi();
+      final completer = Completer<String>();
+      api.startCompleter = completer;
+      final sink = _RecordingSink();
+      final service = RecoveryService(hostApi: api, sink: sink);
+      final started = service.startScan(const domain.ScanRequest());
+      // Native side terminates before the start reply reaches Dart.
+      await _injectTerminated(kSessionId);
+      completer.complete(kSessionId);
+      final id = await started;
+      expect(id, kSessionId);
+      await pumpEventQueue();
+      expect(sink.terminated, hasLength(1));
+      expect(sink.terminated.single.detailCode, 'no_sources_registered');
+      // Guard released by the replayed terminal: a new scan may start.
+      expect(service.activeSessionId, isNull);
+      final again = await service.startScan(const domain.ScanRequest());
+      expect(again, kSessionId);
+    });
+
+    test('terminal event while active releases the session guard', () async {
+      final api = _FakeBridgeApi();
+      final sink = _RecordingSink();
+      final service = RecoveryService(hostApi: api, sink: sink);
+      await service.startScan(const domain.ScanRequest());
+      expect(service.activeSessionId, kSessionId);
+      await _injectTerminated(kSessionId);
+      await pumpEventQueue();
+      expect(sink.terminated, hasLength(1));
+      expect(service.activeSessionId, isNull);
+      await service.startScan(const domain.ScanRequest());
+      expect(api.startCalls, 2);
+    });
+
+    test('stale terminal event with no active scan is ignored', () async {
+      final api = _FakeBridgeApi();
+      final sink = _RecordingSink();
+      final service = RecoveryService(hostApi: api, sink: sink);
+      await _injectTerminated('some-other-session');
+      await pumpEventQueue();
+      expect(sink.terminated, isEmpty);
+      expect(service.activeSessionId, isNull);
+    });
+
   });
 }

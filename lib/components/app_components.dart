@@ -1,0 +1,549 @@
+// Reusable premium UI components built on design tokens.
+//
+// Deliberately restrained: flat hairline surfaces instead of card walls,
+// one primary-button style, status always as icon + text (never colour
+// alone), and scan progress that reflects real engine events only — no
+// fake percentages anywhere.
+import 'package:material_ui/material_ui.dart';
+
+import '../domain/recovery_models.dart';
+import '../theme/design_tokens.dart';
+
+// -- status colour mapping ------------------------------------------------------
+
+Color capabilityStatusColor(CapabilityStatus status) => switch (status) {
+      CapabilityStatus.available => AppColors.success,
+      CapabilityStatus.limited => AppColors.warning,
+      CapabilityStatus.denied => AppColors.error,
+      CapabilityStatus.unsupported => AppColors.neutral,
+      CapabilityStatus.inaccessible => AppColors.neutral,
+      CapabilityStatus.unmounted => AppColors.neutral,
+    };
+
+Color terminalStateColor(ScanTerminalState state) => switch (state) {
+      ScanTerminalState.completed => AppColors.success,
+      ScanTerminalState.partial => AppColors.warning,
+      ScanTerminalState.cancelled => AppColors.neutral,
+      ScanTerminalState.failed => AppColors.error,
+      ScanTerminalState.running => AppColors.primary,
+    };
+
+// -- brand / header ---------------------------------------------------------------
+
+/// Compact app mark: photo glyph in a hairline-bordered raised tile.
+class AppLogoMark extends StatelessWidget {
+  const AppLogoMark({super.key, this.size = 42});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppColors.surfaceRaised,
+        borderRadius: BorderRadius.circular(size * 0.28),
+        border: Border.all(color: AppColors.border),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.photo_library_outlined,
+        size: size * 0.52,
+        color: AppColors.accent,
+      ),
+    );
+  }
+}
+
+/// Refined compact header replacing the old oversized AppBar title:
+/// logo mark + title/subtitle column (ellipsized, never truncated
+/// mid-glyph) with an optional diagnostics action.
+class AppHeader extends StatelessWidget {
+  const AppHeader({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.onDiagnostics,
+  });
+
+  final String title;
+  final String subtitle;
+  final VoidCallback? onDiagnostics;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        const AppLogoMark(),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                style: AppText.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 1),
+              Text(
+                subtitle,
+                style: AppText.subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+        if (onDiagnostics != null) ...[
+          const SizedBox(width: 8),
+          IconButton(
+            onPressed: onDiagnostics,
+            icon: const Icon(Icons.tune_outlined),
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.surface,
+              foregroundColor: AppColors.textSecondary,
+              side: const BorderSide(color: AppColors.border),
+              minimumSize: const Size(44, 44),
+            ),
+            tooltip: 'Engineering diagnostics',
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// -- layout primitives --------------------------------------------------------------
+
+/// Tracked uppercase micro-type section label with optional trailing widget.
+class SectionHeader extends StatelessWidget {
+  const SectionHeader(this.title, {super.key, this.trailing});
+
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            title.toUpperCase(),
+            style: AppText.sectionHeader,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (trailing != null) trailing!,
+      ],
+    );
+  }
+}
+
+/// Flat hairline-bordered surface. Used sparingly (access summary, terminal
+/// summary) — lists and readings stay flat to avoid the old card-wall look.
+class SurfacePanel extends StatelessWidget {
+  const SurfacePanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(AppSpacing.panelPadding),
+    this.borderColor = AppColors.border,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final Color borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: AppRadius.largeBorder,
+        border: Border.all(color: borderColor),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Label/value reading row (label secondary left, value right-aligned).
+class InfoRow extends StatelessWidget {
+  const InfoRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.valueColor,
+    this.valueStyle,
+  });
+
+  final String label;
+  final String value;
+  final Color? valueColor;
+  final TextStyle? valueStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(label, style: AppText.secondary),
+          ),
+          const SizedBox(width: AppSpacing.tightGap),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: (valueStyle ?? AppText.technical).copyWith(
+                color: valueColor ?? (valueStyle ?? AppText.technical).color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const Widget hairlineDivider = Divider(height: 1, thickness: 1);
+
+// -- status -------------------------------------------------------------------------
+
+/// Small status pill: coloured dot + label on a tinted ground. Colour is
+/// never the only signal — the label always carries the meaning.
+class StatusPill extends StatelessWidget {
+  const StatusPill({super.key, required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.13),
+        borderRadius: AppRadius.pillBorder,
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              height: 1.2,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// -- buttons --------------------------------------------------------------------------
+
+/// The one prominent action style (precision blue, 52dp touch height).
+class PrimaryButton extends StatelessWidget {
+  const PrimaryButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.busy = false,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = busy
+        ? const SizedBox(
+            width: 19,
+            height: 19,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: AppColors.onPrimary,
+            ),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 20),
+                const SizedBox(width: 9),
+              ],
+              Text(label, style: AppText.button),
+            ],
+          );
+    return Semantics(
+      button: true,
+      enabled: onPressed != null && !busy,
+      label: label,
+      child: ElevatedButton(
+        onPressed: busy ? null : onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.primary,
+          foregroundColor: AppColors.onPrimary,
+          disabledBackgroundColor: AppColors.surfaceRaised,
+          disabledForegroundColor: AppColors.textMuted,
+          elevation: 0,
+          minimumSize: const Size(double.infinity, AppSpacing.buttonHeight),
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Quiet secondary action (hairline outline on transparent ground).
+class SecondaryButton extends StatelessWidget {
+  const SecondaryButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.color,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = color ?? AppColors.textPrimary;
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: foreground,
+        backgroundColor: Colors.transparent,
+        side: BorderSide(color: color?.withValues(alpha: 0.55) ?? AppColors.borderStrong),
+        minimumSize: const Size(0, AppSpacing.buttonHeightCompact),
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        textStyle: AppText.buttonSecondary,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 18, color: foreground),
+            const SizedBox(width: 8),
+          ],
+          Text(label, style: AppText.buttonSecondary.copyWith(color: foreground)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact text action for inline affordances (Grant folder, View diagnostics).
+class TextActionButton extends StatelessWidget {
+  const TextActionButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.color = AppColors.accent,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: color,
+        minimumSize: const Size(0, AppSpacing.minTouchTarget),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 17, color: color),
+            const SizedBox(width: 6),
+          ],
+          Text(label),
+        ],
+      ),
+    );
+  }
+}
+
+// -- states ---------------------------------------------------------------------------
+
+/// Inline error surface with optional retry. Raw codes stay in diagnostics.
+class ErrorBanner extends StatelessWidget {
+  const ErrorBanner({
+    super.key,
+    required this.title,
+    required this.message,
+    this.onRetry,
+  });
+
+  final String title;
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.error.withValues(alpha: 0.1),
+        borderRadius: AppRadius.mediumBorder,
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.error_outline, size: 20, color: AppColors.error),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(message, style: AppText.secondary),
+                if (onRetry != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextActionButton(
+                      label: 'Try again',
+                      icon: Icons.refresh,
+                      onPressed: onRetry,
+                      color: AppColors.error,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Professional empty state: glyph in a quiet circle, title, one honest
+/// explanatory sentence. No illustration placeholders.
+class EmptyState extends StatelessWidget {
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.message,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Icon(icon, size: 26, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 5),
+          Text(
+            message,
+            style: AppText.secondary,
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Honest activity indicator for running scans. Indeterminate (totals are
+/// unknown by design — never a fake percentage). With reduced motion the
+/// animation is replaced by a static track and the status text carries the
+/// state; the bar disappears immediately on terminal states.
+class ScanProgressBar extends StatelessWidget {
+  const ScanProgressBar({super.key, required this.active});
+
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!active) return const SizedBox.shrink();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion) {
+      return Container(
+        height: 4,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceRaised,
+          borderRadius: AppRadius.pillBorder,
+        ),
+      );
+    }
+    return ClipRRect(
+      borderRadius: AppRadius.pillBorder,
+      child: const LinearProgressIndicator(minHeight: 4),
+    );
+  }
+}

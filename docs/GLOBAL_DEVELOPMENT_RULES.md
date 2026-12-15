@@ -44,8 +44,22 @@ automation — including in later phases. Amendments require owner approval and 
 
 ## 5. Design standards
 20. Midnight navy / precision blue / icy cyan; consistent icon system; premium restraint.
-    Final screens need owner visual approval before production implementation (steps 12–13 gates).
-21. Every recovery claim in UI copy (badges, counts, listing, screenshots) obeys PRD §8 and Play
+    The tokenised design system (`lib/theme`), reusable components (`lib/components`) and a
+    compact, professionally organised primary experience are established **from the first
+    functional build** and are permanent: refined headers, logical grouping, meaningful
+    icons/status indicators, controlled density, honest loading/empty/failure/completion
+    states, edge-to-edge bar handling. Final branding/artwork refinement is scheduled for
+    Phases 11–12 and final production screens need owner visual approval (steps 12–13 gates),
+    but presentation quality is never deferred — a generic template/dashboard appearance at
+    any phase is a defect. Standards: DESIGN_AND_UX_STANDARDS.md.
+21. Engineering Diagnostics (API levels, contract versions, volume/session identifiers, raw
+    capability/failure codes, manual reconciliation) is a **separate destination, never the
+    primary customer surface**. The primary surface shows plain-language access and scan
+    states, one prominent recovery action, and honest availability — no engineering
+    dashboard as the customer experience, no fake progress/percentages/statistics.
+    Accessibility floor at every phase: 320dp widths, 200% text scaling, ≥48dp touch
+    targets, screen-reader semantics, reduced-motion support.
+22. Every recovery claim in UI copy (badges, counts, listing, screenshots) obeys PRD §8 and Play
     deceptive-behaviour limits — copy changes touching claims are policy changes.
 
 ## 6. Documentation & provenance

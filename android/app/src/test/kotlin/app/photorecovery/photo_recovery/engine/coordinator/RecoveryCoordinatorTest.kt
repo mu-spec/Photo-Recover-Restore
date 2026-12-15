@@ -27,6 +27,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -73,6 +75,14 @@ class RecoveryCoordinatorTest {
             terminated += event
             return true
         }
+    }
+
+    private class ThrowingTerminatedListener : ScanEventListener {
+        override suspend fun onProgress(event: ScanProgressEvent): Boolean = true
+        override suspend fun onCandidateBatch(event: CandidateBatchEvent): Boolean = true
+        override suspend fun onSourceFinished(event: SourceFinishedEvent): Boolean = true
+        override suspend fun onTerminated(event: ScanTerminatedEvent): Boolean =
+            throw RuntimeException("listener boom")
     }
 
     private class EmittingSource(
@@ -362,5 +372,64 @@ class RecoveryCoordinatorTest {
         assertEquals(1, terminal.totalCandidates)
         assertEquals(listOf("src-b"), terminal.sources.map { it.sourceId })
         assertEquals(1, harness.store.count(sessionId))
+    }
+
+    @Test
+    fun terminalListenerFailureStillRecordsDiagnostics() = runTest {
+        // Even if event delivery throws, the terminal transition and
+        // diagnostics must be recorded (emission is cancellation-safe and
+        // failure-isolated) so Dart-side reconciliation can recover.
+        val harness = Harness(testScheduler, availableSnapshot())
+        harness.coordinator.eventListener = ThrowingTerminatedListener()
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(
+            ScanTerminalState.FAILED,
+            harness.coordinator.diagnostics(sessionId)?.state,
+        )
+        assertEquals(
+            "no_sources_registered",
+            harness.coordinator.diagnostics(sessionId)?.detailCode,
+        )
+        assertTrue(harness.sessions.isTerminal(sessionId))
+    }
+
+    @Test
+    fun diagnosticsReportRunningWhileScanIsActive() = runTest {
+        // Regression: getDiagnostics during a genuinely active scan must
+        // return a RUNNING snapshot — never null/session_not_found merely
+        // because terminal diagnostics have not been created yet. (The
+        // Dart reconciliation must never misclassify a running scan.)
+        val harness = Harness(testScheduler, availableSnapshot("src-a"))
+        harness.registry.register(HangingSource("src-a"))
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.runCurrent()
+
+        val running = harness.coordinator.diagnostics(sessionId)
+        assertNotNull(running)
+        assertEquals(ScanTerminalState.RUNNING, running?.state)
+        assertEquals(sessionId, running?.sessionId)
+
+        assertTrue(harness.coordinator.cancel(sessionId))
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            ScanTerminalState.CANCELLED,
+            harness.coordinator.diagnostics(sessionId)?.state,
+        )
+    }
+
+    @Test
+    fun diagnosticsForUnknownSessionIsNull() {
+        // Genuinely unknown/expired sessions still resolve to null, which
+        // the bridge maps to the typed session_not_found error.
+        val harness = Harness(
+            kotlinx.coroutines.test.TestCoroutineScheduler(),
+            availableSnapshot(),
+        )
+        assertNull(harness.coordinator.diagnostics("no-such-session"))
+        assertNull(harness.coordinator.diagnostics(""))
     }
 }
