@@ -86,6 +86,24 @@ sealed interface WalkPublication {
  */
 object WalkDomainClassifier {
 
+    /**
+     * Phase 8 (§23): names that count as a recognized backup
+     * index/manifest artifact when found as a sibling in the same
+     * legitimately readable directory. Deliberately narrow — an
+     * ordinary media file must never match. This is positive structure
+     * evidence (a backup tool's own bookkeeping file), not filename
+     * provenance for the candidate itself.
+     */
+    fun isRecognizedBackupManifest(name: String): Boolean {
+        val n = name.lowercase()
+        return n == ".backup_index" ||
+            n == "backup_index.json" ||
+            n == "backup.json" ||
+            (n.startsWith("backup") &&
+                (n.contains("index") || n.contains("manifest"))) ||
+            (n.contains("backup") && n.contains("manifest"))
+    }
+
     fun classify(pathLower: String?, isRemovableVolume: Boolean): SourceDomain {
         if (pathLower.isNullOrBlank()) {
             return if (isRemovableVolume) {
@@ -254,6 +272,16 @@ object WalkPublicationLogic {
          * backup exception fails closed without them).
          */
         hashVerifiedNotActive: Boolean = false,
+        /**
+         * Phase 8 (§23) positive backup-artifact provenance: a
+         * recognized backup index/manifest artifact exists in the same
+         * legitimately readable directory. A full-segment backup-token
+         * folder name + complete active-index coverage + a verified
+         * non-active hash still do NOT by themselves prove the file is
+         * a backup artifact — without this signal the exception fails
+         * closed and the file stays an ordinary rejected file.
+         */
+        backupStructureProven: Boolean = false,
     ): WalkPublication {
         // Active-media exclusion is absolute for walk sources: a gallery
         // photo (or an exact copy of one) seen through a file path is an
@@ -300,7 +328,8 @@ object WalkPublicationLogic {
                     // backup copy (E3) — never as deleted. Messaging-shared
                     // ordinary files stay rejected here.
                     if (domain == SourceDomain.BACKUP_SHARED &&
-                        activeIndexComplete && hashVerifiedNotActive
+                        activeIndexComplete && hashVerifiedNotActive &&
+                        backupStructureProven
                     ) {
                         WalkPublication.Publish(
                             RecoveryClass.POSSIBLE_SURVIVING_COPY,

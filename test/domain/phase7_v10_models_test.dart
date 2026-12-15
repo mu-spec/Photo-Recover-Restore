@@ -10,7 +10,7 @@ import '../support/fixtures.dart';
 void main() {
   group('Phase 7 v10 domain mapping', () {
     test('contract version is 10 and agrees with the bridge', () {
-      expect(domain.recoveryContractVersion, 10);
+      expect(domain.recoveryContractVersion, 11);
       expect(domain.recoveryContractVersion, bridge.recoveryContractVersion);
     });
 
@@ -27,6 +27,7 @@ void main() {
           sourceDomainConflicts: 1,
           unresolvedIdentityRelationships: 2,
           candidateUpdates: 1,
+          restoreOutcomeCounts: const <String, int>{},
         ),
       );
       expect(diagnostics.rawDiscoveries, 40);

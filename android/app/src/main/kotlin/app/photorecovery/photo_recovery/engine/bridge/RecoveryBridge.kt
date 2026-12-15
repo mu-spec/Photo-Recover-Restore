@@ -1,5 +1,8 @@
 package app.photorecovery.photo_recovery.engine.bridge
 
+import android.content.Intent
+import android.net.Uri
+
 import app.photorecovery.photo_recovery.engine.RecoveryEngine
 import app.photorecovery.photo_recovery.engine.capability.PermissionStates
 import app.photorecovery.photo_recovery.engine.capability.PhotoAccessDecider
@@ -89,6 +92,41 @@ class RecoveryHostApiImpl(
 
     override fun stopAudioPlayback() {
         engine.audioPlayer.stop()
+    }
+
+    override suspend fun openExternalFile(locator: String): Boolean {
+        // Phase 8 (§26): user-initiated open of a restored file in the
+        // user's viewer app. Content URIs only (scoped-storage
+        // destinations and original-location media); legacy plain
+        // paths return false honestly — the file still lives in the
+        // public File Recovery folder for the Files app. Never
+        // auto-executes; the read grant is scoped to this one intent
+        // and no filesystem paths of other apps are exposed.
+        if (!locator.startsWith("content://")) return false
+        val activity = engine.activityProvider() ?: return false
+        val uri = try {
+            Uri.parse(locator)
+        } catch (e: Exception) {
+            return false
+        }
+        val mime = try {
+            activity.contentResolver.getType(uri)
+        } catch (e: Exception) {
+            null
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime ?: "*/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return withContext(Dispatchers.Main.immediate) {
+            try {
+                activity.startActivity(intent)
+                true
+            } catch (e: Exception) {
+                // No viewer can handle this type: report honestly.
+                false
+            }
+        }
     }
 
     private fun permissionResultDto(states: PermissionStates): PermissionResultDto =

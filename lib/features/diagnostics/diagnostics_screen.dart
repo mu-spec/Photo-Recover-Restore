@@ -683,6 +683,33 @@ class DiagnosticsScreen extends StatelessWidget {
             label: 'Restorations failed',
             value: '${diag.restorationFailedCount}',
           ),
+          // Phase 8 restoration outcome accounting (stable keys).
+          InfoRow(
+            label: 'Copies verified',
+            value: '${diag.restoreOutcomeCounts['copies_verified'] ?? 0}',
+          ),
+          InfoRow(
+            label: 'Integrity failures',
+            value: '${diag.restoreOutcomeCounts['integrity_failures'] ?? 0}',
+          ),
+          InfoRow(
+            label: 'Stale candidates',
+            value: '${diag.restoreOutcomeCounts['stale_candidates'] ?? 0}',
+          ),
+          InfoRow(
+            label: 'Storage failures',
+            value: '${diag.restoreOutcomeCounts['storage_failures'] ?? 0}',
+          ),
+          InfoRow(
+            label: 'Restore cancelled',
+            value: '${diag.restoreOutcomeCounts['cancelled'] ?? 0}',
+          ),
+          InfoRow(
+            label: 'Bytes copied / verified',
+            value:
+                '${diag.restoreOutcomeCounts['bytes_copied'] ?? 0} / '
+                '${diag.restoreOutcomeCounts['bytes_verified'] ?? 0}'
+          ),
         ],
       ),
     );

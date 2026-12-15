@@ -460,3 +460,16 @@ first per verified group), `categoryConflictsRejected`,
 `candidateUpdates`, plus the store-derived `deferredHashCount`. Per-source
 outcome counters remain source-reported; session published/unique totals are
 always the retained-store size.
+
+### 13.10 Phase 8 — universal restoration (contract v11)
+
+All restoration flows through `UniversalRestorationCoordinator`: handler
+registry routing (un-trash, surviving/SAF copy, thumbnail/cache copy,
+Files-trash copy-recovery, embedded byte-range extraction), verified
+byte-copy engine with independent destination re-read, category
+File Recovery destinations, safe naming, transaction stages, bounded
+batch concurrency, duplicate ledger, and single-owner outcome
+accounting. PublicationGate copy eligibility is handler-bound and never
+-alters evidence class/tier (§24); backup publication additionally
+requires positive manifest/index-sibling provenance (§23). See
+`docs/PHASE_8_FINAL_REPORT.md` §§1–27 for the full matrix and limits.

@@ -52,6 +52,10 @@ data class ScanTerminatedEvent(
     val publishedCandidates: Int = 0,
     val restorationVerifiedCount: Int = 0,
     val restorationFailedCount: Int = 0,
+    /** Phase 8 restoration outcome accounting (stable keys; see
+     * RestoreOutcomeCounters.outcomeCounts). Empty for pre-Phase-8
+     * snapshots. */
+    val restoreOutcomeCounts: Map<String, Long> = emptyMap(),
     // Phase 3 survivor/thumbnail walk accounting (aggregated).
     /** Valid E3 surviving copies published by file-walk sources. */
     val survivingCopiesValidated: Int = 0,
@@ -284,6 +288,10 @@ data class RecoveryDiagnostics(
     val categoryCounts: List<CategoryCount> = emptyList(),
     val restorationVerifiedCount: Int = 0,
     val restorationFailedCount: Int = 0,
+    /** Phase 8 restoration outcome accounting (stable keys; see
+     * RestoreOutcomeCounters.outcomeCounts). Empty for pre-Phase-8
+     * snapshots. */
+    val restoreOutcomeCounts: Map<String, Long> = emptyMap(),
     // Phase 3 aggregated walk accounting (contract v4).
     val survivingCopiesValidated: Int = 0,
     val thumbnailArtifactsValidated: Int = 0,

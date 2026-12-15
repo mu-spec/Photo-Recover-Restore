@@ -63,6 +63,9 @@ class _FakeHost implements RecoveryHost {
   Future<bool> playAudio(String sessionId, String candidateId) async => true;
 
   @override
+  Future<bool> openExternalFile(String locator) async => true;
+
+  @override
   void stopAudioPlayback() {}
 
   @override

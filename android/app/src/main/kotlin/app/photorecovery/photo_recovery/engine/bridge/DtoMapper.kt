@@ -153,6 +153,7 @@ internal fun NativeRestorationStatus.toDto(): RestorationStatus = when (this) {
     NativeRestorationStatus.RESTORED -> RestorationStatus.RESTORED
     NativeRestorationStatus.FAILED -> RestorationStatus.FAILED
     NativeRestorationStatus.SKIPPED -> RestorationStatus.SKIPPED
+    NativeRestorationStatus.CANCELLED -> RestorationStatus.CANCELLED
 }
 
 internal fun NativeFailureReason.toDto(): FailureReason = when (this) {
@@ -167,6 +168,11 @@ internal fun NativeFailureReason.toDto(): FailureReason = when (this) {
     NativeFailureReason.HASH_MISMATCH -> FailureReason.HASH_MISMATCH
     NativeFailureReason.USER_CANCELLED -> FailureReason.USER_CANCELLED
     NativeFailureReason.RESTORATION_UNAVAILABLE -> FailureReason.RESTORATION_UNAVAILABLE
+    NativeFailureReason.INSUFFICIENT_SPACE -> FailureReason.INSUFFICIENT_SPACE
+    NativeFailureReason.DESTINATION_UNAVAILABLE -> FailureReason.DESTINATION_UNAVAILABLE
+    NativeFailureReason.SOURCE_CHANGED -> FailureReason.SOURCE_CHANGED
+    NativeFailureReason.INTEGRITY_VERIFICATION_FAILED ->
+        FailureReason.INTEGRITY_VERIFICATION_FAILED
     NativeFailureReason.UNKNOWN -> FailureReason.UNKNOWN
 }
 
@@ -443,6 +449,7 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
     publishedCandidates = publishedCandidates.toLong(),
     restorationVerifiedCount = restorationVerifiedCount.toLong(),
     restorationFailedCount = restorationFailedCount.toLong(),
+    restoreOutcomeCounts = restoreOutcomeCounts.toMutableMap(),
     categoryCounts = categoryCounts.map { it.toDto() },
         survivingCopiesValidated = survivingCopiesValidated.toLong(),
         thumbnailArtifactsValidated = thumbnailArtifactsValidated.toLong(),
@@ -508,6 +515,7 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
     publishedCandidates = publishedCandidates.toLong(),
     restorationVerifiedCount = restorationVerifiedCount.toLong(),
     restorationFailedCount = restorationFailedCount.toLong(),
+    restoreOutcomeCounts = restoreOutcomeCounts.toMutableMap(),
     categoryCounts = categoryCounts.map { it.toDto() },
         survivingCopiesValidated = survivingCopiesValidated.toLong(),
         thumbnailArtifactsValidated = thumbnailArtifactsValidated.toLong(),
@@ -573,6 +581,22 @@ internal fun RestoreItemResult.toDto(): RestoreItemResultDto = RestoreItemResult
     failureReason = failureReason.toDto(),
     destinationUri = destinationUri,
     hashVerificationState = hashVerificationState.toDto(),
+    restorationMethod = when (restorationMethod) {
+        app.photorecovery.photo_recovery.engine.model.RestorationMethod.NONE ->
+            "none"
+        app.photorecovery.photo_recovery.engine.model.RestorationMethod.ORIGINAL_LOCATION ->
+            "originalLocation"
+        app.photorecovery.photo_recovery.engine.model.RestorationMethod.RECOVERED_COPY ->
+            "recoveredCopy"
+        app.photorecovery.photo_recovery.engine.model.RestorationMethod.THUMBNAIL_COPY ->
+            "thumbnailCopy"
+        app.photorecovery.photo_recovery.engine.model.RestorationMethod.CACHE_COPY ->
+            "cacheCopy"
+        app.photorecovery.photo_recovery.engine.model.RestorationMethod.EMBEDDED_EXTRACTION ->
+            "embeddedExtraction"
+    },
+    stage = stage.name.lowercase(),
+    bytesTransferred = bytesTransferred,
 )
 
 internal fun RestoreReport.toDto(): RestoreReportDto = RestoreReportDto(

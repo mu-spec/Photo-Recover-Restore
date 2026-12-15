@@ -12,7 +12,9 @@ import app.photorecovery.photo_recovery.engine.playback.CandidateAudioPlayer
 import app.photorecovery.photo_recovery.engine.preview.AndroidCandidatePreviewGenerator
 import app.photorecovery.photo_recovery.engine.restore.ActivityTrashConsentLauncher
 import app.photorecovery.photo_recovery.engine.restore.AndroidTrashedStateReader
+import app.photorecovery.photo_recovery.engine.restore.MediaStoreRestoreDestinationWriter
 import app.photorecovery.photo_recovery.engine.restore.MediaStoreTrashRestorationService
+import app.photorecovery.photo_recovery.engine.restore.UniversalRestorationCoordinator
 import app.photorecovery.photo_recovery.engine.restore.RestoreOutcomeCounters
 import app.photorecovery.photo_recovery.engine.sources.MediaStoreTrashSource
 import app.photorecovery.photo_recovery.engine.sources.RecoverySourceRegistry
@@ -68,7 +70,7 @@ import kotlinx.coroutines.SupervisorJob
  */
 class RecoveryEngine(
     context: Context,
-    activityProvider: () -> Activity?,
+    val activityProvider: () -> Activity?,
 ) {
 
     private val appContext: Context = context.applicationContext
@@ -273,12 +275,17 @@ class RecoveryEngine(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         classificationContextProvider = { sharedActiveMediaIndex.classificationContext() },
         onScanStarting = { sharedActiveMediaIndex.invalidate() },
+        // Phase 8: genuine copy/embedded restoration handlers are wired
+        // below, so the gate may mark handler-backed candidates eligible
+        // (without ever altering their evidence class or tier).
+        copyRestorationAvailable = true,
     )
 
     /** System-consent launcher for un-trash requests (Activity-bound). */
     val trashConsentLauncher = ActivityTrashConsentLauncher(activityProvider)
 
-    val restorationService = MediaStoreTrashRestorationService(
+    /** Genuine system-trash pipeline (delegated subset only). */
+    val trashRestorationService = MediaStoreTrashRestorationService(
         candidateStore = candidateStore,
         contentValidators = { category ->
             validatorRegistry.validatorFor(category)
@@ -288,6 +295,25 @@ class RecoveryEngine(
         },
         trashedStateReader = AndroidTrashedStateReader(appContext.contentResolver),
         consentLauncher = trashConsentLauncher,
+        counters = restoreCounters,
+    )
+
+    /**
+     * The single authoritative restoration coordinator (Phase 8): every
+     * restoration — un-trash included — flows through it; the trash
+     * pipeline above serves only as its delegated MEDIASTORE_TRASH
+     * handler, and verified copies/embedded extraction run through the
+     * same safeguards and accounting.
+     */
+    val restorationService = UniversalRestorationCoordinator(
+        candidateStore = candidateStore,
+        trashService = trashRestorationService,
+        sourceOpener = mediaStreamOpener,
+        destinationOpener = mediaStreamOpener,
+        destinationWriter = MediaStoreRestoreDestinationWriter(appContext),
+        contentValidators = { category ->
+            validatorRegistry.validatorFor(category)
+        },
         counters = restoreCounters,
     )
 

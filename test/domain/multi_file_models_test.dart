@@ -173,6 +173,7 @@ void main() {
           sourceDomainConflicts: 0,
           unresolvedIdentityRelationships: 0,
           candidateUpdates: 0,
+          restoreOutcomeCounts: const <String, int>{},
           categoryCounts: [
             bridge.CategoryCountDto(
               category: bridge.FileCategory.photo,

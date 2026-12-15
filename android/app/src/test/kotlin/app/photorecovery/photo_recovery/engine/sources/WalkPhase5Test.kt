@@ -343,6 +343,9 @@ class WalkPhase5Test {
     @Test
     fun backupFolderFilePublishesAsPossibleBackupCopyNeverDeleted() {
         val file = tempFile("IMG_2023.jpg", jpegBytes())
+        // Phase 8 (§23): positive backup-artifact provenance — a
+        // recognized backup index sibling in the same directory.
+        File(file.parentFile, "backup_index.json").writeText("{}")
         val harness = Harness()
         harness.process(
             harness.processor(photo = FakePhotoValidator(mapOf(file.absolutePath to validPhoto(file.length())))),
@@ -360,6 +363,8 @@ class WalkPhase5Test {
     @Test
     fun removableVolumeInspectionIsCounted() {
         val file = tempFile("IMG_SD.jpg", jpegBytes())
+        // Phase 8 (§23): backup index sibling proves artifact provenance.
+        File(file.parentFile, "backup_index.json").writeText("{}")
         val harness = Harness()
         harness.process(
             harness.processor(photo = FakePhotoValidator(mapOf(file.absolutePath to validPhoto(file.length())))),
@@ -473,6 +478,7 @@ class WalkPhase5Test {
             domain: SourceDomain,
             activeIndexComplete: Boolean = true,
             hashVerifiedNotActive: Boolean = true,
+            backupStructureProven: Boolean = true,
         ) = WalkPublicationLogic.decide(
             sourceKind = WalkSourceKind.HIDDEN_SURVIVORS,
             locationKind = WalkLocationKind.STANDARD,
@@ -484,6 +490,7 @@ class WalkPhase5Test {
             domain = domain,
             activeIndexComplete = activeIndexComplete,
             hashVerifiedNotActive = hashVerifiedNotActive,
+            backupStructureProven = backupStructureProven,
         )
         val backupDecision = decide(SourceDomain.BACKUP_SHARED)
         assertTrue(backupDecision is WalkPublication.Publish)
@@ -502,6 +509,12 @@ class WalkPhase5Test {
         assertEquals(
             WalkPublication.RejectOrdinary,
             decide(SourceDomain.BACKUP_SHARED, hashVerifiedNotActive = false),
+        )
+        // Phase 8 (§23): complete index + verified hash WITHOUT positive
+        // backup-artifact provenance still fails closed.
+        assertEquals(
+            WalkPublication.RejectOrdinary,
+            decide(SourceDomain.BACKUP_SHARED, backupStructureProven = false),
         )
         assertEquals(WalkPublication.RejectOrdinary, decide(SourceDomain.MESSAGING_SHARED))
         assertEquals(WalkPublication.RejectOrdinary, decide(SourceDomain.GALLERY_CAMERA))

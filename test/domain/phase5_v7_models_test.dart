@@ -47,7 +47,7 @@ void main() {
     test('contract version is the current bridge version', () {
       // Phase 5A advanced the bridge to v8; this Phase 5 assertion now
       // checks agreement with the live bridge rather than the literal.
-      expect(domain.recoveryContractVersion, 9);
+      expect(domain.recoveryContractVersion, 11);
       expect(domain.recoveryContractVersion, bridge.recoveryContractVersion);
     });
   });

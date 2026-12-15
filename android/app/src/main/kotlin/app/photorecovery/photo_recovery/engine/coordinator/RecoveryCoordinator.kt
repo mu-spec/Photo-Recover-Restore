@@ -101,6 +101,8 @@ class RecoveryCoordinator(
     /** Phase 7 centralized identity reconciliation. Injected in tests;
      * production owns one instance bound to the candidate store. */
     candidateReconciler: CandidateReconciler? = null,
+    /** Phase 8: genuine copy/embedded restoration handlers are wired. */
+    private val copyRestorationAvailable: Boolean = false,
 ) {
     private val reconciler: CandidateReconciler =
         candidateReconciler ?: CandidateReconciler(candidateStore)
@@ -170,6 +172,8 @@ class RecoveryCoordinator(
             uniquePublishedCandidates = retainedCount,
             restorationVerifiedCount = restoreSnapshot?.verifiedCount ?: 0,
             restorationFailedCount = restoreSnapshot?.failedCount ?: 0,
+            restoreOutcomeCounts = restoreCounters?.outcomeCounts()
+                ?: emptyMap(),
             rawDiscoveries = recon.rawDiscoveries,
             validatedDiscoveries = recon.validatedDiscoveries,
             repeatedPhysicalDiscoveriesSuppressed =
@@ -398,6 +402,7 @@ class RecoveryCoordinator(
             emittingSourceId = sourceId,
             registeredSourceIds = registry.descriptors().map { it.sourceId }.toSet(),
             permittedCategories = permittedCategories,
+            copyRestorationAvailable = copyRestorationAvailable,
         )
 
         return try {
@@ -707,6 +712,8 @@ class RecoveryCoordinator(
             verifiedHashCount = verifiedHashCountFor(session.sessionId),
             restorationVerifiedCount = restoreCounters?.snapshot()?.verifiedCount ?: 0,
             restorationFailedCount = restoreCounters?.snapshot()?.failedCount ?: 0,
+            restoreOutcomeCounts = restoreCounters?.outcomeCounts()
+                ?: emptyMap(),
             // Phase 5A document/archive accounting (encrypted structures
             // identified honestly; unsupported-format rejections).
             encryptedFileCount = orderedOutcomes.sumOf { it.encryptedFileCount },

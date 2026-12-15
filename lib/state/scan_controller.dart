@@ -794,6 +794,11 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     }
   }
 
+  /// Opens a restored file in the user's viewer app (Phase 8 §26).
+  /// Honest false when no viewer/activity can handle the locator.
+  Future<bool> openRestoredFile(String locator) =>
+      _host.openExternalFile(locator);
+
   /// Restores currently listed eligible (not already restored) candidates.
   Future<void> restoreListedCandidates() => restoreCandidateIds(
         _candidates

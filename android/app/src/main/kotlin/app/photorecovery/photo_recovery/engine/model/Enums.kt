@@ -241,6 +241,49 @@ enum class RestorationStatus {
     RESTORED,
     FAILED,
     SKIPPED,
+    /** The operation was cancelled before completion; any owned output
+     * was cleaned up and nothing is presented as restored. */
+    CANCELLED,
+}
+
+/**
+ * How a candidate was actually restored (Phase 8). Honest method routing:
+ * an ORIGINAL_LOCATION result means the system un-trashed the exact item
+ * in place; every COPY_* / EXTRACTION value means a NEW file was written
+ * to a user-visible destination and the source was left untouched.
+ * Copies are never relabelled as original-location restorations.
+ */
+enum class RestorationMethod {
+    /** No restoration happened (or not yet). */
+    NONE,
+    /** Genuine MediaStore un-trash of the exact row, in place. */
+    ORIGINAL_LOCATION,
+    /** Byte-identical copy of a surviving/readable file or trash entry. */
+    RECOVERED_COPY,
+    /** Copy of a thumbnail-class artifact at its true measured size. */
+    THUMBNAIL_COPY,
+    /** Copy of a cache-class artifact. */
+    CACHE_COPY,
+    /** Exact byte-range extracted from an embedded host container. */
+    EMBEDDED_EXTRACTION,
+}
+
+/**
+ * Explicit restoration transaction stage (Phase 8). [COMPLETED]/[FAILED]/
+ * [CANCELLED] are terminal; intermediate stages are observable for
+ * diagnostics while a batch runs. A stage never implies success —
+ * only [COMPLETED] after destination verification does.
+ */
+enum class RestorationStage {
+    PREPARING,
+    AWAITING_AUTHORIZATION,
+    VERIFYING_SOURCE,
+    COPYING,
+    VERIFYING_DESTINATION,
+    PUBLISHING,
+    COMPLETED,
+    FAILED,
+    CANCELLED,
 }
 
 /** Typed failure reasons shared by candidates, sources and restoration. */
@@ -256,6 +299,10 @@ enum class FailureReason {
     HASH_MISMATCH,
     USER_CANCELLED,
     RESTORATION_UNAVAILABLE,
+    INSUFFICIENT_SPACE,
+    DESTINATION_UNAVAILABLE,
+    SOURCE_CHANGED,
+    INTEGRITY_VERIFICATION_FAILED,
     UNKNOWN,
 }
 

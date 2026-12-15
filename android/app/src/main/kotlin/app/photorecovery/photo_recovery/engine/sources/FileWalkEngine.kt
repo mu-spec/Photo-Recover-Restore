@@ -145,6 +145,33 @@ class WalkCounters(val sourceId: String) {
 }
 
 /** One discovered file, normalised across legacy and SAF planes. */
+/** Phase 8 (§23) sibling-manifest cache keyed by canonical parent path. */
+private val backupStructureCache =
+    java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+/**
+ * True only when the candidate's own directory (legitimately readable
+ * during the walk) contains a recognized backup index/manifest sibling
+ * (see [WalkDomainClassifier.isRecognizedBackupManifest]). Cached per
+ * directory; fail-closed on any unreadable state.
+ */
+private fun hasBackupManifestSibling(item: WalkItem): Boolean {
+    val path = item.canonicalPathForIndex ?: return false
+    val parent = java.io.File(path).parentFile ?: return false
+    val key = parent.absolutePath
+    backupStructureCache[key]?.let { return it }
+    val proven = try {
+        parent.listFiles()?.any { sibling ->
+            sibling.isFile &&
+                WalkDomainClassifier.isRecognizedBackupManifest(sibling.name)
+        } == true
+    } catch (e: Exception) {
+        false
+    }
+    backupStructureCache[key] = proven
+    return proven
+}
+
 data class WalkItem(
     val identityKeys: Set<String>,
     val locatorKind: LocatorKind,
@@ -565,6 +592,13 @@ class WalkFileProcessor(
                     sha != null &&
                         hashState == HashVerificationState.VERIFIED &&
                         !hashMatchesActive,
+                // Phase 8 (§23): positive backup-artifact provenance —
+                // a recognized index/manifest sibling in the same
+                // readable directory. Without it the backup exception
+                // fails closed even with complete index + verified hash.
+                backupStructureProven =
+                    domain == SourceDomain.BACKUP_SHARED &&
+                        hasBackupManifestSibling(item),
             )
         ) {
             WalkPublication.ExcludeActive -> counters.activeMediaExcluded++

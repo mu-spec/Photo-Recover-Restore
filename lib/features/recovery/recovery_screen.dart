@@ -830,6 +830,17 @@ class RecoveryScreen extends StatelessWidget {
               ],
             ),
           ),
+        if (c.restoreInFlight) ...[
+          const SizedBox(height: AppSpacing.blockGap),
+          const LinearProgressIndicator(minHeight: 2),
+        ],
+        if (c.lastRestoreReport != null && !c.restoreInFlight) ...[
+          const SizedBox(height: AppSpacing.blockGap),
+          Text(
+            _restoreSummaryWords(c.lastRestoreReport!),
+            style: AppText.caption.copyWith(color: AppColors.textMuted),
+          ),
+        ],
         if (visibleRestorable.isNotEmpty && !c.isScanning) ...[
           const SizedBox(height: AppSpacing.blockGap),
           SecondaryButton(
@@ -1021,7 +1032,7 @@ class RecoveryScreen extends StatelessWidget {
                 ],
                 if (restoreOutcome != null) ...[
                   const SizedBox(height: 3),
-                  _restoreOutcomeLine(restoreOutcome, candidate),
+                  _restoreOutcomeLine(context, c, restoreOutcome, candidate),
                 ],
               ],
             ),
@@ -1244,10 +1255,15 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
-  Widget _restoreOutcomeLine(RestoreItemResult outcome, RecoveryCandidate? candidate) {
+  Widget _restoreOutcomeLine(
+    BuildContext context,
+    ScanController c,
+    RestoreItemResult outcome,
+    RecoveryCandidate? candidate,
+  ) {
     final (text, color, icon) = switch (outcome.status) {
       RestorationStatus.restored => (
-          _restoredWords(candidate),
+          _restoredWords(candidate, outcome),
           AppColors.success,
           Icons.check_circle_outline,
         ),
@@ -1268,13 +1284,61 @@ class RecoveryScreen extends StatelessWidget {
           AppColors.textMuted,
           Icons.info_outline,
         ),
+      RestorationStatus.cancelled => (
+          'Restore cancelled',
+          AppColors.warning,
+          Icons.info_outline,
+        ),
     };
-    return Row(
+    final destination = _destinationLabel(outcome.destinationUri);
+    return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 14, color: color),
-        const SizedBox(width: 5),
-        Flexible(child: Text(text, style: AppText.caption.copyWith(color: color))),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 5),
+            Flexible(child: Text(text, style: AppText.caption.copyWith(color: color))),
+          ],
+        ),
+        if (outcome.status == RestorationStatus.restored &&
+            destination != null) ...[
+          const SizedBox(height: 2),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  'Saved as $destination',
+                  style: AppText.caption.copyWith(color: AppColors.textMuted),
+                ),
+              ),
+              // Phase 8 (§26): user-initiated open in the viewer app for
+              // content-URI destinations; honest message otherwise.
+              if (outcome.destinationUri?.startsWith('content://') ??
+                  false)
+                TextButton(
+                  onPressed: () async {
+                    final opened = await c.openRestoredFile(
+                      outcome.destinationUri!,
+                    );
+                    if (!opened && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'No app available to open this file',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  child: const Text('Open'),
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -1291,6 +1355,11 @@ class RecoveryScreen extends StatelessWidget {
         FailureReason.hashMismatch => 'file changed',
         FailureReason.userCancelled => 'cancelled',
         FailureReason.restorationUnavailable => 'restore unavailable',
+        FailureReason.insufficientSpace => 'not enough storage space',
+        FailureReason.destinationUnavailable => 'destination unavailable',
+        FailureReason.sourceChanged => 'file changed since the scan',
+        FailureReason.integrityVerificationFailed =>
+          'saved copy failed verification',
         FailureReason.unknown => 'unknown reason',
       };
 
@@ -1324,12 +1393,49 @@ class RecoveryScreen extends StatelessWidget {
         : '0:${seconds.toString().padLeft(2, '0')}';
   }
 
-  String _restoredWords(RecoveryCandidate? candidate) =>
-      switch (candidate?.category) {
-        FileCategory.video => 'Restored to your videos',
-        FileCategory.audio => 'Restored to your music',
-        _ => 'Restored to your gallery',
+  /// Honest restored wording (Phase 8): original-location un-trash vs
+  /// recovered copy vs thumbnail/cache/embedded extraction are never
+  /// conflated. Legacy outcomes without a method keep category words.
+  String _restoredWords(
+    RecoveryCandidate? candidate, [
+    RestoreItemResult? outcome,
+  ]) =>
+      switch (outcome?.restorationMethod) {
+        RestorationMethod.recoveredCopy =>
+          'Recovered copy saved to File Recovery',
+        RestorationMethod.thumbnailCopy => 'Recovered thumbnail saved',
+        RestorationMethod.cacheCopy => 'Recovered cached copy saved',
+        RestorationMethod.embeddedExtraction =>
+          'Recovered embedded image saved',
+        _ => switch (candidate?.category) {
+            FileCategory.video => 'Restored to your videos',
+            FileCategory.audio => 'Restored to your music',
+            _ => 'Restored to your gallery',
+          },
       };
+
+  String _restoreSummaryWords(RestoreReport report) {
+    final parts = <String>[
+      '${report.restoredCount} restored',
+      '${report.failedCount} failed',
+      '${report.skippedCount} skipped',
+      if (report.cancelledCount > 0) '${report.cancelledCount} cancelled',
+    ];
+    return 'Last restore: ${parts.join(' \u00b7 ')}';
+  }
+
+  /// Last path segment of a destination locator, for honest reporting
+  /// of where a recovered copy was actually saved.
+  String? _destinationLabel(String? uri) {
+    if (uri == null || uri.isEmpty) return null;
+    final tail = uri.split('/').where((x) => x.isNotEmpty).lastOrNull;
+    if (tail == null) return null;
+    try {
+      return Uri.decodeComponent(tail);
+    } catch (_) {
+      return tail;
+    }
+  }
 
   /// Display type: photos use the measured image format; video/audio use
   /// the validated container/codec identity — never filename guesses.
@@ -1665,12 +1771,12 @@ class RecoveryScreen extends StatelessWidget {
                 ],
                 if (restoreOutcome != null) ...[
                   const SizedBox(height: 10),
-                  _restoreOutcomeLine(restoreOutcome, candidate),
+                  _restoreOutcomeLine(context, c, restoreOutcome, candidate),
                 ],
                 const SizedBox(height: 14),
                 if (isRestored)
                   SecondaryButton(
-                    label: _restoredWords(candidate),
+                    label: _restoredWords(candidate, restoreOutcome),
                     icon: Icons.check_circle_outline,
                     onPressed: null,
                   )

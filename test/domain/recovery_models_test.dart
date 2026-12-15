@@ -322,6 +322,7 @@ void main() {
           sourceDomainConflicts: 0,
           unresolvedIdentityRelationships: 0,
           candidateUpdates: 0,
+          restoreOutcomeCounts: const <String, int>{},
         ),
       );
       expect(event.state, domain.ScanTerminalState.failed);

@@ -78,7 +78,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 10;
+const int recoveryContractVersion = 11;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -196,7 +196,7 @@ enum RestorationEligibility {
   ineligible,
 }
 
-enum RestorationStatus { notRestored, restored, failed, skipped }
+enum RestorationStatus { notRestored, restored, failed, skipped, cancelled }
 
 enum FailureReason {
   none,
@@ -210,6 +210,10 @@ enum FailureReason {
   hashMismatch,
   userCancelled,
   restorationUnavailable,
+  insufficientSpace,
+  destinationUnavailable,
+  sourceChanged,
+  integrityVerificationFailed,
   unknown,
 }
 
@@ -556,7 +560,7 @@ class SourceOutcomeDto {
 }
 
 class ScanTerminatedDto {
-  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount, required this.publicationGateRejections, required this.insufficientProvenanceRejections, required this.staleCandidateRejections, required this.rawDiscoveries, required this.validatedDiscoveries, required this.uniquePublishedCandidates, required this.repeatedPhysicalDiscoveriesSuppressed, required this.exactContentGroupCount, required this.identicalContentRetainedCopies, required this.categoryConflictsRejected, required this.sourceDomainConflicts, required this.unresolvedIdentityRelationships, required this.candidateUpdates});
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount, required this.publicationGateRejections, required this.insufficientProvenanceRejections, required this.staleCandidateRejections, required this.rawDiscoveries, required this.validatedDiscoveries, required this.uniquePublishedCandidates, required this.repeatedPhysicalDiscoveriesSuppressed, required this.exactContentGroupCount, required this.identicalContentRetainedCopies, required this.categoryConflictsRejected, required this.sourceDomainConflicts, required this.unresolvedIdentityRelationships, required this.candidateUpdates, required this.restoreOutcomeCounts});
   String sessionId;
   ScanTerminalState state;
   int totalCandidates;
@@ -645,11 +649,16 @@ class ScanTerminatedDto {
   int unresolvedIdentityRelationships;
   /// Retained rows replaced in place by stronger-evidence rediscovery.
   int candidateUpdates;
+  /// Phase 8 restoration outcome counts (stable keys, e.g.
+  /// copies_verified, integrity_failures, stale_candidates,
+  /// permission_denials, storage_failures, cancelled, skipped,
+  /// bytes_copied, bytes_verified, cleanup_failures).
+  Map<String, int> restoreOutcomeCounts;
 
 }
 
 class DiagnosticsDto {
-  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount, required this.publicationGateRejections, required this.insufficientProvenanceRejections, required this.staleCandidateRejections, required this.rawDiscoveries, required this.validatedDiscoveries, required this.uniquePublishedCandidates, required this.repeatedPhysicalDiscoveriesSuppressed, required this.exactContentGroupCount, required this.identicalContentRetainedCopies, required this.categoryConflictsRejected, required this.sourceDomainConflicts, required this.unresolvedIdentityRelationships, required this.candidateUpdates});
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount, required this.publicationGateRejections, required this.insufficientProvenanceRejections, required this.staleCandidateRejections, required this.rawDiscoveries, required this.validatedDiscoveries, required this.uniquePublishedCandidates, required this.repeatedPhysicalDiscoveriesSuppressed, required this.exactContentGroupCount, required this.identicalContentRetainedCopies, required this.categoryConflictsRejected, required this.sourceDomainConflicts, required this.unresolvedIdentityRelationships, required this.candidateUpdates, required this.restoreOutcomeCounts});
   String sessionId;
   int contractVersion;
   ScanTerminalState state;
@@ -750,6 +759,11 @@ class DiagnosticsDto {
   int unresolvedIdentityRelationships;
   /// Retained rows replaced in place by stronger-evidence rediscovery.
   int candidateUpdates;
+  /// Phase 8 restoration outcome counts (stable keys, e.g.
+  /// copies_verified, integrity_failures, stale_candidates,
+  /// permission_denials, storage_failures, cancelled, skipped,
+  /// bytes_copied, bytes_verified, cleanup_failures).
+  Map<String, int> restoreOutcomeCounts;
 
 }
 
@@ -769,7 +783,7 @@ class RestoreRequestDto {
 }
 
 class RestoreItemResultDto {
-  RestoreItemResultDto({required this.candidateId, required this.status, required this.failureReason, this.destinationUri, required this.hashVerificationState});
+  RestoreItemResultDto({required this.candidateId, required this.status, required this.failureReason, this.destinationUri, required this.hashVerificationState, required this.restorationMethod, required this.stage, required this.bytesTransferred});
   String candidateId;
   RestorationStatus status;
   FailureReason failureReason;
@@ -777,6 +791,13 @@ class RestoreItemResultDto {
   /// Hash state for this item. RESTORED always VERIFIED (deferred-hash
   /// media is fully hashed + re-verified at restore time, Phase 4A).
   HashVerificationState hashVerificationState;
+  /// Phase 8 honest routing: originalLocation | recoveredCopy |
+  /// thumbnailCopy | cacheCopy | embeddedExtraction | none.
+  String restorationMethod;
+  /// Phase 8 terminal transaction stage name (completed|failed|...).
+  String stage;
+  /// Phase 8 bytes actually copied for this item (0 for un-trash).
+  int bytesTransferred;
 }
 
 class RestoreReportDto {
@@ -819,6 +840,14 @@ abstract class RecoveryHostApi {
 
   /// Stops any in-flight candidate playback and releases the player.
   void stopAudioPlayback();
+
+  /// Phase 8 (§26): opens a restored file's locator in the user's
+  /// chosen viewer app (ACTION_VIEW with a read grant, content URIs
+  /// only). Returns true only when a viewer was genuinely launched;
+  /// false when no activity/viewer is legitimately available. Never
+  /// auto-executes and never exposes filesystem paths of other apps.
+  @async
+  bool openExternalFile(String locator);
 
   List<VolumeInfoDto> getStorageVolumes();
 

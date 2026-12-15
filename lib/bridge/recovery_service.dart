@@ -40,6 +40,9 @@ abstract interface class RecoveryHost {
   /// when playback actually started; finish events arrive via
   /// [RecoveryEventSink.onAudioPlaybackFinished].
   Future<bool> playAudio(String sessionId, String candidateId);
+  /// Phase 8 (§26): opens a restored file locator in the user's viewer
+  /// app. True only when a viewer genuinely launched.
+  Future<bool> openExternalFile(String locator);
   /// Stops any in-flight candidate playback.
   void stopAudioPlayback();
   Future<SafRequestOutcome> requestSafTreeAccess();
@@ -290,6 +293,12 @@ class RecoveryService implements RecoveryHost {
   Future<bool> playAudio(String sessionId, String candidateId) => _guard(
         'playAudio',
         () => _hostApi.playAudio(sessionId, candidateId),
+      );
+
+  @override
+  Future<bool> openExternalFile(String locator) => _guard(
+        'openExternalFile',
+        () => _hostApi.openExternalFile(locator),
       );
 
   @override

@@ -5,6 +5,8 @@ import app.photorecovery.photo_recovery.engine.model.FailureReason
 import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.RestorationEligibility
+import app.photorecovery.photo_recovery.engine.model.RestorationMethod
+import app.photorecovery.photo_recovery.engine.model.RestorationStage
 import app.photorecovery.photo_recovery.engine.model.RestorationStatus
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
 import java.util.concurrent.atomic.AtomicInteger
@@ -42,12 +44,30 @@ data class RestoreItemResult(
      */
     val hashVerificationState: HashVerificationState =
         HashVerificationState.UNVERIFIED,
+    /** How restoration actually happened (Phase 8). NONE for failures,
+     * skips and legacy constructions. */
+    val restorationMethod: RestorationMethod = RestorationMethod.NONE,
+    /** Terminal transaction stage for this item (Phase 8). */
+    val stage: RestorationStage = RestorationStage.PREPARING,
+    /** Bytes copied for this item (copy handlers); 0 for un-trash. */
+    val bytesTransferred: Long = 0L,
 )
 
 /** Cumulative verified/failed restoration outcomes for diagnostics. */
 data class RestoreStatsSnapshot(
     val verifiedCount: Int = 0,
     val failedCount: Int = 0,
+    /** Verified byte-copy/embedded restorations (Phase 8). */
+    val copiesVerifiedCount: Int = 0,
+    val integrityFailureCount: Int = 0,
+    val staleCandidateCount: Int = 0,
+    val permissionDenialCount: Int = 0,
+    val storageFailureCount: Int = 0,
+    val cancelledCount: Int = 0,
+    val skippedCount: Int = 0,
+    val bytesCopied: Long = 0L,
+    val bytesVerified: Long = 0L,
+    val cleanupFailureCount: Int = 0,
 )
 
 /**
@@ -59,13 +79,101 @@ class RestoreOutcomeCounters {
 
     private val verified = AtomicInteger(0)
     private val failed = AtomicInteger(0)
+    private val copiesVerified = AtomicInteger(0)
+    private val integrityFailures = AtomicInteger(0)
+    private val staleCandidates = AtomicInteger(0)
+    private val permissionDenials = AtomicInteger(0)
+    private val storageFailures = AtomicInteger(0)
+    private val cancelled = AtomicInteger(0)
+    private val skipped = AtomicInteger(0)
+    private val bytesCopied = java.util.concurrent.atomic.AtomicLong(0L)
+    private val bytesVerified = java.util.concurrent.atomic.AtomicLong(0L)
+    private val cleanupFailures = AtomicInteger(0)
 
     fun recordVerified() { verified.incrementAndGet() }
     fun recordFailed() { failed.incrementAndGet() }
 
+    /** One finalized coordinator-owned outcome (Phase 8). Called exactly
+     * once per item by the component that completed it — never in
+     * addition to the trash pipeline's own verified/failed recording for
+     * the same item. */
+    fun recordOutcome(result: RestoreItemResult) {
+        when (result.status) {
+            RestorationStatus.RESTORED -> {
+                recordVerified()
+                if (result.restorationMethod != RestorationMethod.NONE &&
+                    result.restorationMethod != RestorationMethod.ORIGINAL_LOCATION
+                ) {
+                    copiesVerified.incrementAndGet()
+                }
+                if (result.bytesTransferred > 0L) {
+                    bytesCopied.addAndGet(result.bytesTransferred)
+                    if (result.hashVerificationState ==
+                        HashVerificationState.VERIFIED
+                    ) {
+                        bytesVerified.addAndGet(result.bytesTransferred)
+                    }
+                }
+            }
+            RestorationStatus.FAILED -> {
+                recordFailed()
+                when (result.failureReason) {
+                    FailureReason.HASH_MISMATCH,
+                    FailureReason.INTEGRITY_VERIFICATION_FAILED -> {
+                        integrityFailures.incrementAndGet()
+                    }
+                    FailureReason.STALE_CANDIDATE,
+                    FailureReason.SOURCE_CHANGED -> staleCandidates.incrementAndGet()
+                    FailureReason.INSUFFICIENT_SPACE,
+                    FailureReason.DESTINATION_UNAVAILABLE,
+                    FailureReason.VOLUME_UNMOUNTED -> storageFailures.incrementAndGet()
+                    FailureReason.PERMISSION_DENIED -> permissionDenials.incrementAndGet()
+                    else -> Unit
+                }
+            }
+            RestorationStatus.CANCELLED -> cancelled.incrementAndGet()
+            RestorationStatus.SKIPPED -> {
+                skipped.incrementAndGet()
+                if (result.failureReason == FailureReason.PERMISSION_DENIED) {
+                    permissionDenials.incrementAndGet()
+                }
+            }
+            RestorationStatus.NOT_RESTORED -> Unit
+        }
+    }
+
+    fun recordCleanupFailure() { cleanupFailures.incrementAndGet() }
+
+    /** Diagnostics outcome map (Phase 8 §27): stable keys, no double
+     * counting — every finalized item contributed exactly once. */
+    fun outcomeCounts(): Map<String, Long> = mapOf(
+        "verified" to verified.get().toLong(),
+        "failed" to failed.get().toLong(),
+        "copies_verified" to copiesVerified.get().toLong(),
+        "integrity_failures" to integrityFailures.get().toLong(),
+        "stale_candidates" to staleCandidates.get().toLong(),
+        "permission_denials" to permissionDenials.get().toLong(),
+        "storage_failures" to storageFailures.get().toLong(),
+        "cancelled" to cancelled.get().toLong(),
+        "skipped" to skipped.get().toLong(),
+        "bytes_copied" to bytesCopied.get(),
+        "bytes_verified" to bytesVerified.get(),
+        "cleanup_failures" to cleanupFailures.get().toLong(),
+    )
+
     fun snapshot(): RestoreStatsSnapshot = RestoreStatsSnapshot(
         verifiedCount = verified.get(),
         failedCount = failed.get(),
+        copiesVerifiedCount = copiesVerified.get(),
+        integrityFailureCount = integrityFailures.get(),
+        staleCandidateCount = staleCandidates.get(),
+        permissionDenialCount = permissionDenials.get(),
+        storageFailureCount = storageFailures.get(),
+        cancelledCount = cancelled.get(),
+        skippedCount = skipped.get(),
+        bytesCopied = bytesCopied.get(),
+        bytesVerified = bytesVerified.get(),
+        cleanupFailureCount = cleanupFailures.get(),
     )
 }
 
@@ -75,6 +183,7 @@ data class RestoreReport(
     val restoredCount: Int get() = items.count { it.status == RestorationStatus.RESTORED }
     val failedCount: Int get() = items.count { it.status == RestorationStatus.FAILED }
     val skippedCount: Int get() = items.count { it.status == RestorationStatus.SKIPPED }
+    val cancelledCount: Int get() = items.count { it.status == RestorationStatus.CANCELLED }
 }
 
 /** Pre-restore revalidation: a candidate must still exist, still validate, still be eligible. */

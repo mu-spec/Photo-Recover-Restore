@@ -173,7 +173,7 @@ extension RestorationEligibilityDtoX on bridge.RestorationEligibility {
   };
 }
 
-enum RestorationStatus { notRestored, restored, failed, skipped }
+enum RestorationStatus { notRestored, restored, failed, skipped, cancelled }
 
 extension RestorationStatusDtoX on bridge.RestorationStatus {
   RestorationStatus toDomain() => switch (this) {
@@ -181,10 +181,11 @@ extension RestorationStatusDtoX on bridge.RestorationStatus {
     bridge.RestorationStatus.restored => RestorationStatus.restored,
     bridge.RestorationStatus.failed => RestorationStatus.failed,
     bridge.RestorationStatus.skipped => RestorationStatus.skipped,
+    bridge.RestorationStatus.cancelled => RestorationStatus.cancelled,
   };
 }
 
-enum FailureReason { none, permissionDenied, volumeUnmounted, sourceFailed, invalidImage, decodeFailed, ioError, staleCandidate, hashMismatch, userCancelled, restorationUnavailable, unknown }
+enum FailureReason { none, permissionDenied, volumeUnmounted, sourceFailed, invalidImage, decodeFailed, ioError, staleCandidate, hashMismatch, userCancelled, restorationUnavailable, insufficientSpace, destinationUnavailable, sourceChanged, integrityVerificationFailed, unknown }
 
 extension FailureReasonDtoX on bridge.FailureReason {
   FailureReason toDomain() => switch (this) {
@@ -199,6 +200,12 @@ extension FailureReasonDtoX on bridge.FailureReason {
     bridge.FailureReason.hashMismatch => FailureReason.hashMismatch,
     bridge.FailureReason.userCancelled => FailureReason.userCancelled,
     bridge.FailureReason.restorationUnavailable => FailureReason.restorationUnavailable,
+    bridge.FailureReason.insufficientSpace => FailureReason.insufficientSpace,
+    bridge.FailureReason.destinationUnavailable =>
+      FailureReason.destinationUnavailable,
+    bridge.FailureReason.sourceChanged => FailureReason.sourceChanged,
+    bridge.FailureReason.integrityVerificationFailed =>
+      FailureReason.integrityVerificationFailed,
     bridge.FailureReason.unknown => FailureReason.unknown,
   };
 }
@@ -932,6 +939,8 @@ class Diagnostics {
     this.publishedCandidates = 0,
     this.restorationVerifiedCount = 0,
     this.restorationFailedCount = 0,
+    // Phase 8 restoration outcome counts (stable keys; empty pre-v11).
+    this.restoreOutcomeCounts = const <String, int>{},
     // Phase 3 aggregated walk accounting (walk sources only; zero elsewhere).
     this.survivingCopiesValidated = 0,
     this.thumbnailArtifactsValidated = 0,
@@ -999,6 +1008,7 @@ class Diagnostics {
         publishedCandidates: dto.publishedCandidates,
         restorationVerifiedCount: dto.restorationVerifiedCount,
         restorationFailedCount: dto.restorationFailedCount,
+        restoreOutcomeCounts: dto.restoreOutcomeCounts,
         survivingCopiesValidated: dto.survivingCopiesValidated,
         thumbnailArtifactsValidated: dto.thumbnailArtifactsValidated,
         hiddenArtifactsValidated: dto.hiddenArtifactsValidated,
@@ -1065,6 +1075,12 @@ class Diagnostics {
   final int publishedCandidates;
   final int restorationVerifiedCount;
   final int restorationFailedCount;
+
+  /// Phase 8 restoration outcome counts by stable key (e.g.
+  /// copies_verified, integrity_failures, stale_candidates,
+  /// permission_denials, storage_failures, cancelled, skipped,
+  /// bytes_copied, bytes_verified, cleanup_failures).
+  final Map<String, int> restoreOutcomeCounts;
 
   /// Valid E3 surviving copies published (Phase 3 walk sources only;
   /// zero for non-file sources).
@@ -1227,6 +1243,31 @@ class RestoreRequest {
   final List<String> candidateIds;
 }
 
+/// How a restoration actually happened (Phase 8). Honest routing:
+/// originalLocation means the exact item was un-trashed in place;
+/// the copy values mean a NEW verified file was saved elsewhere and
+/// the source was left untouched. Copies are never presented as
+/// original-location restorations.
+enum RestorationMethod {
+  none,
+  originalLocation,
+  recoveredCopy,
+  thumbnailCopy,
+  cacheCopy,
+  embeddedExtraction,
+}
+
+/// Wire-name mapping with forward-compatible fallback to [none].
+RestorationMethod restorationMethodFromWire(String? wire) =>
+    switch (wire) {
+      'originalLocation' => RestorationMethod.originalLocation,
+      'recoveredCopy' => RestorationMethod.recoveredCopy,
+      'thumbnailCopy' => RestorationMethod.thumbnailCopy,
+      'cacheCopy' => RestorationMethod.cacheCopy,
+      'embeddedExtraction' => RestorationMethod.embeddedExtraction,
+      _ => RestorationMethod.none,
+    };
+
 class RestoreItemResult {
   const RestoreItemResult({
     required this.candidateId,
@@ -1234,6 +1275,9 @@ class RestoreItemResult {
     required this.failureReason,
     this.destinationUri,
     this.hashVerificationState = HashVerificationState.unverified,
+    this.restorationMethod = RestorationMethod.none,
+    this.stage = '',
+    this.bytesTransferred = 0,
   });
 
   factory RestoreItemResult.fromDto(bridge.RestoreItemResultDto dto) => RestoreItemResult(
@@ -1242,6 +1286,9 @@ class RestoreItemResult {
         failureReason: dto.failureReason.toDomain(),
         destinationUri: dto.destinationUri,
         hashVerificationState: dto.hashVerificationState.toDomain(),
+        restorationMethod: restorationMethodFromWire(dto.restorationMethod),
+        stage: dto.stage,
+        bytesTransferred: dto.bytesTransferred,
       );
 
   final String candidateId;
@@ -1251,6 +1298,12 @@ class RestoreItemResult {
   /// Hash state for this item; RESTORED is always verified (Phase 4A:
   /// deferred media is fully hashed at restore time before reporting).
   final HashVerificationState hashVerificationState;
+  /// How restoration actually happened (Phase 8); none until restored.
+  final RestorationMethod restorationMethod;
+  /// Terminal transaction stage name (Phase 8), e.g. 'completed'.
+  final String stage;
+  /// Bytes copied for this item (Phase 8; 0 for un-trash).
+  final int bytesTransferred;
 }
 
 class RestoreReport {
@@ -1272,6 +1325,11 @@ class RestoreReport {
   final int failedCount;
   final int skippedCount;
   final List<RestoreItemResult> items;
+
+  /// Phase 8: items cancelled before completion (never counted restored).
+  int get cancelledCount => items
+      .where((i) => i.status == RestorationStatus.cancelled)
+      .length;
 }
 
 /// Genuine preview of one candidate: a bounded JPEG of the candidate's own
@@ -1409,6 +1467,8 @@ class ScanTerminatedEvent extends RecoveryEvent {
     this.publishedCandidates = 0,
     this.restorationVerifiedCount = 0,
     this.restorationFailedCount = 0,
+    // Phase 8 restoration outcome counts (stable keys; empty pre-v11).
+    this.restoreOutcomeCounts = const <String, int>{},
     // Phase 3 aggregated walk accounting (walk sources only; zero elsewhere).
     this.survivingCopiesValidated = 0,
     this.thumbnailArtifactsValidated = 0,
@@ -1473,6 +1533,7 @@ class ScanTerminatedEvent extends RecoveryEvent {
         publishedCandidates: dto.publishedCandidates,
         restorationVerifiedCount: dto.restorationVerifiedCount,
         restorationFailedCount: dto.restorationFailedCount,
+        restoreOutcomeCounts: dto.restoreOutcomeCounts,
         survivingCopiesValidated: dto.survivingCopiesValidated,
         thumbnailArtifactsValidated: dto.thumbnailArtifactsValidated,
         hiddenArtifactsValidated: dto.hiddenArtifactsValidated,
@@ -1533,6 +1594,12 @@ class ScanTerminatedEvent extends RecoveryEvent {
   final int publishedCandidates;
   final int restorationVerifiedCount;
   final int restorationFailedCount;
+
+  /// Phase 8 restoration outcome counts by stable key (e.g.
+  /// copies_verified, integrity_failures, stale_candidates,
+  /// permission_denials, storage_failures, cancelled, skipped,
+  /// bytes_copied, bytes_verified, cleanup_failures).
+  final Map<String, int> restoreOutcomeCounts;
 
   /// Valid E3 surviving copies published (Phase 3 walk sources only;
   /// zero for non-file sources).

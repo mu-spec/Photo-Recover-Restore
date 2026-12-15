@@ -84,6 +84,10 @@ data class PublicationContext(
     val registeredSourceIds: Set<String>,
     val permittedCategories: Set<FileCategory>,
     val restorationHandlerSourceIds: Set<String> = RESTORATION_HANDLER_SOURCE_IDS,
+    /** Phase 8: true when the build's genuine copy/embedded restoration
+     * handlers are wired (engine passes true; legacy harnesses keep the
+     * Phase 6/7 default so their expectations stay behaviour-identical). */
+    val copyRestorationAvailable: Boolean = false,
 )
 
 /**
@@ -310,20 +314,33 @@ object PublicationGate {
 
         // Accept, with honesty demotions only:
         //  - restoration eligibility is evaluated through registered
-        //    restoration handlers (§8): offered solely when the
-        //    emitting source has a genuine handler, the class is
-        //    verified-deleted on E1 evidence, and the structure is not
-        //    encrypted (§7). Surviving copies, thumbnails, embedded
-        //    carvings and handler-less discoveries stay ineligible
-        //    until Phase 8 registers real handlers for them.
+        //    restoration handlers (§8): un-trash eligibility requires a
+        //    genuine handler, verified-deleted class on E1 evidence and
+        //    a non-encrypted structure (§7). Phase 8 additionally offers
+        //    copy/embedded eligibility through the handler registry
+        //    (see below) without altering class or tier.
         //  - exact-content grouping is keyed only by a verified full
         //    hash (§13) — unverified/deferred hashes group nothing.
         var accepted = candidate
-        val mayRestore =
+        // Phase 8 (§24): eligibility is handler-bound on BOTH paths.
+        // Un-trash stays exactly as before (VERIFIED_DELETED + E1 +
+        // registered trash handler source). Copy/embedded eligibility
+        // additionally opens when the Phase 8 handler registry has a
+        // genuine copy handler for this exact candidate shape and copy
+        // restoration is wired — this NEVER changes recoveryClass or
+        // evidence tier: surviving/cache/thumbnail/embedded artifacts
+        // are copy-restorable, never VERIFIED_DELETED.
+        val trashEligible =
             !accepted.encrypted &&
                 accepted.recoveryClass == RecoveryClass.VERIFIED_DELETED &&
                 tier == EvidenceTier.E1_MEDIA_STORE_TRASHED &&
                 context.emittingSourceId in context.restorationHandlerSourceIds
+        val copyEligible =
+            context.copyRestorationAvailable &&
+                !accepted.encrypted &&
+                app.photorecovery.photo_recovery.engine.restore
+                    .RestorationHandlerRegistry.copyHandlerKind(accepted) != null
+        val mayRestore = trashEligible || copyEligible
         if (!mayRestore &&
             accepted.restorationEligibility != RestorationEligibility.INELIGIBLE
         ) {
