@@ -1,10 +1,13 @@
-// Widget tests for the Phase 1 corrected UI: primary Recovery screen and
-// Engineering Diagnostics destination.
+// Widget tests for the corrected multi-file UI: primary All File
+// Recovery screen and Engineering Diagnostics destination.
 //
 // Coverage: premium structure at 320dp with 200% text scaling (no overflow
-// exceptions), loading access state, scanning -> honest terminal UI (the
-// no_sources_registered "under development" presentation with the Stop
-// action removed), and technical content relocated to diagnostics.
+// exceptions), loading access state, per-category permission independence,
+// Recover All Files + per-category scan-scope delegation through the real
+// entries, scanning -> honest terminal UI (the no_sources_registered
+// "under development" presentation with the Stop action removed),
+// category-filtered results with per-category counts and restoration
+// eligibility, and technical content relocated to diagnostics.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -193,16 +196,27 @@ Future<void> _scrollToText(WidgetTester tester, String text) async {
 }
 
 /// Pumps the home screen at a given width/scale, starts a scan via the
-/// real Recover Photos button, and returns the controller.
+/// real primary action, and returns the controller.
+///
+/// By default the dominant Recover All Files action is used and the
+/// fake host must receive ScanScope.all. Tests whose scenario is
+/// photo-only scanning pass `photoOnly: true`: the real Photos
+/// category entry (now further down the expanded multi-file layout,
+/// so scroll first) is tapped and ScanScope.photo is verified with
+/// the fake host instead. The scan always starts through the real
+/// widget interaction — controller state is never manipulated to
+/// simulate it.
 Future<ScanController> _startHomeScan(
   WidgetTester tester, {
   required double width,
   required double textScale,
   bool disableAnimations = false,
   _FakeHost? host,
+  bool photoOnly = false,
 }) async {
   _setView(tester, Size(width, 640));
-  final controller = await _loadedController(host ?? _FakeHost());
+  final fakeHost = host ?? _FakeHost();
+  final controller = await _loadedController(fakeHost);
   await tester.pumpWidget(
     _responsiveApp(
       textScale: textScale,
@@ -211,10 +225,19 @@ Future<ScanController> _startHomeScan(
     ),
   );
   await tester.pump();
-  await _scrollToText(tester, 'Recover Photos');
-  await tester.tap(find.text('Recover Photos'));
+  if (photoOnly) {
+    await _scrollToText(tester, 'Photos');
+    await tester.tap(find.text('Photos'));
+  } else {
+    await _scrollToText(tester, 'Recover All Files');
+    await tester.tap(find.text('Recover All Files'));
+  }
   await tester.pump();
   await tester.pump();
+  expect(
+    fakeHost.lastRequest?.scope,
+    photoOnly ? domain.ScanScope.photo : domain.ScanScope.all,
+  );
   return controller;
 }
 
@@ -249,8 +272,8 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('Photo Recovery'), findsOneWidget);
-      expect(find.text('PHOTO ACCESS'), findsOneWidget);
+      expect(find.text('All File Recovery'), findsOneWidget);
+      expect(find.text('DEVICE ACCESS'), findsOneWidget);
       // Above the fold: assert before scrolling down, because the lazy
       // ListView stops building this section once it leaves the cache.
       expect(find.text('Photo access enabled'), findsOneWidget);
@@ -260,8 +283,8 @@ void main() {
       expect(find.byType(Image), findsWidgets);
       // Below the fold in the lazy ListView at this size/scale: scroll
       // the real layout until each exists in the viewport, then assert.
-      await _scrollToText(tester, 'Recover Photos');
-      expect(find.text('Recover Photos'), findsOneWidget);
+      await _scrollToText(tester, 'Recover All Files');
+      expect(find.text('Recover All Files'), findsOneWidget);
       await _scrollToText(tester, 'No scan yet');
       expect(find.text('No scan yet'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -309,9 +332,13 @@ void main() {
       await tester.pumpWidget(_homeApp(controller));
       await tester.pump();
 
-      await tester.tap(find.text('Recover Photos'));
+      await _scrollToText(tester, 'Recover All Files');
+      await tester.tap(find.text('Recover All Files'));
       await tester.pump();
       await tester.pump();
+      // The scanning block now sits below all five category entries in
+      // the longer multi-file layout: scroll it into view first.
+      await _scrollToText(tester, 'Scanning your device…');
       expect(find.text('Scanning your device…'), findsOneWidget);
       expect(find.byType(ScanProgressBar), findsOneWidget);
       expect(find.text('Stop scan'), findsOneWidget);
@@ -329,6 +356,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
+      await _scrollToText(tester, 'Recovery is under development');
       expect(find.text('Recovery is under development'), findsOneWidget);
       expect(
         find.text('Recovery features are not available in this build yet.'),
@@ -480,14 +508,14 @@ void main() {
           );
           await tester.pump();
 
-          expect(find.text('Photo Recovery'), findsOneWidget);
-          await _scrollToText(tester, 'Recover Photos');
-          expect(find.text('Recover Photos'), findsOneWidget);
+          expect(find.text('All File Recovery'), findsOneWidget);
+          await _scrollToText(tester, 'Recover All Files');
+          expect(find.text('Recover All Files'), findsOneWidget);
           // Primary action keeps a >=48dp touch target at every size.
           expect(
             tester
                 .getSize(
-                  find.widgetWithText(ElevatedButton, 'Recover Photos'),
+                  find.widgetWithText(ElevatedButton, 'Recover All Files'),
                 )
                 .height,
             greaterThanOrEqualTo(48),
@@ -495,7 +523,7 @@ void main() {
           // Scroll to the very bottom so all lazily-built sections render.
           await _scrollToText(
             tester,
-            'Offline only · Your photos never leave this device',
+            'Offline only · Your files never leave this device',
           );
           expect(tester.takeException(), isNull);
         },
@@ -736,6 +764,7 @@ void main() {
       width: 320,
       textScale: 1.5,
     );
+    await _scrollToText(tester, 'Scanning your device…');
     expect(find.text('Scanning your device…'), findsOneWidget);
 
     controller.onScanTerminated(
@@ -752,7 +781,7 @@ void main() {
 
     await _scrollToText(tester, 'Search complete');
     expect(find.text('Search complete'), findsOneWidget);
-    expect(find.textContaining('2 photos found'), findsOneWidget);
+    expect(find.textContaining('2 files found'), findsOneWidget);
     expect(find.text('Stop scan'), findsNothing);
     await _scrollToText(tester, 'View diagnostics');
     expect(find.text('View diagnostics'), findsOneWidget);
@@ -819,8 +848,10 @@ void main() {
       textScale: 1.5,
       host: host,
     );
+    await _scrollToText(tester, 'Scanning your device…');
     expect(find.text('Scanning your device…'), findsOneWidget);
 
+    await _scrollToText(tester, 'Stop scan');
     await tester.tap(find.text('Stop scan'));
     await tester.pump();
 
@@ -842,6 +873,7 @@ void main() {
       disableAnimations: true,
     );
 
+    await _scrollToText(tester, 'Scanning your device…');
     expect(find.text('Scanning your device…'), findsOneWidget);
     expect(find.byType(ScanProgressBar), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
@@ -941,14 +973,16 @@ void main() {
   testWidgets('results show expiry, identical-copy note and selection', (
     tester,
   ) async {
+    // Photo-only scenario: starts via the real Photos category entry.
     final controller = await _startHomeScan(
       tester,
       width: 390,
       textScale: 1.0,
+      photoOnly: true,
     );
     await seedVerifiedCandidate(tester, controller);
 
-    await _scrollToText(tester, 'Found photos');
+    await _scrollToText(tester, 'FOUND FILES');
     expect(find.text('IMG_2048.jpg'), findsWidgets);
     expect(find.text('Confirmed in Trash'), findsOneWidget);
     await _scrollToText(tester, 'IMG_2048.jpg');
@@ -967,10 +1001,11 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(controller.isSelected('cand-1'), isTrue);
-    await _scrollToText(tester, '1 selected');
+    await tester.ensureVisible(find.text('1 selected'));
+    await tester.pump();
     expect(find.text('1 selected'), findsOneWidget);
-    await _scrollToText(tester, 'Restore 1 photo selected');
-    expect(find.text('Restore 1 photo selected'), findsOneWidget);
+    await _scrollToText(tester, 'Restore 1 selected');
+    expect(find.text('Restore 1 selected'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -981,6 +1016,7 @@ void main() {
       tester,
       width: 390,
       textScale: 1.0,
+      photoOnly: true,
     );
     await seedVerifiedCandidate(tester, controller);
 
@@ -1026,7 +1062,7 @@ void main() {
 
     await _scrollToText(tester, 'Search complete');
     expect(
-      find.text('No deleted photos were found in the system trash.'),
+      find.text('No deleted files were found in the system trash.'),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -1091,6 +1127,7 @@ void main() {
       tester,
       width: 390,
       textScale: 1.0,
+      photoOnly: true,
     );
     await seedWalkCandidate(
       tester,
@@ -1102,7 +1139,7 @@ void main() {
       qualityClass: domain.QualityClass.fullSize,
     );
 
-    await _scrollToText(tester, 'Found photos');
+    await _scrollToText(tester, 'FOUND FILES');
     expect(find.text('Copy found'), findsOneWidget);
     // No restore affordance for walk-surfaced copies.
     expect(
@@ -1133,6 +1170,7 @@ void main() {
       tester,
       width: 390,
       textScale: 1.0,
+      photoOnly: true,
     );
     await seedWalkCandidate(
       tester,
@@ -1146,7 +1184,7 @@ void main() {
       heightPx: 240,
     );
 
-    await _scrollToText(tester, 'Found photos');
+    await _scrollToText(tester, 'FOUND FILES');
     expect(find.text('Thumbnail copy'), findsOneWidget);
     await _scrollToText(tester, '320×240');
     expect(find.textContaining('320×240'), findsWidgets);
@@ -1160,6 +1198,7 @@ void main() {
       tester,
       width: 390,
       textScale: 1.0,
+      photoOnly: true,
     );
     await seedWalkCandidate(
       tester,
@@ -1171,7 +1210,7 @@ void main() {
       qualityClass: domain.QualityClass.fullSize,
     );
 
-    await _scrollToText(tester, 'Found photos');
+    await _scrollToText(tester, 'FOUND FILES');
     expect(find.text('Cache copy'), findsOneWidget);
     expect(find.text('Thumbnail copy'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -1382,6 +1421,7 @@ void main() {
       tester,
       width: 390,
       textScale: 1.0,
+      photoOnly: true,
     );
     await seedWalkCandidate(
       tester,
@@ -1398,7 +1438,7 @@ void main() {
       containerLength: 12345,
     );
 
-    await _scrollToText(tester, 'Found photos');
+    await _scrollToText(tester, 'FOUND FILES');
     expect(find.text('Copy found'), findsOneWidget);
     expect(find.textContaining('Embedded'), findsWidgets);
     // Byte offsets are diagnostics-only; they never reach the results UI.
@@ -1455,5 +1495,195 @@ void main() {
     expect(host.lastRequest?.continueIncomplete, isTrue);
     expect(tester.takeException(), isNull);
   });
+
+  // -- multi-file home: Recover All Files + per-category scope delegation ----
+  // Each entry must reach the host with its own ScanScope. Every scan
+  // starts through the real widget interaction (scroll + tap), never
+  // by driving controller state directly.
+
+  testWidgets('Recover All Files primary action requests ScanScope.all', (
+    tester,
+  ) async {
+    _setView(tester, const Size(390, 844));
+    final host = _FakeHost();
+    final controller = await _loadedController(host);
+    await tester.pumpWidget(_homeApp(controller));
+    await tester.pump();
+
+    await _scrollToText(tester, 'Recover All Files');
+    await tester.tap(find.text('Recover All Files'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(host.lastRequest?.scope, domain.ScanScope.all);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final entry in <(String, domain.ScanScope)>[
+    ('Photos', domain.ScanScope.photo),
+    ('Videos', domain.ScanScope.video),
+    ('Audio', domain.ScanScope.audio),
+    ('Documents', domain.ScanScope.document),
+    ('Other files', domain.ScanScope.other),
+  ]) {
+    final (label, scope) = entry;
+    testWidgets('$label entry requests its own scan scope', (tester) async {
+      _setView(tester, const Size(390, 844));
+      final host = _FakeHost();
+      final controller = await _loadedController(host);
+      await tester.pumpWidget(_homeApp(controller));
+      await tester.pump();
+
+      await _scrollToText(tester, label);
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump();
+
+      expect(host.lastRequest?.scope, scope);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  // -- multi-file home: independent per-category permission handling ---------
+  testWidgets(
+    'video/audio access states are independent of photo access',
+    (tester) async {
+      _setView(tester, const Size(360, 800));
+      final host = _FakeHost()
+        ..capabilitiesResult = domainSnapshot(
+          photoAccess: domain.PhotoAccessState.fullAccess,
+          videoAccess: domain.MediaAccessState.denied,
+          audioAccess: domain.MediaAccessState.fullAccess,
+        );
+      final controller = await _loadedController(host);
+      await tester.pumpWidget(
+        _responsiveApp(
+          textScale: 1.0,
+          home: RecoveryScreen(
+            controller: controller,
+            onOpenSettings: () {},
+            onOpenDiagnostics: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Photo and audio rows report their own grants; only the denied
+      // video plane offers its own Allow action. A photo grant never
+      // implies video/audio access and vice versa.
+      expect(find.text('Photo access enabled'), findsOneWidget);
+      await _scrollToText(tester, 'Video access denied');
+      expect(find.text('Video access denied'), findsOneWidget);
+      await _scrollToText(tester, 'Allow video access');
+      expect(find.text('Allow video access'), findsOneWidget);
+      await _scrollToText(tester, 'Audio access enabled');
+      expect(find.text('Audio access enabled'), findsOneWidget);
+      expect(find.text('Allow audio access'), findsNothing);
+      // Documents row: this snapshot carries no document categoryAccess
+      // entry, so the honest guidance is folder grants via Settings.
+      await _scrollToText(tester, 'Documents & archives');
+      expect(find.text('Documents & archives'), findsOneWidget);
+      expect(
+        find.text(
+          'Grant a folder in Settings to search documents and archives.',
+        ),
+        findsOneWidget,
+      );
+      await _scrollToText(tester, 'Grant folders');
+      expect(find.text('Grant folders'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  // -- multi-file results: category filters, counts, eligibility -------------
+  testWidgets(
+    'results filter by category with counts and per-category eligibility',
+    (tester) async {
+      final controller = await _startHomeScan(
+        tester,
+        width: 390,
+        textScale: 1.0,
+      );
+
+      // One restorable trashed photo (E1) and one ineligible surviving
+      // document copy (E3): presentation keeps them honestly apart.
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(
+            candidateId: 'photo-1',
+            evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+            recoveryClass: domain.RecoveryClass.verifiedDeleted,
+            displayName: 'IMG_2048.jpg',
+          ),
+          domainCandidate(
+            candidateId: 'doc-1',
+            displayName: 'report.pdf',
+            category: domain.FileCategory.document,
+            fileFormat: domain.FileFormat.pdf,
+            pageCount: 7,
+            evidenceTier: domain.EvidenceTier.e3SurvivingCopy,
+            recoveryClass: domain.RecoveryClass.possibleSurvivingCopy,
+            restorationEligibility:
+                domain.RestorationEligibility.ineligible,
+          ),
+        ]),
+      );
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.completed,
+          totalCandidates: 2,
+          sources: [],
+          failureReason: domain.FailureReason.none,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      await _scrollToText(tester, 'FOUND FILES');
+      // Honest per-category counts on the filter chips.
+      expect(find.text('All · 2'), findsOneWidget);
+      expect(find.text('Photos · 1'), findsOneWidget);
+      expect(find.text('Documents · 1'), findsOneWidget);
+      // The photo row is selectable for restore; the surviving
+      // document copy is not (no restore handler in this build).
+      await _scrollToText(tester, 'IMG_2048.jpg');
+      expect(
+        find.bySemanticsLabel('Select IMG_2048.jpg for restore'),
+        findsOneWidget,
+      );
+      await _scrollToText(tester, 'report.pdf');
+      expect(find.text('PDF document'), findsWidgets);
+      expect(find.textContaining('7 pages'), findsWidgets);
+      expect(
+        find.bySemanticsLabel('Select report.pdf for restore'),
+        findsNothing,
+      );
+
+      // Filtering to Documents hides the photo — and with it the only
+      // restorable candidate, so no restore action is offered.
+      await tester.ensureVisible(
+        find.bySemanticsLabel('Show Documents results'),
+      );
+      await tester.tap(find.bySemanticsLabel('Show Documents results'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('report.pdf'), findsWidgets);
+      expect(find.text('IMG_2048.jpg'), findsNothing);
+      expect(find.textContaining('Restore'), findsNothing);
+
+      // Filtering back to Photos restores the photo and its action.
+      await tester.ensureVisible(
+        find.bySemanticsLabel('Show Photos results'),
+      );
+      await tester.tap(find.bySemanticsLabel('Show Photos results'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('IMG_2048.jpg'), findsWidgets);
+      await _scrollToText(tester, 'Restore 1 file');
+      expect(find.text('Restore 1 file'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
 }

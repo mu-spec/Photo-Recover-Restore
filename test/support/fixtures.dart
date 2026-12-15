@@ -35,6 +35,9 @@ domain.RecoveryCandidate domainCandidate({
   String? hostLocatorUri,
   int? containerOffset,
   int? containerLength,
+  int? durationMs,
+  int? pageCount,
+  bool encrypted = false,
 }) {
   return domain.RecoveryCandidate(
     candidateId: candidateId,
@@ -67,6 +70,9 @@ domain.RecoveryCandidate domainCandidate({
     category: category,
     fileFormat: fileFormat,
     mimeType: fileFormat == domain.FileFormat.jpeg ? 'image/jpeg' : null,
+    durationMs: durationMs,
+    pageCount: pageCount,
+    encrypted: encrypted,
     hashVerificationState: domain.HashVerificationState.verified,
     previewAvailable: true,
   );
@@ -75,13 +81,19 @@ domain.RecoveryCandidate domainCandidate({
 domain.CapabilitySnapshot domainSnapshot({
   int contractVersion = bridge.recoveryContractVersion,
   domain.PhotoAccessState photoAccess = domain.PhotoAccessState.fullAccess,
+  domain.MediaAccessState videoAccess = domain.MediaAccessState.denied,
+  domain.MediaAccessState audioAccess = domain.MediaAccessState.denied,
   List<domain.SourceCapability> sources = const [],
   List<domain.VolumeInfo> volumes = const [],
+  List<domain.CategoryAccess> categoryAccess = const [],
 }) {
   return domain.CapabilitySnapshot(
     contractVersion: contractVersion,
     sdkInt: 34,
     photoAccess: photoAccess,
+    videoAccess: videoAccess,
+    audioAccess: audioAccess,
+    categoryAccess: categoryAccess,
     mediaStoreTrashSupported: true,
     allFilesAccessGranted: false,
     sources: sources,
