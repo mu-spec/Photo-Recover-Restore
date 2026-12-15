@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_recovery/bridge/recovery_service.dart';
+import 'package:photo_recovery/components/app_components.dart';
 import 'package:photo_recovery/domain/recovery_models.dart' as domain;
 import 'package:photo_recovery/features/diagnostics/diagnostics_screen.dart';
 import 'package:photo_recovery/features/recovery/recovery_screen.dart';
@@ -26,6 +27,7 @@ class _FakeHost implements RecoveryHost {
     state: domain.ScanTerminalState.running,
   );
   int _sessionCounter = 0;
+  Completer<void>? cancelCompleter;
 
   @override
   Future<domain.CapabilitySnapshot> getCapabilities() {
@@ -59,7 +61,10 @@ class _FakeHost implements RecoveryHost {
   }
 
   @override
-  Future<void> cancelScan(String sessionId) async {}
+  Future<void> cancelScan(String sessionId) {
+    final pending = cancelCompleter;
+    return pending != null ? pending.future : Future<void>.value();
+  }
 
   @override
   Future<domain.Diagnostics> getDiagnostics(String sessionId) async =>
@@ -103,6 +108,80 @@ Widget _homeApp(ScanController controller) {
   );
 }
 
+void _setView(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+}
+
+/// App shell with an explicit text scale / motion preference, mirroring
+/// the harness used by the original 320dp @ 200% test.
+Widget _responsiveApp({
+  required Widget home,
+  required double textScale,
+  bool disableAnimations = false,
+}) {
+  return MaterialApp(
+    theme: buildAppTheme(),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: TextScaler.linear(textScale),
+        disableAnimations: disableAnimations,
+      ),
+      child: child ?? const SizedBox.shrink(),
+    ),
+    home: home,
+  );
+}
+
+Future<ScanController> _loadedController(_FakeHost host) async {
+  final controller = ScanController(host: host);
+  addTearDown(controller.dispose);
+  await controller.refreshCapabilities();
+  return controller;
+}
+
+/// Both screens are lazy ListViews: content below the fold is not built
+/// until scrolled into the cache extent, so tests scroll first and
+/// assert afterwards. This never hides layout defects — every item
+/// scrolled through is built and any overflow still fails the test via
+/// `tester.takeException()`.
+Future<void> _scrollToText(WidgetTester tester, String text) async {
+  await tester.scrollUntilVisible(
+    find.text(text),
+    120,
+    scrollable: find.byType(Scrollable).first,
+    maxScrolls: 200,
+  );
+  await tester.pump();
+}
+
+/// Pumps the home screen at a given width/scale, starts a scan via the
+/// real Recover Photos button, and returns the controller.
+Future<ScanController> _startHomeScan(
+  WidgetTester tester, {
+  required double width,
+  required double textScale,
+  bool disableAnimations = false,
+  _FakeHost? host,
+}) async {
+  _setView(tester, Size(width, 640));
+  final controller = await _loadedController(host ?? _FakeHost());
+  await tester.pumpWidget(
+    _responsiveApp(
+      textScale: textScale,
+      disableAnimations: disableAnimations,
+      home: RecoveryScreen(controller: controller, onOpenDiagnostics: () {}),
+    ),
+  );
+  await tester.pump();
+  await _scrollToText(tester, 'Recover Photos');
+  await tester.tap(find.text('Recover Photos'));
+  await tester.pump();
+  await tester.pump();
+  return controller;
+}
+
 void main() {
   testWidgets(
     'home renders premium structure at 320dp with 200% text, no overflow',
@@ -135,7 +214,11 @@ void main() {
 
       expect(find.text('Photo Recovery'), findsOneWidget);
       expect(find.text('DEVICE ACCESS'), findsOneWidget);
+      // Below the fold in the lazy ListView at this size/scale: scroll
+      // the real layout until each exists in the viewport, then assert.
+      await _scrollToText(tester, 'Recover Photos');
       expect(find.text('Recover Photos'), findsOneWidget);
+      await _scrollToText(tester, 'No scan yet');
       expect(find.text('No scan yet'), findsOneWidget);
       expect(find.text('Full photo access'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -258,8 +341,376 @@ void main() {
     expect(find.text('Bridge contract version'), findsOneWidget);
     expect(find.text('selectedAccess'), findsOneWidget);
     expect(find.text('34'), findsOneWidget);
-    expect(find.text('primary'), findsWidgets);
+    // Below the fold in the lazy ListView: scroll, then assert.
+    await _scrollToText(tester, 'limited');
     expect(find.text('limited'), findsOneWidget);
+    await _scrollToText(tester, 'Primary storage');
+    expect(find.text('Primary storage'), findsOneWidget);
+    expect(find.text('primary'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  // -- responsive matrix: home screen -----------------------------------------
+  // Widths 320/360/390/430dp phones plus an 800dp tablet, at 100%, 150%
+  // and 200% text scaling. Each test scrolls the whole lazy list so every
+  // section is built, and any RenderFlex overflow fails takeException.
+  for (final width in <double>[320, 360, 390, 430, 800]) {
+    for (final scale in <double>[1.0, 1.5, 2.0]) {
+      testWidgets(
+        'home responsive ${width.toInt()}dp @ ${(scale * 100).toInt()}% text',
+        (tester) async {
+          _setView(tester, Size(width, width >= 800 ? 1000 : 640));
+          final controller = await _loadedController(_FakeHost());
+          await tester.pumpWidget(
+            _responsiveApp(
+              textScale: scale,
+              home: RecoveryScreen(
+                controller: controller,
+                onOpenDiagnostics: () {},
+              ),
+            ),
+          );
+          await tester.pump();
+
+          expect(find.text('Photo Recovery'), findsOneWidget);
+          await _scrollToText(tester, 'Recover Photos');
+          expect(find.text('Recover Photos'), findsOneWidget);
+          // Primary action keeps a >=48dp touch target at every size.
+          expect(
+            tester
+                .getSize(
+                  find.widgetWithText(ElevatedButton, 'Recover Photos'),
+                )
+                .height,
+            greaterThanOrEqualTo(48),
+          );
+          // Scroll to the very bottom so all lazily-built sections render.
+          await _scrollToText(
+            tester,
+            'Offline only · Your photos never leave this device',
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  // -- responsive matrix: diagnostics with long values -------------------------
+  for (final width in <double>[320, 430, 800]) {
+    for (final scale in <double>[1.0, 2.0]) {
+      testWidgets(
+        'diagnostics responsive ${width.toInt()}dp @ ${(scale * 100).toInt()}% long values',
+        (tester) async {
+          _setView(tester, Size(width, width >= 800 ? 1000 : 640));
+          final host = _FakeHost()
+            ..capabilitiesResult = domainSnapshot(
+              photoAccess: domain.PhotoAccessState.selectedAccess,
+              sources: const [
+                domain.SourceCapability(
+                  sourceId:
+                      'source-with-a-very-long-identifier-for-diagnostics',
+                  status: domain.CapabilityStatus.limited,
+                  plane: domain.AccessPlane.mediaStore,
+                  reasonCode:
+                      'selected-photos-access-for-diagnostic-regression-coverage',
+                ),
+              ],
+              volumes: const [
+                domain.VolumeInfo(
+                  volumeId:
+                      'volume-identifier-0123456789-abcdef-0123456789',
+                  mediaStoreVolumeName:
+                      'external-primary-volume-name-for-diagnostics',
+                  label:
+                      'Primary storage with a very long descriptive label for narrow layouts',
+                  isPrimary: true,
+                  isRemovable: false,
+                  isEmulated: true,
+                  state: domain.VolumeState.mountedReadOnly,
+                  mediaStoreIndexed: true,
+                  fileSystemReadable: false,
+                  safGranted: false,
+                ),
+              ],
+            );
+          final controller = await _loadedController(host);
+          await tester.pumpWidget(
+            _responsiveApp(
+              textScale: scale,
+              home: DiagnosticsScreen(controller: controller),
+            ),
+          );
+          await tester.pump();
+
+          expect(find.text('Engineering Diagnostics'), findsOneWidget);
+          await _scrollToText(
+            tester,
+            'source-with-a-very-long-identifier-for-diagnostics',
+          );
+          expect(
+            find.text(
+              'source-with-a-very-long-identifier-for-diagnostics',
+            ),
+            findsOneWidget,
+          );
+          await _scrollToText(
+            tester,
+            'Primary storage with a very long descriptive label for narrow layouts',
+          );
+          expect(
+            find.text(
+              'Primary storage with a very long descriptive label for narrow layouts',
+            ),
+            findsOneWidget,
+          );
+          await _scrollToText(
+            tester,
+            'volume-identifier-0123456789-abcdef-0123456789',
+          );
+          expect(
+            find.text('volume-identifier-0123456789-abcdef-0123456789'),
+            findsOneWidget,
+          );
+          await _scrollToText(
+            tester,
+            'No candidates in the current/last session.',
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  // -- every button variant at an extreme size/scale ---------------------------
+  testWidgets(
+    'all button variants wrap at 320dp/200% and keep 48dp targets',
+    (tester) async {
+      _setView(tester, const Size(320, 640));
+      await tester.pumpWidget(
+        _responsiveApp(
+          textScale: 2.0,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PrimaryButton(
+                    label: 'Recover Photos from this device now',
+                    icon: Icons.search_outlined,
+                    onPressed: () {},
+                  ),
+                  const SizedBox(height: 12),
+                  SecondaryButton(
+                    label: 'Request photo access for recovery',
+                    icon: Icons.lock_open_outlined,
+                    onPressed: () {},
+                  ),
+                  const SizedBox(height: 12),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextActionButton(
+                      label: 'Grant folder access to continue',
+                      icon: Icons.folder_open_outlined,
+                      onPressed: null,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const PrimaryButton(label: 'Working', busy: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Recover Photos from this device now'), findsOneWidget);
+      expect(find.text('Request photo access for recovery'), findsOneWidget);
+      expect(find.text('Grant folder access to continue'), findsOneWidget);
+      expect(
+        tester
+            .getSize(
+              find.widgetWithText(
+                ElevatedButton,
+                'Recover Photos from this device now',
+              ),
+            )
+            .height,
+        greaterThanOrEqualTo(48),
+      );
+      expect(
+        tester
+            .getSize(
+              find.widgetWithText(
+                OutlinedButton,
+                'Request photo access for recovery',
+              ),
+            )
+            .height,
+        greaterThanOrEqualTo(48),
+      );
+      expect(
+        tester
+            .getSize(
+              find.widgetWithText(
+                TextButton,
+                'Grant folder access to continue',
+              ),
+            )
+            .height,
+        greaterThanOrEqualTo(48),
+      );
+      // Busy primary shows only the spinner (semantics label aside).
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Working'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  // -- permission state ---------------------------------------------------------
+  testWidgets('denied permission state offers Allow photo access', (
+    tester,
+  ) async {
+    _setView(tester, const Size(360, 800));
+    final host = _FakeHost()
+      ..capabilitiesResult = domainSnapshot(
+        photoAccess: domain.PhotoAccessState.denied,
+      );
+    final controller = await _loadedController(host);
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: 1.5,
+        home: RecoveryScreen(
+          controller: controller,
+          onOpenDiagnostics: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Photo access denied'), findsOneWidget);
+    await _scrollToText(tester, 'Allow photo access');
+    expect(find.text('Allow photo access'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  // -- terminal states at narrow width / large text ------------------------------
+  testWidgets('completed terminal panel at 320dp/150%', (tester) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 320,
+      textScale: 1.5,
+    );
+    expect(find.text('Scanning your device…'), findsOneWidget);
+
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 2,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await _scrollToText(tester, 'Search complete');
+    expect(find.text('Search complete'), findsOneWidget);
+    expect(find.textContaining('2 photos found'), findsOneWidget);
+    expect(find.text('Stop scan'), findsNothing);
+    await _scrollToText(tester, 'View diagnostics');
+    expect(find.text('View diagnostics'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cancelled terminal panel at 320dp/200%', (tester) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 320,
+      textScale: 2.0,
+    );
+
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.cancelled,
+        totalCandidates: 0,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await _scrollToText(tester, 'Scan cancelled');
+    expect(find.text('Scan cancelled'), findsOneWidget);
+    expect(find.text('Stop scan'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('under-development terminal at 320dp/200%', (tester) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 320,
+      textScale: 2.0,
+    );
+
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.failed,
+        totalCandidates: 0,
+        sources: [],
+        failureReason: domain.FailureReason.sourceFailed,
+        detailCode: 'no_sources_registered',
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await _scrollToText(tester, 'Recovery is under development');
+    expect(find.text('Recovery is under development'), findsOneWidget);
+    expect(find.text('Stop scan'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  // -- cancelling phase ------------------------------------------------------------
+  testWidgets('cancelling phase shows Cancelling state', (tester) async {
+    final host = _FakeHost()..cancelCompleter = Completer<void>();
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.5,
+      host: host,
+    );
+    expect(find.text('Scanning your device…'), findsOneWidget);
+
+    await tester.tap(find.text('Stop scan'));
+    await tester.pump();
+
+    expect(find.text('Cancelling…'), findsOneWidget);
+    expect(controller.phase, domain.ScanPhase.cancelling);
+    host.cancelCompleter!.complete();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  // -- reduced motion ------------------------------------------------------------------
+  testWidgets('reduced motion: static progress, no animation', (
+    tester,
+  ) async {
+    await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 2.0,
+      disableAnimations: true,
+    );
+
+    expect(find.text('Scanning your device…'), findsOneWidget);
+    expect(find.byType(ScanProgressBar), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

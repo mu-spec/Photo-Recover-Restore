@@ -296,6 +296,7 @@ class DiagnosticsScreen extends StatelessWidget {
           StatusPill(
             label: source.status.name,
             color: capabilityStatusColor(source.status),
+            maxWidth: 160,
           ),
         ],
       ),
@@ -311,16 +312,12 @@ class DiagnosticsScreen extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  volume.label,
-                  style: AppText.bodySmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: Text(volume.label, style: AppText.bodySmall),
               ),
               StatusPill(
                 label: volume.state.name,
                 color: _volumeStateColor(volume.state),
+                maxWidth: 180,
               ),
             ],
           ),
@@ -479,8 +476,6 @@ class DiagnosticsScreen extends StatelessWidget {
                           c.candidates[i].displayName ??
                               c.candidates[i].candidateId,
                           style: AppText.bodySmall,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
                         Text(
                           'class=${c.candidates[i].recoveryClass.name} '

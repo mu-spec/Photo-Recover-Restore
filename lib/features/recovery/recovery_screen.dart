@@ -143,7 +143,11 @@ class RecoveryScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  StatusPill(label: access.pill, color: access.color),
+                  StatusPill(
+                    label: access.pill,
+                    color: access.color,
+                    maxWidth: 170,
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -163,6 +167,7 @@ class RecoveryScreen extends StatelessWidget {
               const SizedBox(height: 6),
               Wrap(
                 spacing: 4,
+                runSpacing: 4,
                 children: [
                   if (showAllow)
                     TextActionButton(
@@ -433,6 +438,7 @@ class RecoveryScreen extends StatelessWidget {
           trailing: StatusPill(
             label: '${c.candidates.length} found',
             color: AppColors.accent,
+            maxWidth: 140,
           ),
         ),
         const SizedBox(height: AppSpacing.tightGap),
@@ -504,21 +510,18 @@ class RecoveryScreen extends StatelessWidget {
                 Text(
                   candidate.displayName ?? candidate.candidateId,
                   style: AppText.bodySmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 1),
-                Text(
-                  meta,
-                  style: AppText.caption,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                Text(meta, style: AppText.caption),
               ],
             ),
           ),
           const SizedBox(width: 10),
-          StatusPill(label: classLabel, color: classColor),
+          StatusPill(
+            label: classLabel,
+            color: classColor,
+            maxWidth: 150,
+          ),
         ],
       ),
     );

@@ -132,12 +132,9 @@ class SectionHeader extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: Text(
-            title.toUpperCase(),
-            style: AppText.sectionHeader,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          // Wraps (never ellipsizes) when narrow / text-scaled: section
+          // headings stay fully readable at 320dp with 200% scaling.
+          child: Text(title.toUpperCase(), style: AppText.sectionHeader),
         ),
         ?trailing,
       ],
@@ -221,40 +218,55 @@ const Widget hairlineDivider = Divider(height: 1, thickness: 1);
 
 /// Small status pill: coloured dot + label on a tinted ground. Colour is
 /// never the only signal — the label always carries the meaning.
+///
+/// [maxWidth] caps the pill in space-constrained rows (candidate rows,
+/// volume panels): instead of overflowing, the label wraps under the dot
+/// and the pill grows vertically. Uncapped by default (inline use).
 class StatusPill extends StatelessWidget {
-  const StatusPill({super.key, required this.label, required this.color});
+  const StatusPill({
+    super.key,
+    required this.label,
+    required this.color,
+    this.maxWidth = double.infinity,
+  });
 
   final String label;
   final Color color;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.13),
-        borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 7),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              height: 1.2,
-              color: color,
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.13),
+          borderRadius: AppRadius.pillBorder,
+          border: Border.all(color: color.withValues(alpha: 0.4)),
+        ),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 7,
+          runSpacing: 2,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
-          ),
-        ],
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                height: 1.2,
+                color: color,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -262,7 +274,48 @@ class StatusPill extends StatelessWidget {
 
 // -- buttons --------------------------------------------------------------------------
 
-/// The one prominent action style (precision blue, 52dp touch height).
+/// Shared icon + label content for every button variant.
+///
+/// A [Wrap] — never a fixed single-line row — so the label wraps onto
+/// additional lines and the button grows vertically whenever width is
+/// tight or text is scaled up (verified at 320dp with 200% scaling).
+/// At standard sizes it renders exactly as the previous icon + label
+/// row. It also works shrink-wrapped inline (unbounded width) because
+/// [Wrap] sizes to its content there instead of demanding a bound.
+class _ButtonLabel extends StatelessWidget {
+  const _ButtonLabel({
+    required this.label,
+    required this.style,
+    this.icon,
+    this.iconSize = 20,
+    this.iconColor,
+    this.gap = 9,
+  });
+
+  final String label;
+  final TextStyle style;
+  final IconData? icon;
+  final double iconSize;
+  final Color? iconColor;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: gap,
+      runSpacing: 4,
+      children: [
+        if (icon != null) Icon(icon, size: iconSize, color: iconColor),
+        Text(label, style: style, textAlign: TextAlign.center),
+      ],
+    );
+  }
+}
+
+/// The one prominent action style (precision blue, minimum 52dp touch
+/// height; grows vertically when its label wraps).
 class PrimaryButton extends StatelessWidget {
   const PrimaryButton({
     super.key,
@@ -288,16 +341,7 @@ class PrimaryButton extends StatelessWidget {
               color: AppColors.onPrimary,
             ),
           )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 20),
-                const SizedBox(width: 9),
-              ],
-              Text(label, style: AppText.button),
-            ],
-          );
+        : _ButtonLabel(label: label, icon: icon, style: AppText.button);
     return Semantics(
       button: true,
       enabled: onPressed != null && !busy,
@@ -312,7 +356,7 @@ class PrimaryButton extends StatelessWidget {
           elevation: 0,
           minimumSize: const Size(double.infinity, AppSpacing.buttonHeight),
           shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         ),
         child: child,
       ),
@@ -346,18 +390,16 @@ class SecondaryButton extends StatelessWidget {
         side: BorderSide(color: color?.withValues(alpha: 0.55) ?? AppColors.borderStrong),
         minimumSize: const Size(0, AppSpacing.buttonHeightCompact),
         shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         textStyle: AppText.buttonSecondary,
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 18, color: foreground),
-            const SizedBox(width: 8),
-          ],
-          Text(label, style: AppText.buttonSecondary.copyWith(color: foreground)),
-        ],
+      child: _ButtonLabel(
+        label: label,
+        icon: icon,
+        iconSize: 18,
+        iconColor: foreground,
+        gap: 8,
+        style: AppText.buttonSecondary.copyWith(color: foreground),
       ),
     );
   }
@@ -385,18 +427,16 @@ class TextActionButton extends StatelessWidget {
       style: TextButton.styleFrom(
         foregroundColor: color,
         minimumSize: const Size(0, AppSpacing.minTouchTarget),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 17, color: color),
-            const SizedBox(width: 6),
-          ],
-          Text(label),
-        ],
+      child: _ButtonLabel(
+        label: label,
+        icon: icon,
+        iconSize: 17,
+        iconColor: color,
+        gap: 6,
+        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
       ),
     );
   }
