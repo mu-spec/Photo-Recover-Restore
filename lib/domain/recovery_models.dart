@@ -236,6 +236,94 @@ extension SourceScanStatusDtoX on bridge.SourceScanStatus {
   };
 }
 
+enum FileCategory { photo, video, audio, document, archive, other }
+
+extension FileCategoryDtoX on bridge.FileCategory {
+  FileCategory toDomain() => switch (this) {
+    bridge.FileCategory.photo => FileCategory.photo,
+    bridge.FileCategory.video => FileCategory.video,
+    bridge.FileCategory.audio => FileCategory.audio,
+    bridge.FileCategory.document => FileCategory.document,
+    bridge.FileCategory.archive => FileCategory.archive,
+    bridge.FileCategory.other => FileCategory.other,
+  };
+}
+
+enum FileFormat { unknown, jpeg, png, webp, heif, avif, gif, mp4, mov, mkv, avi, webm, threeGp, mp3, wav, aac, m4a, flac, ogg, pdf, doc, docx, xls, xlsx, ppt, pptx, txt, csv, zip, rar, sevenZip, other }
+
+extension FileFormatDtoX on bridge.FileFormat {
+  FileFormat toDomain() => switch (this) {
+    bridge.FileFormat.unknown => FileFormat.unknown,
+    bridge.FileFormat.jpeg => FileFormat.jpeg,
+    bridge.FileFormat.png => FileFormat.png,
+    bridge.FileFormat.webp => FileFormat.webp,
+    bridge.FileFormat.heif => FileFormat.heif,
+    bridge.FileFormat.avif => FileFormat.avif,
+    bridge.FileFormat.gif => FileFormat.gif,
+    bridge.FileFormat.mp4 => FileFormat.mp4,
+    bridge.FileFormat.mov => FileFormat.mov,
+    bridge.FileFormat.mkv => FileFormat.mkv,
+    bridge.FileFormat.avi => FileFormat.avi,
+    bridge.FileFormat.webm => FileFormat.webm,
+    bridge.FileFormat.threeGp => FileFormat.threeGp,
+    bridge.FileFormat.mp3 => FileFormat.mp3,
+    bridge.FileFormat.wav => FileFormat.wav,
+    bridge.FileFormat.aac => FileFormat.aac,
+    bridge.FileFormat.m4a => FileFormat.m4a,
+    bridge.FileFormat.flac => FileFormat.flac,
+    bridge.FileFormat.ogg => FileFormat.ogg,
+    bridge.FileFormat.pdf => FileFormat.pdf,
+    bridge.FileFormat.doc => FileFormat.doc,
+    bridge.FileFormat.docx => FileFormat.docx,
+    bridge.FileFormat.xls => FileFormat.xls,
+    bridge.FileFormat.xlsx => FileFormat.xlsx,
+    bridge.FileFormat.ppt => FileFormat.ppt,
+    bridge.FileFormat.pptx => FileFormat.pptx,
+    bridge.FileFormat.txt => FileFormat.txt,
+    bridge.FileFormat.csv => FileFormat.csv,
+    bridge.FileFormat.zip => FileFormat.zip,
+    bridge.FileFormat.rar => FileFormat.rar,
+    bridge.FileFormat.sevenZip => FileFormat.sevenZip,
+    bridge.FileFormat.other => FileFormat.other,
+  };
+}
+
+enum ScanScope { all, photo, video, audio, document, other }
+
+extension ScanScopeDtoX on bridge.ScanScope {
+  ScanScope toDomain() => switch (this) {
+    bridge.ScanScope.all => ScanScope.all,
+    bridge.ScanScope.photo => ScanScope.photo,
+    bridge.ScanScope.video => ScanScope.video,
+    bridge.ScanScope.audio => ScanScope.audio,
+    bridge.ScanScope.document => ScanScope.document,
+    bridge.ScanScope.other => ScanScope.other,
+  };
+}
+
+enum HashVerificationState { unverified, verified, mismatch, notAvailable }
+
+/// Domain -> generated-DTO scan-scope mapping (used by [ScanRequest.toDto]).
+extension ScanScopeBridgeX on ScanScope {
+  bridge.ScanScope toBridge() => switch (this) {
+        ScanScope.all => bridge.ScanScope.all,
+        ScanScope.photo => bridge.ScanScope.photo,
+        ScanScope.video => bridge.ScanScope.video,
+        ScanScope.audio => bridge.ScanScope.audio,
+        ScanScope.document => bridge.ScanScope.document,
+        ScanScope.other => bridge.ScanScope.other,
+      };
+}
+
+extension HashVerificationStateDtoX on bridge.HashVerificationState {
+  HashVerificationState toDomain() => switch (this) {
+    bridge.HashVerificationState.unverified => HashVerificationState.unverified,
+    bridge.HashVerificationState.verified => HashVerificationState.verified,
+    bridge.HashVerificationState.mismatch => HashVerificationState.mismatch,
+    bridge.HashVerificationState.notAvailable => HashVerificationState.notAvailable,
+  };
+}
+
 class SourceCapability {
   const SourceCapability({
     required this.sourceId,
@@ -296,6 +384,62 @@ class VolumeInfo {
   final bool safGranted;
 }
 
+/// Independent per-category access state (Phase 3A preparation).
+/// [engineImplemented] is false for categories without a genuine engine
+/// in this build — such categories must never be presented as scannable.
+class CategoryAccess {
+  const CategoryAccess({
+    required this.category,
+    required this.status,
+    this.reasonCode,
+    required this.engineImplemented,
+  });
+
+  factory CategoryAccess.fromDto(bridge.CategoryAccessDto dto) => CategoryAccess(
+        category: dto.category.toDomain(),
+        status: dto.status.toDomain(),
+        reasonCode: dto.reasonCode,
+        engineImplemented: dto.engineImplemented,
+      );
+
+  final FileCategory category;
+  final CapabilityStatus status;
+  final String? reasonCode;
+  final bool engineImplemented;
+}
+
+/// Access state for a non-category plane (SAF locations, removable storage).
+class PlaneAccess {
+  const PlaneAccess({required this.status, this.reasonCode});
+
+  factory PlaneAccess.fromDto(bridge.PlaneAccessDto dto) => PlaneAccess(
+        status: dto.status.toDomain(),
+        reasonCode: dto.reasonCode,
+      );
+
+  final CapabilityStatus status;
+  final String? reasonCode;
+}
+
+/// Genuine per-category accounting from the retained candidate store.
+class CategoryCount {
+  const CategoryCount({
+    required this.category,
+    required this.published,
+    required this.verifiedDeleted,
+  });
+
+  factory CategoryCount.fromDto(bridge.CategoryCountDto dto) => CategoryCount(
+        category: dto.category.toDomain(),
+        published: dto.published,
+        verifiedDeleted: dto.verifiedDeleted,
+      );
+
+  final FileCategory category;
+  final int published;
+  final int verifiedDeleted;
+}
+
 class CapabilitySnapshot {
   const CapabilitySnapshot({
     required this.contractVersion,
@@ -305,6 +449,9 @@ class CapabilitySnapshot {
     required this.allFilesAccessGranted,
     required this.sources,
     required this.volumes,
+    this.categoryAccess = const <CategoryAccess>[],
+    this.safAccess = const PlaneAccess(status: CapabilityStatus.denied, reasonCode: 'no_saf_grant'),
+    this.removableAccess = const PlaneAccess(status: CapabilityStatus.unmounted, reasonCode: 'no_removable_volume'),
   });
 
   factory CapabilitySnapshot.fromDto(bridge.CapabilitySnapshotDto dto) => CapabilitySnapshot(
@@ -315,6 +462,9 @@ class CapabilitySnapshot {
         allFilesAccessGranted: dto.allFilesAccessGranted,
         sources: dto.sources.map(SourceCapability.fromDto).toList(),
         volumes: dto.volumes.map(VolumeInfo.fromDto).toList(),
+        categoryAccess: dto.categoryAccess.map(CategoryAccess.fromDto).toList(),
+        safAccess: PlaneAccess.fromDto(dto.safAccess),
+        removableAccess: PlaneAccess.fromDto(dto.removableAccess),
       );
 
   final int contractVersion;
@@ -324,6 +474,11 @@ class CapabilitySnapshot {
   final bool allFilesAccessGranted;
   final List<SourceCapability> sources;
   final List<VolumeInfo> volumes;
+
+  /// Independent per-category states; absent/empty in older fixtures.
+  final List<CategoryAccess> categoryAccess;
+  final PlaneAccess safAccess;
+  final PlaneAccess removableAccess;
 }
 
 class PermissionResult {
@@ -407,6 +562,13 @@ class RecoveryCandidate {
     this.exactDuplicateGroupId,
     this.perceptualGroupId,
     this.trashExpiresAtEpochMs,
+    this.category = FileCategory.photo,
+    this.fileFormat = FileFormat.unknown,
+    this.mimeType,
+    this.durationMs,
+    this.pageCount,
+    this.hashVerificationState = HashVerificationState.unverified,
+    this.previewAvailable = false,
   });
 
   factory RecoveryCandidate.fromDto(bridge.CandidateDto dto) => RecoveryCandidate(
@@ -441,6 +603,13 @@ class RecoveryCandidate {
         exactDuplicateGroupId: dto.exactDuplicateGroupId,
         perceptualGroupId: dto.perceptualGroupId,
         trashExpiresAtEpochMs: dto.trashExpiresAtEpochMs,
+        category: dto.category.toDomain(),
+        fileFormat: dto.fileFormat.toDomain(),
+        mimeType: dto.mimeType,
+        durationMs: dto.durationMs,
+        pageCount: dto.pageCount,
+        hashVerificationState: dto.hashVerificationState.toDomain(),
+        previewAvailable: dto.previewAvailable,
       );
 
   final String candidateId;
@@ -476,6 +645,35 @@ class RecoveryCandidate {
 
   /// MediaStore DATE_EXPIRES for trashed items (epoch ms); null otherwise.
   final int? trashExpiresAtEpochMs;
+
+  /// Phase 3A multi-file facts. Category-specific fields are null unless
+  /// genuinely measured; nothing here is inferred from a filename.
+  final FileCategory category;
+  final FileFormat fileFormat;
+  final String? mimeType;
+  final int? durationMs;
+  final int? pageCount;
+  final HashVerificationState hashVerificationState;
+  final bool previewAvailable;
+}
+
+/// Presentation-only grouping of distinct candidates by identical content
+/// hash (FR-21). Returns only groups of 2+ members sharing a non-null
+/// SHA-256, keyed by that hash, in first-seen order. Grouping never
+/// merges identities: every member keeps its own candidateId, evidence
+/// and restorability, and consumers must count distinct items — not
+/// groups — as recovered/restorable totals.
+Map<String, List<RecoveryCandidate>> groupIdenticalContent(
+  Iterable<RecoveryCandidate> candidates,
+) {
+  final byHash = <String, List<RecoveryCandidate>>{};
+  for (final candidate in candidates) {
+    final hash = candidate.sha256;
+    if (hash == null || hash.isEmpty) continue;
+    byHash.putIfAbsent(hash, () => <RecoveryCandidate>[]).add(candidate);
+  }
+  byHash.removeWhere((_, members) => members.length < 2);
+  return byHash;
 }
 
 class SourceOutcome {
@@ -489,7 +687,7 @@ class SourceOutcome {
     this.recordsInspected = 0,
     this.verifiedDeletedCandidates = 0,
     this.rejectedOrdinaryPhotos = 0,
-    this.duplicateCandidates = 0,
+    this.identicalContentExtraCopies = 0,
     this.invalidOrInaccessibleCount = 0,
   });
 
@@ -503,7 +701,7 @@ class SourceOutcome {
         recordsInspected: dto.recordsInspected,
         verifiedDeletedCandidates: dto.verifiedDeletedCandidates,
         rejectedOrdinaryPhotos: dto.rejectedOrdinaryPhotos,
-        duplicateCandidates: dto.duplicateCandidates,
+        identicalContentExtraCopies: dto.identicalContentExtraCopies,
         invalidOrInaccessibleCount: dto.invalidOrInaccessibleCount,
       );
 
@@ -518,7 +716,7 @@ class SourceOutcome {
   final int recordsInspected;
   final int verifiedDeletedCandidates;
   final int rejectedOrdinaryPhotos;
-  final int duplicateCandidates;
+  final int identicalContentExtraCopies;
   final int invalidOrInaccessibleCount;
 }
 
@@ -537,11 +735,12 @@ class Diagnostics {
     this.recordsInspected = 0,
     this.verifiedDeletedCandidates = 0,
     this.rejectedOrdinaryPhotos = 0,
-    this.duplicateCandidates = 0,
+    this.identicalContentExtraCopies = 0,
     this.invalidOrInaccessibleCount = 0,
     this.publishedCandidates = 0,
     this.restorationVerifiedCount = 0,
     this.restorationFailedCount = 0,
+    this.categoryCounts = const <CategoryCount>[],
   });
 
   factory Diagnostics.fromDto(bridge.DiagnosticsDto dto) => Diagnostics(
@@ -558,11 +757,12 @@ class Diagnostics {
         recordsInspected: dto.recordsInspected,
         verifiedDeletedCandidates: dto.verifiedDeletedCandidates,
         rejectedOrdinaryPhotos: dto.rejectedOrdinaryPhotos,
-        duplicateCandidates: dto.duplicateCandidates,
+        identicalContentExtraCopies: dto.identicalContentExtraCopies,
         invalidOrInaccessibleCount: dto.invalidOrInaccessibleCount,
         publishedCandidates: dto.publishedCandidates,
         restorationVerifiedCount: dto.restorationVerifiedCount,
         restorationFailedCount: dto.restorationFailedCount,
+        categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
   final String sessionId;
@@ -581,11 +781,14 @@ class Diagnostics {
   final int recordsInspected;
   final int verifiedDeletedCandidates;
   final int rejectedOrdinaryPhotos;
-  final int duplicateCandidates;
+  final int identicalContentExtraCopies;
   final int invalidOrInaccessibleCount;
   final int publishedCandidates;
   final int restorationVerifiedCount;
   final int restorationFailedCount;
+
+  /// Per-category counts (terminal only; empty while running).
+  final List<CategoryCount> categoryCounts;
 }
 
 class CandidatePage {
@@ -707,6 +910,7 @@ class ScanRequest {
     this.sourceIds,
     this.batchSize = 50,
     this.maxConcurrency = 0,
+    this.scope = ScanScope.all,
   });
 
   bridge.ScanRequestDto toDto() => bridge.ScanRequestDto(
@@ -714,12 +918,17 @@ class ScanRequest {
         sourceIds: sourceIds,
         batchSize: batchSize,
         maxConcurrency: maxConcurrency,
+        scope: scope.toBridge(),
       );
 
   final int contractVersion;
   final List<String>? sourceIds;
   final int batchSize;
   final int maxConcurrency;
+
+  /// Unified (all) or single-category-family scan. Default all preserves
+  /// the existing photo flow (only the photo engine is implemented).
+  final ScanScope scope;
 }
 
 /// Typed scan events (Dart side of the Pigeon FlutterApi stream).
@@ -787,11 +996,12 @@ class ScanTerminatedEvent extends RecoveryEvent {
     this.recordsInspected = 0,
     this.verifiedDeletedCandidates = 0,
     this.rejectedOrdinaryPhotos = 0,
-    this.duplicateCandidates = 0,
+    this.identicalContentExtraCopies = 0,
     this.invalidOrInaccessibleCount = 0,
     this.publishedCandidates = 0,
     this.restorationVerifiedCount = 0,
     this.restorationFailedCount = 0,
+    this.categoryCounts = const <CategoryCount>[],
   });
 
   factory ScanTerminatedEvent.fromDto(bridge.ScanTerminatedDto dto) =>
@@ -805,11 +1015,12 @@ class ScanTerminatedEvent extends RecoveryEvent {
         recordsInspected: dto.recordsInspected,
         verifiedDeletedCandidates: dto.verifiedDeletedCandidates,
         rejectedOrdinaryPhotos: dto.rejectedOrdinaryPhotos,
-        duplicateCandidates: dto.duplicateCandidates,
+        identicalContentExtraCopies: dto.identicalContentExtraCopies,
         invalidOrInaccessibleCount: dto.invalidOrInaccessibleCount,
         publishedCandidates: dto.publishedCandidates,
         restorationVerifiedCount: dto.restorationVerifiedCount,
         restorationFailedCount: dto.restorationFailedCount,
+        categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
   final ScanTerminalState state;
@@ -822,9 +1033,12 @@ class ScanTerminatedEvent extends RecoveryEvent {
   final int recordsInspected;
   final int verifiedDeletedCandidates;
   final int rejectedOrdinaryPhotos;
-  final int duplicateCandidates;
+  final int identicalContentExtraCopies;
   final int invalidOrInaccessibleCount;
   final int publishedCandidates;
   final int restorationVerifiedCount;
   final int restorationFailedCount;
+
+  /// Per-category counts at termination (mirrors Diagnostics).
+  final List<CategoryCount> categoryCounts;
 }

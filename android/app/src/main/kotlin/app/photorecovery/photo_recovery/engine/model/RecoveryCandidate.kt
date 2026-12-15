@@ -53,6 +53,24 @@ data class RecoveryCandidate(
     val recoveryClass: RecoveryClass = RecoveryClass.POSSIBLE_SURVIVING_COPY,
     /** MediaStore DATE_EXPIRES for trashed items (ms since epoch), else null. */
     val trashExpiresAtEpochMs: Long? = null,
+    /** Multi-file category (Phase 3A). Defaults keep Phase 1/2 photo
+     * constructions valid; sources must set it explicitly. */
+    val category: FileCategory = FileCategory.PHOTO,
+    /** Validated generic format identity. UNKNOWN = no format verified. */
+    val fileFormat: FileFormat = FileFormat.UNKNOWN,
+    /** Canonical MIME for the *validated* format; null when unknown. Never
+     * derived from the display name/extension. */
+    val mimeType: String? = null,
+    /** Measured media duration (video/audio); null for photos/unknowns. */
+    val durationMs: Long? = null,
+    /** Measured document page count; null unless genuinely parsed. */
+    val pageCount: Int? = null,
+    /** Whether [sha256] was verified against the candidate's bytes. */
+    val hashVerificationState: HashVerificationState =
+        HashVerificationState.UNVERIFIED,
+    /** True when the genuine preview pipeline supports this candidate's
+     * category/format (a preview file need not exist yet). */
+    val previewAvailable: Boolean = false,
 ) {
     init {
         require(candidateId.isNotBlank()) { "candidateId must not be blank" }
@@ -100,6 +118,14 @@ data class RecoveryCandidate(
         }
         if (sha256 != null) {
             require(sha256.matches(SHA256_REGEX)) { "sha256 must be 64 lowercase hex chars" }
+        }
+        if (durationMs != null) require(durationMs >= 0L) { "durationMs must be >= 0" }
+        if (pageCount != null) require(pageCount > 0) { "pageCount must be > 0" }
+        if (mimeType != null) require(mimeType.isNotBlank()) { "mimeType must not be blank" }
+        if (fileFormat != FileFormat.UNKNOWN) {
+            require(FileFormatRegistry.categoryOf(fileFormat) == category) {
+                "fileFormat $fileFormat does not belong to category $category"
+            }
         }
     }
 

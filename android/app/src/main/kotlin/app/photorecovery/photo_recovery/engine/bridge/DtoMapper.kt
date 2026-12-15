@@ -14,6 +14,13 @@ import app.photorecovery.photo_recovery.engine.model.StorageVolumeInfo
 import app.photorecovery.photo_recovery.engine.restore.RestoreItemResult
 import app.photorecovery.photo_recovery.engine.restore.RestoreReport
 
+import app.photorecovery.photo_recovery.engine.model.CategoryAccess
+import app.photorecovery.photo_recovery.engine.model.CategoryCount
+import app.photorecovery.photo_recovery.engine.model.FileCategory as NativeFileCategory
+import app.photorecovery.photo_recovery.engine.model.FileFormat as NativeFileFormat
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState as NativeHashVerificationState
+import app.photorecovery.photo_recovery.engine.model.PlaneAccess
+import app.photorecovery.photo_recovery.engine.model.ScanScope as NativeScanScope
 import app.photorecovery.photo_recovery.engine.model.PhotoAccessState as NativePhotoAccessState
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus as NativeCapabilityStatus
 import app.photorecovery.photo_recovery.engine.model.AccessPlane as NativeAccessPlane
@@ -178,6 +185,77 @@ internal fun NativeScanTerminalState.toDto(): ScanTerminalState = when (this) {
     NativeScanTerminalState.FAILED -> ScanTerminalState.FAILED
 }
 
+internal fun NativeFileCategory.toDto(): FileCategory = when (this) {
+    NativeFileCategory.PHOTO -> FileCategory.PHOTO
+    NativeFileCategory.VIDEO -> FileCategory.VIDEO
+    NativeFileCategory.AUDIO -> FileCategory.AUDIO
+    NativeFileCategory.DOCUMENT -> FileCategory.DOCUMENT
+    NativeFileCategory.ARCHIVE -> FileCategory.ARCHIVE
+    NativeFileCategory.OTHER -> FileCategory.OTHER
+}
+
+internal fun NativeFileFormat.toDto(): FileFormat = when (this) {
+    NativeFileFormat.UNKNOWN -> FileFormat.UNKNOWN
+    NativeFileFormat.JPEG -> FileFormat.JPEG
+    NativeFileFormat.PNG -> FileFormat.PNG
+    NativeFileFormat.WEBP -> FileFormat.WEBP
+    NativeFileFormat.HEIF -> FileFormat.HEIF
+    NativeFileFormat.AVIF -> FileFormat.AVIF
+    NativeFileFormat.GIF -> FileFormat.GIF
+    NativeFileFormat.MP4 -> FileFormat.MP4
+    NativeFileFormat.MOV -> FileFormat.MOV
+    NativeFileFormat.MKV -> FileFormat.MKV
+    NativeFileFormat.AVI -> FileFormat.AVI
+    NativeFileFormat.WEBM -> FileFormat.WEBM
+    NativeFileFormat.THREE_GP -> FileFormat.THREE_GP
+    NativeFileFormat.MP3 -> FileFormat.MP3
+    NativeFileFormat.WAV -> FileFormat.WAV
+    NativeFileFormat.AAC -> FileFormat.AAC
+    NativeFileFormat.M4A -> FileFormat.M4A
+    NativeFileFormat.FLAC -> FileFormat.FLAC
+    NativeFileFormat.OGG -> FileFormat.OGG
+    NativeFileFormat.PDF -> FileFormat.PDF
+    NativeFileFormat.DOC -> FileFormat.DOC
+    NativeFileFormat.DOCX -> FileFormat.DOCX
+    NativeFileFormat.XLS -> FileFormat.XLS
+    NativeFileFormat.XLSX -> FileFormat.XLSX
+    NativeFileFormat.PPT -> FileFormat.PPT
+    NativeFileFormat.PPTX -> FileFormat.PPTX
+    NativeFileFormat.TXT -> FileFormat.TXT
+    NativeFileFormat.CSV -> FileFormat.CSV
+    NativeFileFormat.ZIP -> FileFormat.ZIP
+    NativeFileFormat.RAR -> FileFormat.RAR
+    NativeFileFormat.SEVEN_ZIP -> FileFormat.SEVEN_ZIP
+    NativeFileFormat.OTHER -> FileFormat.OTHER
+}
+
+internal fun NativeScanScope.toDto(): ScanScope = when (this) {
+    NativeScanScope.ALL -> ScanScope.ALL
+    NativeScanScope.PHOTO -> ScanScope.PHOTO
+    NativeScanScope.VIDEO -> ScanScope.VIDEO
+    NativeScanScope.AUDIO -> ScanScope.AUDIO
+    NativeScanScope.DOCUMENT -> ScanScope.DOCUMENT
+    NativeScanScope.OTHER -> ScanScope.OTHER
+}
+
+internal fun ScanScope.fromDto(): NativeScanScope = when (this) {
+    ScanScope.ALL -> NativeScanScope.ALL
+    ScanScope.PHOTO -> NativeScanScope.PHOTO
+    ScanScope.VIDEO -> NativeScanScope.VIDEO
+    ScanScope.AUDIO -> NativeScanScope.AUDIO
+    ScanScope.DOCUMENT -> NativeScanScope.DOCUMENT
+    ScanScope.OTHER -> NativeScanScope.OTHER
+}
+
+internal fun NativeHashVerificationState.toDto(): HashVerificationState =
+    when (this) {
+        NativeHashVerificationState.UNVERIFIED -> HashVerificationState.UNVERIFIED
+        NativeHashVerificationState.VERIFIED -> HashVerificationState.VERIFIED
+        NativeHashVerificationState.MISMATCH -> HashVerificationState.MISMATCH
+        NativeHashVerificationState.NOT_AVAILABLE ->
+            HashVerificationState.NOT_AVAILABLE
+    }
+
 internal fun NativeSourceScanStatus.toDto(): SourceScanStatus = when (this) {
     NativeSourceScanStatus.COMPLETED -> SourceScanStatus.COMPLETED
     NativeSourceScanStatus.FAILED -> SourceScanStatus.FAILED
@@ -218,6 +296,13 @@ internal fun RecoveryCandidate.toDto(): CandidateDto = CandidateDto(
     exactDuplicateGroupId = exactDuplicateGroupId,
     perceptualGroupId = perceptualGroupId,
     trashExpiresAtEpochMs = trashExpiresAtEpochMs,
+    category = category.toDto(),
+    fileFormat = fileFormat.toDto(),
+    mimeType = mimeType,
+    durationMs = durationMs,
+    pageCount = pageCount?.toLong(),
+    hashVerificationState = hashVerificationState.toDto(),
+    previewAvailable = previewAvailable,
 )
 
 internal fun StorageVolumeInfo.toDto(): VolumeInfoDto = VolumeInfoDto(
@@ -240,6 +325,24 @@ internal fun SourceCapability.toDto(): SourceCapabilityDto = SourceCapabilityDto
     reasonCode = reasonCode,
 )
 
+internal fun CategoryAccess.toDto(): CategoryAccessDto = CategoryAccessDto(
+    category = category.toDto(),
+    status = status.toDto(),
+    reasonCode = reasonCode,
+    engineImplemented = engineImplemented,
+)
+
+internal fun PlaneAccess.toDto(): PlaneAccessDto = PlaneAccessDto(
+    status = status.toDto(),
+    reasonCode = reasonCode,
+)
+
+internal fun CategoryCount.toDto(): CategoryCountDto = CategoryCountDto(
+    category = category.toDto(),
+    published = published.toLong(),
+    verifiedDeleted = verifiedDeleted.toLong(),
+)
+
 internal fun CapabilitySnapshot.toDto(): CapabilitySnapshotDto = CapabilitySnapshotDto(
     contractVersion = contractVersion.toLong(),
     sdkInt = sdkInt.toLong(),
@@ -248,6 +351,9 @@ internal fun CapabilitySnapshot.toDto(): CapabilitySnapshotDto = CapabilitySnaps
     allFilesAccessGranted = allFilesAccessGranted,
     sources = sources.map { it.toDto() },
     volumes = volumes.map { it.toDto() },
+    categoryAccess = categoryAccess.map { it.toDto() },
+    safAccess = safAccess.toDto(),
+    removableAccess = removableAccess.toDto(),
 )
 
 internal fun SourceOutcome.toDto(): SourceOutcomeDto = SourceOutcomeDto(
@@ -260,7 +366,7 @@ internal fun SourceOutcome.toDto(): SourceOutcomeDto = SourceOutcomeDto(
     recordsInspected = recordsInspected.toLong(),
     verifiedDeletedCandidates = verifiedDeletedCandidates.toLong(),
     rejectedOrdinaryPhotos = rejectedOrdinaryPhotos.toLong(),
-    duplicateCandidates = duplicateCandidates.toLong(),
+    identicalContentExtraCopies = identicalContentExtraCopies.toLong(),
     invalidOrInaccessibleCount = invalidOrInaccessibleCount.toLong(),
 )
 
@@ -282,11 +388,12 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
     recordsInspected = recordsInspected.toLong(),
     verifiedDeletedCandidates = verifiedDeletedCandidates.toLong(),
     rejectedOrdinaryPhotos = rejectedOrdinaryPhotos.toLong(),
-    duplicateCandidates = duplicateCandidates.toLong(),
+    identicalContentExtraCopies = identicalContentExtraCopies.toLong(),
     invalidOrInaccessibleCount = invalidOrInaccessibleCount.toLong(),
     publishedCandidates = publishedCandidates.toLong(),
     restorationVerifiedCount = restorationVerifiedCount.toLong(),
     restorationFailedCount = restorationFailedCount.toLong(),
+    categoryCounts = categoryCounts.map { it.toDto() },
 )
 
 internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
@@ -303,11 +410,12 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
     recordsInspected = recordsInspected.toLong(),
     verifiedDeletedCandidates = verifiedDeletedCandidates.toLong(),
     rejectedOrdinaryPhotos = rejectedOrdinaryPhotos.toLong(),
-    duplicateCandidates = duplicateCandidates.toLong(),
+    identicalContentExtraCopies = identicalContentExtraCopies.toLong(),
     invalidOrInaccessibleCount = invalidOrInaccessibleCount.toLong(),
     publishedCandidates = publishedCandidates.toLong(),
     restorationVerifiedCount = restorationVerifiedCount.toLong(),
     restorationFailedCount = restorationFailedCount.toLong(),
+    categoryCounts = categoryCounts.map { it.toDto() },
 )
 
 internal fun CandidatePage.toDto(): CandidatePageDto = CandidatePageDto(
@@ -352,4 +460,5 @@ internal fun ScanRequestDto.toNative(): ScanRequest = ScanRequest(
     sourceIds = sourceIds?.toSet(),
     batchSize = batchSize.toInt(),
     maxConcurrency = maxConcurrency.toInt(),
+    scope = scope.fromDto(),
 )

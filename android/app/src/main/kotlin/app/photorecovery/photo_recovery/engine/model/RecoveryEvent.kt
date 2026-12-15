@@ -37,7 +37,17 @@ data class ScanTerminatedEvent(
     val sources: List<SourceOutcome>,
     val failureReason: FailureReason = FailureReason.NONE,
     val detailCode: String? = null,
+    /** Per-category published/verified-deleted counts (Phase 3A). */
+    val categoryCounts: List<CategoryCount> = emptyList(),
 ) : RecoveryEvent
+
+/** Genuine per-category accounting derived from the retained candidate
+ * store at scan termination (distinct items, never grouped counts). */
+data class CategoryCount(
+    val category: FileCategory,
+    val published: Int,
+    val verifiedDeleted: Int,
+)
 
 /** Per-source accounting. Every authorised source ends a scan with exactly one outcome. */
 data class SourceOutcome(
@@ -53,7 +63,10 @@ data class SourceOutcome(
     val recordsInspected: Int = 0,
     val verifiedDeletedCandidates: Int = 0,
     val rejectedOrdinaryPhotos: Int = 0,
-    val duplicateCandidates: Int = 0,
+    /** Published candidates beyond the first in each identical-content
+     * group. These were published and remain individually restorable —
+     * the counter describes presentation grouping, never rejection. */
+    val identicalContentExtraCopies: Int = 0,
     val invalidOrInaccessibleCount: Int = 0,
 )
 
@@ -76,9 +89,14 @@ data class RecoveryDiagnostics(
     val recordsInspected: Int = 0,
     val verifiedDeletedCandidates: Int = 0,
     val rejectedOrdinaryPhotos: Int = 0,
-    val duplicateCandidates: Int = 0,
+    /** Published candidates beyond the first in each identical-content
+     * group. These were published and remain individually restorable —
+     * the counter describes presentation grouping, never rejection. */
+    val identicalContentExtraCopies: Int = 0,
     val invalidOrInaccessibleCount: Int = 0,
     val publishedCandidates: Int = 0,
+    /** Per-category counts (terminal diagnostics; empty while running). */
+    val categoryCounts: List<CategoryCount> = emptyList(),
     val restorationVerifiedCount: Int = 0,
     val restorationFailedCount: Int = 0,
 )

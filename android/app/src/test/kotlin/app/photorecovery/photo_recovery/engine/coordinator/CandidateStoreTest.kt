@@ -5,6 +5,7 @@ import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.SourceDomain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,6 +26,44 @@ class CandidateStoreTest {
         discoveredAtEpochMs = discoveredAtMs,
         domain = domain,
     )
+
+    @Test
+    fun exactReplayByIdentityIsSuppressed() {
+        val store = CandidateStore()
+        val candidate = candidate("c1", 100L)
+        assertTrue(store.add(candidate))
+        assertFalse(store.add(candidate))
+        assertEquals(1, store.count("s1"))
+    }
+
+    @Test
+    fun identicalContentDistinctItemsAreBothRetained() {
+        // FR-21: two distinct trashed items with identical bytes have
+        // different identities and must both remain stored/restorable.
+        val store = CandidateStore()
+        val sha = "a".repeat(64)
+        assertTrue(
+            store.add(
+                TestFixtures.candidate(
+                    candidateId = "trash-1",
+                    sha256 = sha,
+                ),
+            ),
+        )
+        assertTrue(
+            store.add(
+                TestFixtures.candidate(
+                    candidateId = "trash-2",
+                    sha256 = sha,
+                ),
+            ),
+        )
+        assertEquals(2, store.count("session-1"))
+        assertEquals(
+            listOf("trash-1", "trash-2"),
+            store.candidates("session-1").map { it.candidateId },
+        )
+    }
 
     @Test
     fun pageOrdersByDiscoveryThenId() {

@@ -68,8 +68,11 @@ class _FakeHost implements RecoveryHost {
   Future<List<domain.VolumeInfo>> getStorageVolumes() async =>
       capabilitiesResult.volumes;
 
+  domain.ScanRequest? lastScanRequest;
+
   @override
   Future<String> startScan(domain.ScanRequest request) async {
+    lastScanRequest = request;
     startCalls++;
     final error = startError;
     if (error != null) throw error;
@@ -755,7 +758,7 @@ void main() {
       final host = _FakeHost()
         ..diagnosticsResult = const domain.Diagnostics(
           sessionId: 'session-1',
-          contractVersion: 2,
+          contractVersion: 3,
           state: domain.ScanTerminalState.completed,
           totalCandidates: 3,
           progressEventsDropped: 0,
@@ -766,7 +769,7 @@ void main() {
           recordsInspected: 57,
           verifiedDeletedCandidates: 3,
           rejectedOrdinaryPhotos: 50,
-          duplicateCandidates: 1,
+          identicalContentExtraCopies: 1,
           invalidOrInaccessibleCount: 2,
           publishedCandidates: 3,
           restorationVerifiedCount: 0,
@@ -782,6 +785,75 @@ void main() {
       expect(controller.terminal?.verifiedDeletedCandidates, 3);
       expect(controller.terminal?.publishedCandidates, 3);
       expect(controller.lastDiagnostics?.rejectedOrdinaryPhotos, 50);
+      controller.dispose();
+    });
+  });
+
+  group('Phase 3A multi-file scanning', () {
+    test('startScan forwards the requested scope to the host', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+
+      expect(await controller.startScan(), isTrue);
+      expect(host.lastScanRequest?.scope, domain.ScanScope.all);
+
+      controller.dispose();
+    });
+
+    test('category scope is passed through unchanged', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+
+      expect(
+        await controller.startScan(scope: domain.ScanScope.video),
+        isTrue,
+      );
+      expect(host.lastScanRequest?.scope, domain.ScanScope.video);
+
+      controller.dispose();
+    });
+
+    test('identical-content groups keep distinct items restorable', () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      final a = domainCandidate(candidateId: 'dup-1', sha256: 'd' * 64);
+      final b = domainCandidate(candidateId: 'dup-2', sha256: 'd' * 64);
+      final c = domainCandidate(candidateId: 'solo-1', sha256: 'e' * 64);
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [a, b, c]),
+      );
+
+      // All three distinct items are listed; grouping is presentation only.
+      expect(controller.candidates, hasLength(3));
+      final groups = controller.identicalContentGroups;
+      expect(groups, hasLength(1));
+      expect(
+        groups['d' * 64]!.map((m) => m.candidateId),
+        ['dup-1', 'dup-2'],
+      );
+      expect(controller.restorableCandidates, hasLength(3));
+
+      controller.dispose();
+    });
+
+    test('consecutive scans with different scopes stay independent', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+
+      expect(await controller.startScan(scope: domain.ScanScope.photo), isTrue);
+      controller.onScanTerminated(
+        domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.completed,
+          totalCandidates: 0,
+          sources: const [],
+          failureReason: domain.FailureReason.none,
+        ),
+      );
+      expect(await controller.startScan(scope: domain.ScanScope.all), isTrue);
+      expect(host.lastScanRequest?.scope, domain.ScanScope.all);
+      expect(host.startCalls, 2);
+
       controller.dispose();
     });
   });

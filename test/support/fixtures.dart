@@ -13,6 +13,9 @@ domain.RecoveryCandidate domainCandidate({
   String candidateId = 'cand-1',
   String sessionId = kSessionId,
   String sourceId = kSourceId,
+  String? sha256,
+  domain.FileCategory category = domain.FileCategory.photo,
+  domain.FileFormat fileFormat = domain.FileFormat.jpeg,
   domain.SourceDomain domainValue = domain.SourceDomain.galleryCamera,
   domain.RecoveryClass recoveryClass =
       domain.RecoveryClass.possibleSurvivingCopy,
@@ -41,7 +44,7 @@ domain.RecoveryCandidate domainCandidate({
     evidenceTier: evidenceTier,
     qualityClass: domain.QualityClass.fullSize,
     existingMediaRelationship: existingMediaRelationship,
-    sha256: 'a' * 64,
+    sha256: sha256 ?? 'a' * 64,
     validationStatus: validationStatus,
     accessibility: domain.CandidateAccessibility.accessible,
     restorationEligibility: restorationEligibility,
@@ -50,11 +53,16 @@ domain.RecoveryCandidate domainCandidate({
     recoveryClass: recoveryClass,
     displayName: displayName,
     trashExpiresAtEpochMs: trashExpiresAtEpochMs,
+    category: category,
+    fileFormat: fileFormat,
+    mimeType: fileFormat == domain.FileFormat.jpeg ? 'image/jpeg' : null,
+    hashVerificationState: domain.HashVerificationState.verified,
+    previewAvailable: true,
   );
 }
 
 domain.CapabilitySnapshot domainSnapshot({
-  int contractVersion = 2,
+  int contractVersion = 3,
   domain.PhotoAccessState photoAccess = domain.PhotoAccessState.fullAccess,
   List<domain.SourceCapability> sources = const [],
   List<domain.VolumeInfo> volumes = const [],
@@ -80,7 +88,7 @@ domain.Diagnostics domainDiagnostics({
 }) {
   return domain.Diagnostics(
     sessionId: sessionId,
-    contractVersion: 2,
+    contractVersion: 3,
     state: state,
     totalCandidates: totalCandidates,
     progressEventsDropped: 0,
@@ -100,6 +108,14 @@ bridge.CandidateDto bridgeCandidateDto({
   bridge.SourceDomain domainValue = bridge.SourceDomain.galleryCamera,
   String? sha256,
   int? trashExpiresAtEpochMs,
+  bridge.FileCategory category = bridge.FileCategory.photo,
+  bridge.FileFormat fileFormat = bridge.FileFormat.jpeg,
+  String? mimeType = 'image/jpeg',
+  int? durationMs,
+  int? pageCount,
+  bridge.HashVerificationState hashVerificationState =
+      bridge.HashVerificationState.verified,
+  bool previewAvailable = true,
 }) {
   return bridge.CandidateDto(
     candidateId: candidateId,
@@ -126,11 +142,18 @@ bridge.CandidateDto bridgeCandidateDto({
     failureReason: bridge.FailureReason.none,
     recoveryClass: recoveryClass,
     trashExpiresAtEpochMs: trashExpiresAtEpochMs,
+    category: category,
+    fileFormat: fileFormat,
+    mimeType: mimeType,
+    durationMs: durationMs,
+    pageCount: pageCount,
+    hashVerificationState: hashVerificationState,
+    previewAvailable: previewAvailable,
   );
 }
 
 bridge.CapabilitySnapshotDto bridgeCapabilitiesDto({
-  int contractVersion = 2,
+  int contractVersion = 3,
   bridge.PhotoAccessState photoAccess = bridge.PhotoAccessState.selectedAccess,
 }) {
   return bridge.CapabilitySnapshotDto(
@@ -161,17 +184,38 @@ bridge.CapabilitySnapshotDto bridgeCapabilitiesDto({
         safGranted: false,
       ),
     ],
+    categoryAccess: [
+      bridge.CategoryAccessDto(
+        category: bridge.FileCategory.photo,
+        status: bridge.CapabilityStatus.available,
+        engineImplemented: true,
+      ),
+      bridge.CategoryAccessDto(
+        category: bridge.FileCategory.video,
+        status: bridge.CapabilityStatus.unsupported,
+        reasonCode: 'video_engine_not_implemented',
+        engineImplemented: false,
+      ),
+    ],
+    safAccess: bridge.PlaneAccessDto(
+      status: bridge.CapabilityStatus.denied,
+      reasonCode: 'no_saf_grant',
+    ),
+    removableAccess: bridge.PlaneAccessDto(
+      status: bridge.CapabilityStatus.unmounted,
+      reasonCode: 'no_removable_volume',
+    ),
   );
 }
 
 bridge.DiagnosticsDto bridgeDiagnosticsDto({
-  int contractVersion = 2,
+  int contractVersion = 3,
   bridge.ScanTerminalState state = bridge.ScanTerminalState.failed,
   String? detailCode = 'no_sources_registered',
   int recordsInspected = 0,
   int verifiedDeletedCandidates = 0,
   int rejectedOrdinaryPhotos = 0,
-  int duplicateCandidates = 0,
+  int identicalContentExtraCopies = 0,
   int invalidOrInaccessibleCount = 0,
   int publishedCandidates = 0,
   int restorationVerifiedCount = 0,
@@ -191,10 +235,11 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
     recordsInspected: recordsInspected,
     verifiedDeletedCandidates: verifiedDeletedCandidates,
     rejectedOrdinaryPhotos: rejectedOrdinaryPhotos,
-    duplicateCandidates: duplicateCandidates,
+    identicalContentExtraCopies: identicalContentExtraCopies,
     invalidOrInaccessibleCount: invalidOrInaccessibleCount,
     publishedCandidates: publishedCandidates,
     restorationVerifiedCount: restorationVerifiedCount,
     restorationFailedCount: restorationFailedCount,
+    categoryCounts: const [],
   );
 }

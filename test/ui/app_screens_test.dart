@@ -381,6 +381,65 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('diagnostics shows v3 identical-content and category rows',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final host = _FakeHost()
+      ..diagnosticsResult = const domain.Diagnostics(
+        sessionId: 'session-1',
+        contractVersion: 3,
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 2,
+        progressEventsDropped: 0,
+        candidateBatchesDropped: 0,
+        elapsedMs: 42,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+        recordsInspected: 9,
+        verifiedDeletedCandidates: 2,
+        rejectedOrdinaryPhotos: 5,
+        identicalContentExtraCopies: 1,
+        invalidOrInaccessibleCount: 2,
+        publishedCandidates: 2,
+        restorationVerifiedCount: 0,
+        restorationFailedCount: 0,
+        categoryCounts: [
+          domain.CategoryCount(
+            category: domain.FileCategory.photo,
+            published: 2,
+            verifiedDeleted: 2,
+          ),
+        ],
+      );
+    final controller = ScanController(host: host);
+    addTearDown(controller.dispose);
+    await controller.startScan();
+    await controller.reconcileDiagnostics();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: DiagnosticsScreen(controller: controller),
+      ),
+    );
+    await tester.pump();
+
+    await _scrollToText(
+      tester,
+      'Identical-content copies (grouped, kept)',
+    );
+    expect(
+      find.text('Identical-content copies (grouped, kept)'),
+      findsOneWidget,
+    );
+    await _scrollToText(tester, 'Published (photo)');
+    expect(find.text('Published (photo)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   // -- responsive matrix: home screen -----------------------------------------
   // Widths 320/360/390/430dp phones plus an 800dp tablet, at 100%, 150%
   // and 200% text scaling. Each test scrolls the whole lazy list so every

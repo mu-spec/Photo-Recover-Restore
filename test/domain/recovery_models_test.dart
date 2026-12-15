@@ -156,7 +156,7 @@ void main() {
     test('maps access state, sources and volumes', () {
       final snapshot =
           domain.CapabilitySnapshot.fromDto(bridgeCapabilitiesDto());
-      expect(snapshot.contractVersion, 2);
+      expect(snapshot.contractVersion, 3);
       expect(snapshot.photoAccess, domain.PhotoAccessState.selectedAccess);
       expect(snapshot.mediaStoreTrashSupported, isTrue);
       expect(snapshot.allFilesAccessGranted, isFalse);
@@ -173,7 +173,7 @@ void main() {
       expect(diagnostics.state, domain.ScanTerminalState.failed);
       expect(diagnostics.detailCode, 'no_sources_registered');
       expect(diagnostics.failureReason, domain.FailureReason.sourceFailed);
-      expect(diagnostics.contractVersion, 2);
+      expect(diagnostics.contractVersion, 3);
     });
   });
 
@@ -182,7 +182,7 @@ void main() {
       const request = domain.ScanRequest();
       expect(request.contractVersion, domain.recoveryContractVersion);
       final dto = request.toDto();
-      expect(dto.contractVersion, 2);
+      expect(dto.contractVersion, 3);
       expect(dto.batchSize, 50);
       expect(dto.maxConcurrency, 0);
       expect(dto.sourceIds, isNull);
@@ -225,7 +225,7 @@ void main() {
               recordsInspected: 41,
               verifiedDeletedCandidates: 3,
               rejectedOrdinaryPhotos: 35,
-              duplicateCandidates: 1,
+              identicalContentExtraCopies: 1,
               invalidOrInaccessibleCount: 2,
             ),
           ],
@@ -234,11 +234,12 @@ void main() {
           recordsInspected: 41,
           verifiedDeletedCandidates: 3,
           rejectedOrdinaryPhotos: 35,
-          duplicateCandidates: 1,
+          identicalContentExtraCopies: 1,
           invalidOrInaccessibleCount: 2,
           publishedCandidates: 3,
           restorationVerifiedCount: 0,
           restorationFailedCount: 0,
+          categoryCounts: const [],
         ),
       );
       expect(event.state, domain.ScanTerminalState.failed);
@@ -248,12 +249,12 @@ void main() {
       expect(event.verifiedDeletedCandidates, 3);
       expect(event.publishedCandidates, 3);
       expect(event.sources.single.rejectedOrdinaryPhotos, 35);
-      expect(event.sources.single.duplicateCandidates, 1);
+      expect(event.sources.single.identicalContentExtraCopies, 1);
       expect(event.sources.single.invalidOrInaccessibleCount, 2);
     });
   });
 
-  group('Phase 2 contract v2 models', () {
+  group('Phase 2/3A contract models', () {
     test('RecoveryCandidate carries trash expiry when present', () {
       final withExpiry = domain.RecoveryCandidate.fromDto(
         bridgeCandidateDto(trashExpiresAtEpochMs: 1773000000000),
@@ -269,7 +270,7 @@ void main() {
           recordsInspected: 120,
           verifiedDeletedCandidates: 7,
           rejectedOrdinaryPhotos: 100,
-          duplicateCandidates: 2,
+          identicalContentExtraCopies: 2,
           invalidOrInaccessibleCount: 4,
           publishedCandidates: 7,
           restorationVerifiedCount: 3,
@@ -279,7 +280,7 @@ void main() {
       expect(diagnostics.recordsInspected, 120);
       expect(diagnostics.verifiedDeletedCandidates, 7);
       expect(diagnostics.rejectedOrdinaryPhotos, 100);
-      expect(diagnostics.duplicateCandidates, 2);
+      expect(diagnostics.identicalContentExtraCopies, 2);
       expect(diagnostics.invalidOrInaccessibleCount, 4);
       expect(diagnostics.publishedCandidates, 7);
       expect(diagnostics.restorationVerifiedCount, 3);
@@ -289,7 +290,7 @@ void main() {
     test('candidate domain defaults keep Phase 1 constructions valid', () {
       const diagnostics = domain.Diagnostics(
         sessionId: kSessionId,
-        contractVersion: 2,
+        contractVersion: 3,
         state: domain.ScanTerminalState.running,
         totalCandidates: 0,
         progressEventsDropped: 0,

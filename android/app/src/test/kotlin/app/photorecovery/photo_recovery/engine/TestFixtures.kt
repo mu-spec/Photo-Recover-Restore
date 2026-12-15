@@ -7,6 +7,9 @@ import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
 import app.photorecovery.photo_recovery.engine.model.EvidenceTier
 import app.photorecovery.photo_recovery.engine.model.ExistingMediaRelationship
 import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.FileFormat
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.ImageFormat
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
 import app.photorecovery.photo_recovery.engine.model.PhotoAccessState
@@ -62,6 +65,14 @@ object TestFixtures {
         perceptualGroupId: String? = null,
         recoveryClass: RecoveryClass = RecoveryClass.POSSIBLE_SURVIVING_COPY,
         trashExpiresAtEpochMs: Long? = null,
+        category: FileCategory = FileCategory.PHOTO,
+        fileFormat: FileFormat = FileFormat.UNKNOWN,
+        mimeType: String? = null,
+        durationMs: Long? = null,
+        pageCount: Int? = null,
+        hashVerificationState: HashVerificationState =
+            HashVerificationState.UNVERIFIED,
+        previewAvailable: Boolean = false,
     ): RecoveryCandidate = RecoveryCandidate(
         candidateId = candidateId,
         sessionId = sessionId,
@@ -93,6 +104,13 @@ object TestFixtures {
         perceptualGroupId = perceptualGroupId,
         recoveryClass = recoveryClass,
         trashExpiresAtEpochMs = trashExpiresAtEpochMs,
+        category = category,
+        fileFormat = fileFormat,
+        mimeType = mimeType,
+        durationMs = durationMs,
+        pageCount = pageCount,
+        hashVerificationState = hashVerificationState,
+        previewAvailable = previewAvailable,
     )
 
     fun sourceCapability(

@@ -164,6 +164,13 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   bool isSelected(String candidateId) =>
       _selectedCandidateIds.contains(candidateId);
 
+  /// Presentation-only identical-content groups (FR-21): distinct items
+  /// sharing a SHA-256, grouped for display. Every member remains
+  /// individually listed, selected and restorable; totals elsewhere
+  /// always count distinct candidates, never groups.
+  Map<String, List<RecoveryCandidate>> get identicalContentGroups =>
+      groupIdenticalContent(_candidates);
+
   List<RecoveryCandidate> get selectedCandidates => _candidates
       .where((c) => _selectedCandidateIds.contains(c.candidateId))
       .toList();
@@ -381,7 +388,10 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   // -- scan actions --------------------------------------------------------------
 
-  Future<bool> startScan({List<String>? sourceIds}) async {
+  Future<bool> startScan({
+    List<String>? sourceIds,
+    ScanScope scope = ScanScope.all,
+  }) async {
     if (_disposed || isScanning) {
       // Client-side duplicate prevention (native side enforces it too).
       return false;
@@ -402,7 +412,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     notifyListeners();
     try {
       final id = await _host.startScan(
-        ScanRequest(sourceIds: sourceIds),
+        ScanRequest(sourceIds: sourceIds, scope: scope),
       );
       _sessionId = id;
       _lastSessionId = id;
@@ -537,11 +547,12 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       recordsInspected: diag.recordsInspected,
       verifiedDeletedCandidates: diag.verifiedDeletedCandidates,
       rejectedOrdinaryPhotos: diag.rejectedOrdinaryPhotos,
-      duplicateCandidates: diag.duplicateCandidates,
+      identicalContentExtraCopies: diag.identicalContentExtraCopies,
       invalidOrInaccessibleCount: diag.invalidOrInaccessibleCount,
       publishedCandidates: diag.publishedCandidates,
       restorationVerifiedCount: diag.restorationVerifiedCount,
       restorationFailedCount: diag.restorationFailedCount,
+      categoryCounts: diag.categoryCounts,
     );
     _lastSessionId = diag.sessionId;
     _sessionId = null;

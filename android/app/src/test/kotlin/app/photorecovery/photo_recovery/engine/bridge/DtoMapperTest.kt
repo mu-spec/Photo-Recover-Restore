@@ -20,8 +20,8 @@ import org.junit.Test
 class DtoMapperTest {
 
     @Test
-    fun contractVersionIsTwo() {
-        assertEquals(2, RECOVERY_CONTRACT_VERSION)
+    fun contractVersionIsThree() {
+        assertEquals(3, RECOVERY_CONTRACT_VERSION)
     }
 
     @Test
@@ -90,6 +90,44 @@ class DtoMapperTest {
     }
 
     @Test
+    fun multiFileCandidateMappingPreservesCategoryFacts() {
+        val native = TestFixtures.candidate(
+            category = app.photorecovery.photo_recovery.engine.model.FileCategory.VIDEO,
+            fileFormat = app.photorecovery.photo_recovery.engine.model.FileFormat.MP4,
+            mimeType = "video/mp4",
+            durationMs = 125_000L,
+            pageCount = null,
+            hashVerificationState =
+                app.photorecovery.photo_recovery.engine.model.HashVerificationState.NOT_AVAILABLE,
+            previewAvailable = false,
+        )
+        val dto = native.toDto()
+        assertEquals(FileCategory.VIDEO, dto.category)
+        assertEquals(FileFormat.MP4, dto.fileFormat)
+        assertEquals("video/mp4", dto.mimeType)
+        assertEquals(125_000L, dto.durationMs)
+        assertEquals(null, dto.pageCount)
+        assertEquals(HashVerificationState.NOT_AVAILABLE, dto.hashVerificationState)
+        assertEquals(false, dto.previewAvailable)
+    }
+
+    @Test
+    fun fileFormatMappingCoversAllEntriesDistinctly() {
+        val entries =
+            app.photorecovery.photo_recovery.engine.model.FileFormat.entries
+        val mapped = entries.map { it.toDto() }
+        assertEquals(entries.size, mapped.toSet().size)
+        assertEquals(
+            FileFormat.THREE_GP,
+            app.photorecovery.photo_recovery.engine.model.FileFormat.THREE_GP.toDto(),
+        )
+        assertEquals(
+            FileFormat.SEVEN_ZIP,
+            app.photorecovery.photo_recovery.engine.model.FileFormat.SEVEN_ZIP.toDto(),
+        )
+    }
+
+    @Test
     fun embeddedCandidateMappingPreservesContainerFields() {
         val native = TestFixtures.candidate(
             locatorKind = app.photorecovery.photo_recovery.engine.model.LocatorKind.EMBEDDED_IN_CONTAINER,
@@ -122,18 +160,63 @@ class DtoMapperTest {
     }
 
     @Test
+    fun snapshotMappingPreservesCategoryAccess() {
+        val snapshot = TestFixtures.snapshot().copy(
+            categoryAccess = listOf(
+                app.photorecovery.photo_recovery.engine.model.CategoryAccess(
+                    category = app.photorecovery.photo_recovery.engine.model.FileCategory.PHOTO,
+                    status =
+                        app.photorecovery.photo_recovery.engine.model.CapabilityStatus.AVAILABLE,
+                    engineImplemented = true,
+                ),
+                app.photorecovery.photo_recovery.engine.model.CategoryAccess(
+                    category = app.photorecovery.photo_recovery.engine.model.FileCategory.VIDEO,
+                    status = app.photorecovery.photo_recovery.engine.model.CapabilityStatus.UNSUPPORTED,
+                    reasonCode = "video_engine_not_implemented",
+                    engineImplemented = false,
+                ),
+            ),
+            safAccess = app.photorecovery.photo_recovery.engine.model.PlaneAccess(
+                app.photorecovery.photo_recovery.engine.model.CapabilityStatus.DENIED,
+                "no_saf_grant",
+            ),
+            removableAccess = app.photorecovery.photo_recovery.engine.model.PlaneAccess(
+                app.photorecovery.photo_recovery.engine.model.CapabilityStatus.UNMOUNTED,
+                "no_removable_volume",
+            ),
+        )
+        val dto = snapshot.toDto()
+        assertEquals(2, dto.categoryAccess.size)
+        assertEquals(FileCategory.PHOTO, dto.categoryAccess[0].category)
+        assertEquals(true, dto.categoryAccess[0].engineImplemented)
+        assertEquals(FileCategory.VIDEO, dto.categoryAccess[1].category)
+        assertEquals(
+            CapabilityStatus.UNSUPPORTED,
+            dto.categoryAccess[1].status,
+        )
+        assertEquals(false, dto.categoryAccess[1].engineImplemented)
+        assertEquals(CapabilityStatus.DENIED, dto.safAccess.status)
+        assertEquals(CapabilityStatus.UNMOUNTED, dto.removableAccess.status)
+    }
+
+    @Test
     fun scanRequestDtoMapsToNativeRequest() {
         val dto = ScanRequestDto(
             contractVersion = RECOVERY_CONTRACT_VERSION,
             sourceIds = listOf("src-a", "src-b"),
             batchSize = 25,
             maxConcurrency = 2,
+            scope = ScanScope.VIDEO,
         )
         val native = dto.toNative()
         assertEquals(RECOVERY_CONTRACT_VERSION, native.contractVersion)
         assertEquals(setOf("src-a", "src-b"), native.sourceIds)
         assertEquals(25, native.batchSize)
         assertEquals(2, native.maxConcurrency)
+        assertEquals(
+            app.photorecovery.photo_recovery.engine.model.ScanScope.VIDEO,
+            native.scope,
+        )
     }
 
     @Test
@@ -143,7 +226,12 @@ class DtoMapperTest {
             sourceIds = null,
             batchSize = 50,
             maxConcurrency = 0,
+            scope = ScanScope.ALL,
         )
         assertEquals(null, dto.toNative().sourceIds)
+        assertEquals(
+            app.photorecovery.photo_recovery.engine.model.ScanScope.ALL,
+            dto.toNative().scope,
+        )
     }
 }

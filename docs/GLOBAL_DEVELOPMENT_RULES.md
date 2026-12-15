@@ -3,7 +3,10 @@
 Permanent working rules for this project. They bind the agent, contributors and any future
 automation — including in later phases. Amendments require owner approval and a version bump here.
 **Amendment log:** v1.1 (2026-12-14) — owner-approved All-Files scope expansion (rules 5, 12,
-18, 19 amended; new rule 28A). All other rules unchanged and binding.
+18, 19 amended; new rule 28A). v1.2 (2026-12-14) — milestone-based verification workflow
+(new rule 4A): the Phase 1/2 execution gate is owner-deferred to the consolidated
+milestone after Phase 5A; deferred verification is recorded as outstanding, never passed.
+All other rules unchanged and binding.
 
 ## 1. Phase & execution discipline
 1. **Phase order is sacred.** Work happens in the roadmap’s 17 steps, in order, behind gates.
@@ -15,6 +18,14 @@ automation — including in later phases. Amendments require owner approval and 
    `NOT EXECUTED — RESERVED FOR PROJECT OWNER`.
 4. Never claim a result (pass, metric, recovery rate, screenshot) that was not actually produced
    by the owner’s run or a cited official source. “Should work” is not evidence.
+4A. **Milestone-based verification (owner-approved 2026-12-14).** The previous Phase 1/2
+   execution-verification gate is **explicitly deferred by the owner**. Implementation of
+   Phases 3A → 3 → 4 → 4A → 5 → 5A continues in sequence with separate implementation
+   commits and completion reports per phase, while every outstanding verification
+   requirement is recorded in the phase report. The first consolidated execution-based
+   verification milestone (builds, analysis, tests, devices) follows completion of
+   Phase 5A. **Deferred is never passed:** no report, commit message or conversation may
+   represent deferred checks as run or green.
 
 ## 2. Truth rules (anti-fake charter)
 5. Maximum genuine recovery; **zero misleading results**. Existing/active files of any

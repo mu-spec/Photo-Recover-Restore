@@ -126,11 +126,12 @@ Future<void> _injectTerminated(String sessionId) async {
       recordsInspected: 0,
       verifiedDeletedCandidates: 0,
       rejectedOrdinaryPhotos: 0,
-      duplicateCandidates: 0,
+      identicalContentExtraCopies: 0,
       invalidOrInaccessibleCount: 0,
       publishedCandidates: 0,
       restorationVerifiedCount: 0,
       restorationFailedCount: 0,
+      categoryCounts: const [],
     ),
   ]);
   await messenger.handlePlatformMessage(

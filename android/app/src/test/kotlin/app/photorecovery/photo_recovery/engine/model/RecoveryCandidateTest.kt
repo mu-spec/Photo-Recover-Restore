@@ -1,6 +1,9 @@
 package app.photorecovery.photo_recovery.engine.model
 
 import app.photorecovery.photo_recovery.engine.TestFixtures
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.FileFormat
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -168,5 +171,54 @@ class RecoveryCandidateTest {
             ExistingMediaRelationship.IDENTICAL_ACTIVE_COPY_EXISTS,
             candidate.existingMediaRelationship,
         )
+    }
+
+    // -- Phase 3A multi-file fields ------------------------------------------------
+
+    @Test
+    fun multiFileFieldsDefaultToPhotoUnknownHonestly() {
+        val candidate = TestFixtures.candidate()
+        assertEquals(FileCategory.PHOTO, candidate.category)
+        assertEquals(FileFormat.UNKNOWN, candidate.fileFormat)
+        assertEquals(null, candidate.mimeType)
+        assertEquals(null, candidate.durationMs)
+        assertEquals(null, candidate.pageCount)
+        assertEquals(
+            HashVerificationState.UNVERIFIED,
+            candidate.hashVerificationState,
+        )
+        assertEquals(false, candidate.previewAvailable)
+    }
+
+    @Test
+    fun formatMustBelongToDeclaredCategory() {
+        assertThrows(IllegalArgumentException::class.java) {
+            TestFixtures.candidate(fileFormat = FileFormat.MP4)
+        }
+        // Matching category/format pairs are accepted.
+        TestFixtures.candidate(
+            category = FileCategory.VIDEO,
+            fileFormat = FileFormat.MP4,
+            mimeType = "video/mp4",
+            durationMs = 1_000L,
+        )
+        TestFixtures.candidate(
+            category = FileCategory.DOCUMENT,
+            fileFormat = FileFormat.PDF,
+            pageCount = 3,
+        )
+    }
+
+    @Test
+    fun measuredFactsMustBePhysicallyMeaningful() {
+        assertThrows(IllegalArgumentException::class.java) {
+            TestFixtures.candidate(durationMs = -1L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TestFixtures.candidate(pageCount = 0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TestFixtures.candidate(mimeType = " ")
+        }
     }
 }

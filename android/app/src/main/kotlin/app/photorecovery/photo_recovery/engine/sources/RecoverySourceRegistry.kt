@@ -2,6 +2,8 @@ package app.photorecovery.photo_recovery.engine.sources
 
 import app.photorecovery.photo_recovery.engine.model.CapabilitySnapshot
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
+import app.photorecovery.photo_recovery.engine.model.ScanScope
+import app.photorecovery.photo_recovery.engine.model.includes
 
 /**
  * Registry of recovery sources. Phase 1 registers none: an empty registry is
@@ -39,14 +41,22 @@ class RecoverySourceRegistry {
         sourcesById[sourceId]
     }
 
+    /** Descriptors whose category falls inside [scope] (registration order). */
+    fun descriptorsForScope(scope: ScanScope): List<SourceDescriptor> =
+        descriptors().filter { scope.includes(it.category) }
+
     /**
      * Sources authorised by [snapshot] (AVAILABLE or LIMITED), in
-     * registration order. When [requestedIds] is non-null only those ids are
-     * considered; unknown requested ids are the caller's diagnostics concern.
+     * registration order, optionally narrowed to a scan [scope]. When
+     * [requestedIds] is non-null only those ids are considered; unknown
+     * requested ids are the caller's diagnostics concern. Unimplemented
+     * descriptors never appear here because the evaluator marks them
+     * UNSUPPORTED.
      */
     fun authorisedFrom(
         snapshot: CapabilitySnapshot,
         requestedIds: Set<String>? = null,
+        scope: ScanScope = ScanScope.ALL,
     ): List<RecoverySource> {
         val authorisedIds = snapshot.sources
             .filter {
@@ -58,6 +68,7 @@ class RecoverySourceRegistry {
         return synchronized(sourcesById) {
             sourcesById.values.filter { source ->
                 source.descriptor.sourceId in authorisedIds &&
+                    scope.includes(source.descriptor.category) &&
                     (requestedIds == null || source.descriptor.sourceId in requestedIds)
             }
         }

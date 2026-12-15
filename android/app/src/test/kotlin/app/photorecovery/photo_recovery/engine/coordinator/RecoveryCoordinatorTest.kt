@@ -7,6 +7,9 @@ import app.photorecovery.photo_recovery.engine.model.CandidateBatchEvent
 import app.photorecovery.photo_recovery.engine.model.CapabilitySnapshot
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
 import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.RecoveryClass
+import app.photorecovery.photo_recovery.engine.model.ScanScope
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.ScanProgressEvent
 import app.photorecovery.photo_recovery.engine.model.ScanRequest
@@ -88,9 +91,13 @@ class RecoveryCoordinatorTest {
     private class EmittingSource(
         sourceId: String,
         private val templates: List<RecoveryCandidate>,
+        category: FileCategory = FileCategory.PHOTO,
     ) : RecoverySource {
-        override val descriptor: SourceDescriptor =
-            SourceDescriptor(sourceId = sourceId, plane = AccessPlane.MEDIA_STORE)
+        override val descriptor: SourceDescriptor = SourceDescriptor(
+            sourceId = sourceId,
+            plane = AccessPlane.MEDIA_STORE,
+            category = category,
+        )
 
         override suspend fun scan(
             context: SourceScanContext,
@@ -431,5 +438,86 @@ class RecoveryCoordinatorTest {
         )
         assertNull(harness.coordinator.diagnostics("no-such-session"))
         assertNull(harness.coordinator.diagnostics(""))
+    }
+    // -- Phase 3A scan scopes + category counts -----------------------------------
+
+    @Test
+    fun unsupportedScopeFailsHonestlyWithoutScanning() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-a"))
+        harness.registry.register(EmittingSource("src-a", templates(2)))
+
+        val sessionId = assertStarted(
+            harness.coordinator.start(
+                ScanRequest(scope = ScanScope.VIDEO),
+            ),
+        )
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.FAILED, terminal.state)
+        assertEquals(
+            RecoveryCoordinator.DETAIL_SCAN_SCOPE_UNSUPPORTED,
+            terminal.detailCode,
+        )
+        assertEquals(0, harness.store.count(sessionId))
+        assertEquals(0, harness.listener.finished.size)
+    }
+
+    @Test
+    fun photoScopeRunsOnlyPhotoSources() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-a", "src-v"))
+        harness.registry.register(EmittingSource("src-a", templates(1)))
+        harness.registry.register(
+            EmittingSource("src-v", templates(1), FileCategory.VIDEO),
+        )
+
+        val sessionId = assertStarted(
+            harness.coordinator.start(
+                ScanRequest(scope = ScanScope.PHOTO),
+            ),
+        )
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.COMPLETED, terminal.state)
+        assertEquals(1, harness.store.count(sessionId))
+        assertEquals(listOf("src-a"), terminal.sources.map { it.sourceId })
+    }
+
+    @Test
+    fun categoryCountsCountDistinctIdenticalItemsIndividually() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-a"))
+        val sha = "b".repeat(64)
+        harness.registry.register(
+            EmittingSource(
+                "src-a",
+                listOf(
+                    TestFixtures.candidate(
+                        candidateId = "trash-1",
+                        sha256 = sha,
+                        recoveryClass = RecoveryClass.VERIFIED_DELETED,
+                    ),
+                    TestFixtures.candidate(
+                        candidateId = "trash-2",
+                        sha256 = sha,
+                        recoveryClass = RecoveryClass.VERIFIED_DELETED,
+                    ),
+                ),
+            ),
+        )
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        // Both distinct trashed items are stored (FR-21) and counted as
+        // two published photo items — grouping never consumes one.
+        assertEquals(2, harness.store.count(sessionId))
+        val terminal = harness.listener.terminated.single()
+        assertEquals(1, terminal.categoryCounts.size)
+        assertEquals(FileCategory.PHOTO, terminal.categoryCounts[0].category)
+        assertEquals(2, terminal.categoryCounts[0].published)
+        assertEquals(2, terminal.categoryCounts[0].verifiedDeleted)
+        val diagnostics = harness.coordinator.diagnostics(sessionId)
+        assertEquals(2, diagnostics?.categoryCounts?.single()?.published)
     }
 }

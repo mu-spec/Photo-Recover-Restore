@@ -1,4 +1,18 @@
-// Pigeon schema for Photo Recovery & Restore — Phase 2 (contract v2).
+// Pigeon schema for All File Recovery & Restore — Phase 3A (contract v3).
+//
+// v3 changes (both generated sides regenerated together, Pigeon 30.0.4):
+//  * New enums: FileCategory, FileFormat, ScanScope, HashVerificationState.
+//  * CandidateDto gains category, fileFormat, mimeType, durationMs,
+//    pageCount, hashVerificationState, previewAvailable. Category-specific
+//    facts stay nullable and are null unless genuinely measured.
+//  * CapabilitySnapshotDto gains per-category access states, plus SAF and
+//    removable-storage plane states (Phase 3A prepares the model; only the
+//    photo engine is implemented, other categories report honestly).
+//  * ScanRequestDto gains a scan scope (all/photo/video/audio/document/other).
+//  * Diagnostics/termination gain per-category published+verified counts.
+//  * duplicateCandidates is renamed identicalContentExtraCopies: identical
+//    bytes are grouped for presentation only; distinct trashed items are
+//    never rejected or discarded (FR-21).
 //
 // v2 changes (additive, both generated sides regenerated together):
 //  * CandidateDto gains trashExpiresAtEpochMs (MediaStore DATE_EXPIRES).
@@ -39,7 +53,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 2;
+const int recoveryContractVersion = 3;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -169,6 +183,58 @@ enum LocatorKind {
 
 enum ScanTerminalState { running, completed, partial, cancelled, failed }
 
+/// Multi-file categories (Phase 3A). Photo is the only implemented category
+/// in this build; the others exist so contracts are category-aware now and
+/// engines can land per-category in Phases 4A/5A without another migration.
+enum FileCategory { photo, video, audio, document, archive, other }
+
+/// Validated format identity. UNKNOWN means no format was verified; OTHER is
+/// a verified format outside the named set. Values are format *identities*,
+/// not claims that a validator for them exists in this build.
+enum FileFormat {
+  unknown,
+  jpeg,
+  png,
+  webp,
+  heif,
+  avif,
+  gif,
+  mp4,
+  mov,
+  mkv,
+  avi,
+  webm,
+  threeGp,
+  mp3,
+  wav,
+  aac,
+  m4a,
+  flac,
+  ogg,
+  pdf,
+  doc,
+  docx,
+  xls,
+  xlsx,
+  ppt,
+  pptx,
+  txt,
+  csv,
+  zip,
+  rar,
+  sevenZip,
+  other,
+}
+
+/// Scan scope: unified (all) or one category family. There are no
+/// Standard/Deep modes.
+enum ScanScope { all, photo, video, audio, document, other }
+
+/// Whether the candidate's content hash was verified against its bytes
+/// during this scan (photo validation hashes genuinely; large-media policy
+/// arrives with the video engine).
+enum HashVerificationState { unverified, verified, mismatch, notAvailable }
+
 enum SourceScanStatus {
   completed,
   failed,
@@ -203,8 +269,32 @@ class VolumeInfoDto {
   bool safGranted;
 }
 
+class CategoryAccessDto {
+  CategoryAccessDto({required this.category, required this.status, this.reasonCode, required this.engineImplemented});
+  FileCategory category;
+  CapabilityStatus status;
+  String? reasonCode;
+  /// True only when a genuine recovery engine for this category is
+  /// implemented in this build. False categories must never be presented
+  /// as scannable.
+  bool engineImplemented;
+}
+
+class PlaneAccessDto {
+  PlaneAccessDto({required this.status, this.reasonCode});
+  CapabilityStatus status;
+  String? reasonCode;
+}
+
+class CategoryCountDto {
+  CategoryCountDto({required this.category, required this.published, required this.verifiedDeleted});
+  FileCategory category;
+  int published;
+  int verifiedDeleted;
+}
+
 class CapabilitySnapshotDto {
-  CapabilitySnapshotDto({required this.contractVersion, required this.sdkInt, required this.photoAccess, required this.mediaStoreTrashSupported, required this.allFilesAccessGranted, required this.sources, required this.volumes});
+  CapabilitySnapshotDto({required this.contractVersion, required this.sdkInt, required this.photoAccess, required this.mediaStoreTrashSupported, required this.allFilesAccessGranted, required this.sources, required this.volumes, required this.categoryAccess, required this.safAccess, required this.removableAccess});
   int contractVersion;
   int sdkInt;
   PhotoAccessState photoAccess;
@@ -212,6 +302,10 @@ class CapabilitySnapshotDto {
   bool allFilesAccessGranted;
   List<SourceCapabilityDto> sources;
   List<VolumeInfoDto> volumes;
+  /// Independent per-category access states (Phase 3A preparation).
+  List<CategoryAccessDto> categoryAccess;
+  PlaneAccessDto safAccess;
+  PlaneAccessDto removableAccess;
 }
 
 class PermissionResultDto {
@@ -234,15 +328,16 @@ class SafRequestResultDto {
 }
 
 class ScanRequestDto {
-  ScanRequestDto({required this.contractVersion, this.sourceIds, required this.batchSize, required this.maxConcurrency});
+  ScanRequestDto({required this.contractVersion, this.sourceIds, required this.batchSize, required this.maxConcurrency, required this.scope});
   int contractVersion;
   List<String>? sourceIds;
   int batchSize;
   int maxConcurrency;
+  ScanScope scope;
 }
 
 class CandidateDto {
-  CandidateDto({required this.candidateId, required this.sessionId, required this.sourceId, required this.domain, required this.volumeId, required this.locatorKind, this.locatorUri, this.hostLocatorUri, this.containerOffset, this.containerLength, required this.format, this.widthPx, this.heightPx, this.sizeBytes, this.capturedAtEpochMs, required this.discoveredAtEpochMs, required this.evidenceTier, required this.qualityClass, required this.existingMediaRelationship, this.sha256, this.perceptualHash, required this.validationStatus, required this.accessibility, required this.restorationEligibility, required this.restorationStatus, required this.failureReason, required this.recoveryClass, this.displayName, this.exactDuplicateGroupId, this.perceptualGroupId});
+  CandidateDto({required this.candidateId, required this.sessionId, required this.sourceId, required this.domain, required this.volumeId, required this.locatorKind, this.locatorUri, this.hostLocatorUri, this.containerOffset, this.containerLength, required this.format, this.widthPx, this.heightPx, this.sizeBytes, this.capturedAtEpochMs, required this.discoveredAtEpochMs, required this.evidenceTier, required this.qualityClass, required this.existingMediaRelationship, this.sha256, this.perceptualHash, required this.validationStatus, required this.accessibility, required this.restorationEligibility, required this.restorationStatus, required this.failureReason, required this.recoveryClass, this.displayName, this.exactDuplicateGroupId, this.perceptualGroupId, required this.category, required this.fileFormat, this.mimeType, this.durationMs, this.pageCount, required this.hashVerificationState, required this.previewAvailable});
   String candidateId;
   String sessionId;
   String sourceId;
@@ -276,6 +371,18 @@ class CandidateDto {
   /// MediaStore DATE_EXPIRES (ms since epoch) for trashed items; null when
   /// the provider reports no expiry or for non-trash candidates.
   int? trashExpiresAtEpochMs;
+  // Phase 3A multi-file facts. Category-specific fields are null unless
+  // genuinely measured from the candidate's bytes/provider row.
+  FileCategory category;
+  FileFormat fileFormat;
+  String? mimeType;
+  int? durationMs;
+  int? pageCount;
+  HashVerificationState hashVerificationState;
+  /// True when the genuine preview pipeline can produce a preview for this
+  /// candidate (category/format supported), regardless of whether a
+  /// preview file has been generated yet.
+  bool previewAvailable;
 }
 
 class CandidatePreviewDto {
@@ -309,7 +416,7 @@ class CandidateBatchDto {
 }
 
 class SourceOutcomeDto {
-  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.duplicateCandidates, required this.invalidOrInaccessibleCount});
+  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount});
   String sessionId;
   String sourceId;
   SourceScanStatus status;
@@ -320,12 +427,15 @@ class SourceOutcomeDto {
   int recordsInspected;
   int verifiedDeletedCandidates;
   int rejectedOrdinaryPhotos;
-  int duplicateCandidates;
+  /// Published candidates beyond the first in each identical-content
+  /// (same SHA-256) group. Presentation grouping only: every distinct
+  /// item was published and stays individually restorable (FR-21).
+  int identicalContentExtraCopies;
   int invalidOrInaccessibleCount;
 }
 
 class ScanTerminatedDto {
-  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.duplicateCandidates, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount});
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts});
   String sessionId;
   ScanTerminalState state;
   int totalCandidates;
@@ -336,15 +446,18 @@ class ScanTerminatedDto {
   int recordsInspected;
   int verifiedDeletedCandidates;
   int rejectedOrdinaryPhotos;
-  int duplicateCandidates;
+  int identicalContentExtraCopies;
   int invalidOrInaccessibleCount;
   int publishedCandidates;
   int restorationVerifiedCount;
   int restorationFailedCount;
+  /// Per-category published/verified-deleted counts (Phase 3A; categories
+  /// without an implemented engine are absent — they were not scanned).
+  List<CategoryCountDto> categoryCounts;
 }
 
 class DiagnosticsDto {
-  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.duplicateCandidates, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount});
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts});
   String sessionId;
   int contractVersion;
   ScanTerminalState state;
@@ -359,11 +472,14 @@ class DiagnosticsDto {
   int recordsInspected;
   int verifiedDeletedCandidates;
   int rejectedOrdinaryPhotos;
-  int duplicateCandidates;
+  int identicalContentExtraCopies;
   int invalidOrInaccessibleCount;
   int publishedCandidates;
   int restorationVerifiedCount;
   int restorationFailedCount;
+  /// Per-category published/verified-deleted counts (Phase 3A; categories
+  /// without an implemented engine are absent — they were not scanned).
+  List<CategoryCountDto> categoryCounts;
 }
 
 class CandidatePageDto {

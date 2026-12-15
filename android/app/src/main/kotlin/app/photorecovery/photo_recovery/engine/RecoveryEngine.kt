@@ -15,7 +15,10 @@ import app.photorecovery.photo_recovery.engine.restore.MediaStoreTrashRestoratio
 import app.photorecovery.photo_recovery.engine.restore.RestoreOutcomeCounters
 import app.photorecovery.photo_recovery.engine.sources.MediaStoreTrashSource
 import app.photorecovery.photo_recovery.engine.sources.RecoverySourceRegistry
+import app.photorecovery.photo_recovery.engine.sources.MediaStoreTrashConfigs
 import app.photorecovery.photo_recovery.engine.validation.AndroidCandidateContentValidator
+import app.photorecovery.photo_recovery.engine.validation.ImageContentValidatorAdapter
+import app.photorecovery.photo_recovery.engine.validation.ValidatorRegistry
 import app.photorecovery.photo_recovery.engine.validation.ConservativeCandidateClassifier
 import app.photorecovery.photo_recovery.engine.validation.InvariantCandidateValidator
 import app.photorecovery.photo_recovery.engine.volumes.AndroidStorageVolumeProvider
@@ -54,11 +57,26 @@ class RecoveryEngine(
     /** Genuine content validation shared by the E1 source and restoration. */
     val contentValidator = AndroidCandidateContentValidator(appContext)
 
+    /**
+     * Category content-validator registry (Phase 3A). The shipped photo
+     * validator is registered as the first fully implemented validator;
+     * video/audio/document/archive validators join in Phases 4A/5A.
+     * Unregistered categories honestly report no validator.
+     */
+    val validatorRegistry = ValidatorRegistry().apply {
+        register(ImageContentValidatorAdapter(contentValidator))
+    }
+
     val registry = RecoverySourceRegistry().apply {
+        // Phase 3A: only the implemented Images trash config is registered.
+        // VIDEO/AUDIO configs are prepared (MediaStoreTrashConfigs) but not
+        // registered until their engines land in Phase 4A — registering
+        // them now would execute fake recovery.
         register(
             MediaStoreTrashSource(
                 contentResolver = appContext.contentResolver,
                 contentValidator = contentValidator,
+                config = MediaStoreTrashConfigs.IMAGES,
             ),
         )
     }

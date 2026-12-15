@@ -3,6 +3,8 @@ package app.photorecovery.photo_recovery.engine.sources
 import app.photorecovery.photo_recovery.engine.TestFixtures
 import app.photorecovery.photo_recovery.engine.model.AccessPlane
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.ScanScope
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.SourceOutcome
 import app.photorecovery.photo_recovery.engine.model.SourceScanStatus
@@ -124,5 +126,59 @@ class RecoverySourceRegistryTest {
         registry.register(source("src-a"))
         val snapshot = TestFixtures.snapshot(sources = emptyList())
         assertTrue(registry.authorisedFrom(snapshot).isEmpty())
+    }
+    // -- Phase 3A scan scopes ----------------------------------------------------
+
+    private fun categorisedSource(id: String, category: FileCategory): StubSource =
+        StubSource(
+            SourceDescriptor(
+                sourceId = id,
+                plane = AccessPlane.MEDIA_STORE,
+                category = category,
+            ),
+        )
+
+    private fun availableSnapshotFor(vararg ids: String) = TestFixtures.snapshot(
+        sources = ids.map { id ->
+            app.photorecovery.photo_recovery.engine.model.SourceCapability(
+                sourceId = id,
+                status = CapabilityStatus.AVAILABLE,
+                plane = AccessPlane.MEDIA_STORE,
+            )
+        },
+    )
+
+    @Test
+    fun authorisedFromFiltersByScanScope() {
+        val registry = RecoverySourceRegistry()
+        registry.register(categorisedSource("photos", FileCategory.PHOTO))
+        registry.register(categorisedSource("videos", FileCategory.VIDEO))
+        registry.register(categorisedSource("archives", FileCategory.ARCHIVE))
+        val snapshot = availableSnapshotFor("photos", "videos", "archives")
+
+        fun ids(scope: ScanScope) = registry
+            .authorisedFrom(snapshot, scope = scope)
+            .map { it.descriptor.sourceId }
+
+        assertEquals(listOf("photos", "videos", "archives"), ids(ScanScope.ALL))
+        assertEquals(listOf("photos"), ids(ScanScope.PHOTO))
+        assertEquals(listOf("videos"), ids(ScanScope.VIDEO))
+        assertEquals(emptyList<String>(), ids(ScanScope.AUDIO))
+        // OTHER scope is the other-files family: archives + other.
+        assertEquals(listOf("archives"), ids(ScanScope.OTHER))
+    }
+
+    @Test
+    fun descriptorsForScopeReportsRegisteredCategoriesHonestly() {
+        val registry = RecoverySourceRegistry()
+        registry.register(categorisedSource("photos", FileCategory.PHOTO))
+        assertEquals(
+            true,
+            registry.descriptorsForScope(ScanScope.PHOTO).isNotEmpty(),
+        )
+        assertEquals(
+            emptyList<SourceDescriptor>(),
+            registry.descriptorsForScope(ScanScope.VIDEO),
+        )
     }
 }

@@ -388,7 +388,7 @@ class DiagnosticsScreen extends StatelessWidget {
               'records=${outcome.recordsInspected} '
               'verifiedDeleted=${outcome.verifiedDeletedCandidates} '
               'ordinaryRejected=${outcome.rejectedOrdinaryPhotos} '
-              'duplicates=${outcome.duplicateCandidates} '
+              'identicalCopies=${outcome.identicalContentExtraCopies} '
               'invalid=${outcome.invalidOrInaccessibleCount}',
               style: AppText.technical,
             ),
@@ -436,7 +436,10 @@ class DiagnosticsScreen extends StatelessWidget {
             label: 'Ordinary photos rejected',
             value: '${diag.rejectedOrdinaryPhotos}',
           ),
-          InfoRow(label: 'Duplicates rejected', value: '${diag.duplicateCandidates}'),
+          InfoRow(
+            label: 'Identical-content copies (grouped, kept)',
+            value: '${diag.identicalContentExtraCopies}',
+          ),
           InfoRow(
             label: 'Invalid or inaccessible',
             value: '${diag.invalidOrInaccessibleCount}',
@@ -445,6 +448,12 @@ class DiagnosticsScreen extends StatelessWidget {
             label: 'Published candidates',
             value: '${diag.publishedCandidates}',
           ),
+          for (final count in diag.categoryCounts)
+            InfoRow(
+              label: 'Published (${count.category.name})',
+              value: '${count.published} '
+                  '(verified deleted: ${count.verifiedDeleted})',
+            ),
           InfoRow(
             label: 'Restorations verified',
             value: '${diag.restorationVerifiedCount}',

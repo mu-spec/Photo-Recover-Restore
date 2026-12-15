@@ -4,6 +4,7 @@ import app.photorecovery.photo_recovery.engine.model.AccessPlane
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.SourceOutcome
 import app.photorecovery.photo_recovery.engine.model.CapabilitySnapshot
+import app.photorecovery.photo_recovery.engine.model.FileCategory
 
 /** What photo-access a source needs beyond its plane being available. */
 enum class AccessRequirement {
@@ -18,6 +19,10 @@ enum class AccessRequirement {
 
     /** Legacy-full (API <= 32) or full access; selected access yields LIMITED. */
     LEGACY_OR_FULL_PHOTO_ACCESS,
+
+    /** Unrestricted media-library access (video/audio collections, Phase 4A);
+     * selected access yields LIMITED. Same strength as FULL_PHOTO_ACCESS. */
+    FULL_MEDIA_ACCESS,
 }
 
 /**
@@ -30,6 +35,13 @@ data class SourceDescriptor(
     val plane: AccessPlane,
     val minSdk: Int = 24,
     val accessRequirement: AccessRequirement = AccessRequirement.ANY_PHOTO_ACCESS,
+    /** Category this source publishes candidates for (Phase 3A). Sources
+     * are category-isolated: a source only ever emits its own category. */
+    val category: FileCategory = FileCategory.PHOTO,
+    /** False for prepared-but-unimplemented sources. The capability
+     * evaluator reports these UNSUPPORTED and the coordinator must never
+     * execute them as if they could recover anything. */
+    val implemented: Boolean = true,
 )
 
 /**

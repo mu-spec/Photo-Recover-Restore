@@ -58,7 +58,6 @@ class MediaStoreTrashLogicTest {
                 nowEpochMs = 1_000L,
                 contentValid = true,
                 sha256 = TestFixtures.VALID_SHA256,
-                alreadySeenSha256 = false,
             ),
         )
     }
@@ -73,7 +72,6 @@ class MediaStoreTrashLogicTest {
                 nowEpochMs = 1_000L,
                 contentValid = true,
                 sha256 = TestFixtures.VALID_SHA256,
-                alreadySeenSha256 = false,
             ),
         )
     }
@@ -88,7 +86,6 @@ class MediaStoreTrashLogicTest {
                 nowEpochMs = 1_000L,
                 contentValid = false,
                 sha256 = TestFixtures.VALID_SHA256,
-                alreadySeenSha256 = false,
             ),
         )
         assertEquals(
@@ -99,23 +96,32 @@ class MediaStoreTrashLogicTest {
                 nowEpochMs = 1_000L,
                 contentValid = true,
                 sha256 = null,
-                alreadySeenSha256 = false,
             ),
         )
     }
 
     @Test
-    fun exactDuplicateShaIsRejectedWithinSource() {
+    fun identicalContentIsStillPublishedDistinctItemsAreKept() {
+        // FR-21 (Phase 3A correction): identical bytes never reject a
+        // distinct trashed item. The gate has no duplicate input at all;
+        // presentation grouping happens downstream by content hash.
         assertEquals(
-            MediaStoreTrashLogic.PublicationDecision.REJECT_DUPLICATE_SHA256,
+            MediaStoreTrashLogic.PublicationDecision.PUBLISH,
             MediaStoreTrashLogic.decidePublication(
                 isTrashedValue = 1,
                 expiryEpochMs = null,
                 nowEpochMs = 1_000L,
                 contentValid = true,
                 sha256 = TestFixtures.VALID_SHA256,
-                alreadySeenSha256 = true,
             ),
+        )
+    }
+
+    @Test
+    fun identicalContentGroupIdIsDeterministicContentKey() {
+        assertEquals(
+            "sha256:" + TestFixtures.VALID_SHA256,
+            MediaStoreTrashLogic.identicalContentGroupId(TestFixtures.VALID_SHA256),
         )
     }
 
@@ -129,7 +135,6 @@ class MediaStoreTrashLogicTest {
                 nowEpochMs = 1_000L,
                 contentValid = true,
                 sha256 = TestFixtures.VALID_SHA256,
-                alreadySeenSha256 = false,
             ),
         )
     }

@@ -29,11 +29,28 @@ class CandidateStore {
 
     private val sessions = ConcurrentHashMap<String, CopyOnWriteArrayList<RecoveryCandidate>>()
 
-    fun add(candidate: RecoveryCandidate) {
-        sessions
-            .computeIfAbsent(candidate.sessionId) { CopyOnWriteArrayList() }
-            .add(candidate)
+    /**
+     * Adds [candidate] with identity-based suppression: an exact replay
+     * (same session + candidateId) is ignored, but distinct items are
+     * never suppressed — two trashed files with identical bytes have
+     * different URI-derived identities and both are retained (FR-21).
+     * Returns true when the candidate was newly stored.
+     */
+    fun add(candidate: RecoveryCandidate): Boolean {
+        val sessionCandidates =
+            sessions.computeIfAbsent(candidate.sessionId) { CopyOnWriteArrayList() }
+        synchronized(sessionCandidates) {
+            if (sessionCandidates.any { it.candidateId == candidate.candidateId }) {
+                return false
+            }
+            sessionCandidates.add(candidate)
+            return true
+        }
     }
+
+    /** Immutable snapshot of one session's candidates (scan start order). */
+    fun candidates(sessionId: String): List<RecoveryCandidate> =
+        sessions[sessionId]?.toList() ?: emptyList()
 
     fun count(sessionId: String): Int = sessions[sessionId]?.size ?: 0
 

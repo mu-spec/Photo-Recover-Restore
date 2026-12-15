@@ -1,9 +1,9 @@
 package app.photorecovery.photo_recovery.engine.model
 
-/** Bridge/model contract version (v2 in Phase 2: candidate trash expiry,
- * diagnostics counters, candidate previews). Bump only with a schema
- * change (see pigeons/recovery_api.dart). */
-const val RECOVERY_CONTRACT_VERSION: Int = 2
+/** Bridge/model contract version (v3 in Phase 3A: multi-file categories,
+ * formats, scan scopes, per-category access/counters). Bump only with a
+ * schema change (see pigeons/recovery_api.dart). */
+const val RECOVERY_CONTRACT_VERSION: Int = 3
 
 /**
  * Immutable snapshot of *authorised* access at a moment in time.
@@ -24,6 +24,32 @@ data class CapabilitySnapshot(
     val allFilesAccessGranted: Boolean,
     val sources: List<SourceCapability>,
     val volumes: List<StorageVolumeInfo>,
+    /** Independent per-category access states (Phase 3A preparation).
+     * [CategoryAccess.engineImplemented] distinguishes "permission state"
+     * from "a genuine engine exists in this build". */
+    val categoryAccess: List<CategoryAccess> = emptyList(),
+    val safAccess: PlaneAccess = PlaneAccess(
+        CapabilityStatus.DENIED, "no_saf_grant",
+    ),
+    val removableAccess: PlaneAccess = PlaneAccess(
+        CapabilityStatus.UNMOUNTED, "no_removable_volume",
+    ),
+)
+
+/** Access state for one file category, independent of other categories. */
+data class CategoryAccess(
+    val category: FileCategory,
+    val status: CapabilityStatus,
+    /** Machine-readable reason (never a path/user data). */
+    val reasonCode: String? = null,
+    /** False = no genuine engine for this category in this build yet. */
+    val engineImplemented: Boolean = false,
+)
+
+/** Access state for a non-category plane (SAF locations, removable storage). */
+data class PlaneAccess(
+    val status: CapabilityStatus,
+    val reasonCode: String? = null,
 )
 
 data class SourceCapability(
@@ -68,4 +94,6 @@ data class ScanRequest(
     val batchSize: Int = 50,
     /** 0 = engine default. */
     val maxConcurrency: Int = 0,
+    /** Unified (ALL) or single-category-family scan (Phase 3A). */
+    val scope: ScanScope = ScanScope.ALL,
 )

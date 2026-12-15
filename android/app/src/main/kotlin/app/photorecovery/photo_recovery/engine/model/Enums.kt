@@ -66,6 +66,75 @@ enum class SourceDomain {
     UNKNOWN_SOURCE,
 }
 
+/** Multi-file recovery categories (Phase 3A generalisation). Photo is the
+ * only category with an implemented engine in this build; the others are
+ * prepared identities so contracts/scopes are category-aware now. */
+enum class FileCategory {
+    PHOTO,
+    VIDEO,
+    AUDIO,
+    DOCUMENT,
+    ARCHIVE,
+    OTHER,
+}
+
+/**
+ * Validated format identity (generic across categories). Values are format
+ * identities, not claims that a validator exists in this build.
+ */
+enum class FileFormat {
+    UNKNOWN,
+    JPEG,
+    PNG,
+    WEBP,
+    HEIF,
+    AVIF,
+    GIF,
+    MP4,
+    MOV,
+    MKV,
+    AVI,
+    WEBM,
+    THREE_GP,
+    MP3,
+    WAV,
+    AAC,
+    M4A,
+    FLAC,
+    OGG,
+    PDF,
+    DOC,
+    DOCX,
+    XLS,
+    XLSX,
+    PPT,
+    PPTX,
+    TXT,
+    CSV,
+    ZIP,
+    RAR,
+    SEVEN_ZIP,
+    OTHER,
+}
+
+/** Scan scope: unified (ALL) or one category family. No Standard/Deep modes. */
+enum class ScanScope {
+    ALL,
+    PHOTO,
+    VIDEO,
+    AUDIO,
+    DOCUMENT,
+    OTHER,
+}
+
+/** Whether the candidate's SHA-256 was verified against its real bytes in-scan. */
+enum class HashVerificationState {
+    UNVERIFIED,
+    VERIFIED,
+    MISMATCH,
+    NOT_AVAILABLE,
+}
+
 /** The five locked recovery classes (PRD FR-08). */
 enum class RecoveryClass {
     VERIFIED_DELETED,

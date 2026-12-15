@@ -2,7 +2,11 @@
 
 > **17 phases numbered 0–16, executed in order, each behind an entry/exit gate.**
 > Phase 0 complete; **Phase 1 complete (foundation implemented)**; **Phase 2 implemented in
-> source (E1 photo trash engine)** with owner execution verification pending.
+> source (E1 photo trash engine)**. **Owner-approved workflow change (2026-12-14):** the
+> Phase 1/2 execution-verification gate is explicitly **deferred** to the first consolidated
+> verification milestone after Phase 5A (see GLOBAL_DEVELOPMENT_RULES rule 4A) — deferred
+> checks are recorded as outstanding, never as passed. Phase 3A is implemented under this
+> workflow; Phases 3–5A follow in binding order with separate commits/reports.
 > **Expansion amendment 2026-12-14:** generalisation + per-category work insert as
 > subphases into Phases 3–10 (numbering 0–16 preserved); implementation starts only on
 > owner approval of PRODUCT_SCOPE_EXPANSION_REPORT.md. **No phase starts automatically.**
@@ -21,7 +25,7 @@ authorisation after the pre-3A documentation corrections.
 
 | Seq | Phase | Entry criteria | Exit gate (owner-run unless stated) |
 |---|---|---|---|
-| 1 | **3A** Generalisation | Expansion docs approved incl. 2026-12-14 corrections; Phase 1/2 baseline verification executed by owner | Photo regression suite green; bridge v3 additive; FR-21 grouping (no behaviour change to photo recovery, no new claims) |
+| 1 | **3A** Generalisation | Expansion docs approved incl. 2026-12-14 corrections; Phase 1/2 baseline verification **deferred by owner** to the consolidated milestone (recorded as outstanding in the 3A report — not a pass) | Bridge v3 additive; FR-21 grouping; photo-name regression tests prepared (execution deferred with the milestone); no new recovery claims |
 | 2 | **3** Hidden/caches/thumbnails | 3A exit signed | E-03 zero mislabels (hidden/thumb classes) |
 | 3 | **4** Carving | Phase 3 exit signed | E-05 fixture suite: valid-only acceptance, byte-identical outputs |
 | 4 | **4A** Video/audio E1 + validators | Phase 4 exit signed (executes after Phase 4 despite placement below) + 3A substrate | E-13/E-14: zero active-as-deleted; per-format verdicts correct |
@@ -156,3 +160,4 @@ product only if a legitimate, Play-compliant path exists. T-25 remains CONDITION
 - Any scope addition (vault, ads, accounts, network) requires a PRD amendment — silently never.
   (Multi-category expansion itself was effected by the owner-approved PRD §13A amendment, 2026-12-14.)
 - “NOT EXECUTED — RESERVED FOR PROJECT OWNER” marks every build/test/device claim until the owner reports otherwise.
+- Verification is milestone-based (owner-approved 2026-12-14): consolidated execution follows Phase 5A; per-phase deferred items stay listed in each phase report and are never represented as passed.

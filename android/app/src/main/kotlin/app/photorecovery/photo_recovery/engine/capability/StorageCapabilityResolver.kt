@@ -35,6 +35,12 @@ object SourceCapabilityEvaluator {
         if (sdkInt < descriptor.minSdk) {
             return CapabilityStatus.UNSUPPORTED to "sdk_below_min"
         }
+        if (!descriptor.implemented) {
+            // Prepared source without an implemented engine (e.g. video/
+            // audio trash before Phase 4A): honestly unsupported, and the
+            // coordinator must never execute it.
+            return CapabilityStatus.UNSUPPORTED to "source_not_implemented"
+        }
         return when (descriptor.plane) {
             AccessPlane.MEDIA_STORE -> evaluateMediaStore(descriptor, photoAccess, planes)
             AccessPlane.LEGACY_FILE_SYSTEM -> evaluateLegacyFileSystem(descriptor, photoAccess, planes)
@@ -76,7 +82,9 @@ object SourceCapabilityEvaluator {
             AccessRequirement.ANY_PHOTO_ACCESS,
             -> false
 
-            AccessRequirement.FULL_PHOTO_ACCESS ->
+            AccessRequirement.FULL_PHOTO_ACCESS,
+            AccessRequirement.FULL_MEDIA_ACCESS,
+            ->
                 photoAccess != PhotoAccessState.FULL_ACCESS &&
                     photoAccess != PhotoAccessState.LEGACY_FULL_ACCESS
 
@@ -161,6 +169,17 @@ class AndroidStorageCapabilityResolver(
                 reasonCode = reason,
             )
         }
+        val categoryEvaluation = CategoryAccessEvaluator.evaluate(
+            photoAccess = photoAccess,
+            safGranted = safGrantsExist,
+            removableVolumeMounted = volumes.any { volume ->
+                volume.isRemovable &&
+                    (volume.state ==
+                        app.photorecovery.photo_recovery.engine.model.VolumeState.MOUNTED ||
+                        volume.state ==
+                        app.photorecovery.photo_recovery.engine.model.VolumeState.MOUNTED_READ_ONLY)
+            },
+        )
         return CapabilitySnapshot(
             sdkInt = sdkInt,
             photoAccess = photoAccess,
@@ -168,6 +187,9 @@ class AndroidStorageCapabilityResolver(
             allFilesAccessGranted = planes.allFilesAccess,
             sources = sources,
             volumes = volumes,
+            categoryAccess = categoryEvaluation.categoryAccess,
+            safAccess = categoryEvaluation.safAccess,
+            removableAccess = categoryEvaluation.removableAccess,
         )
     }
 }

@@ -2,6 +2,7 @@ package app.photorecovery.photo_recovery.engine.coordinator
 
 import app.photorecovery.photo_recovery.engine.capability.StorageCapabilityResolver
 import app.photorecovery.photo_recovery.engine.model.CandidateBatchEvent
+import app.photorecovery.photo_recovery.engine.model.CategoryCount
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
 import app.photorecovery.photo_recovery.engine.model.FailureReason
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
@@ -186,11 +187,22 @@ class RecoveryCoordinator(
         try {
             controller.checkActive()
             val initialSnapshot = capabilityResolver.snapshot()
-            val authorised = registry.authorisedFrom(initialSnapshot, request.sourceIds)
+            val authorised = registry.authorisedFrom(
+                initialSnapshot, request.sourceIds, request.scope,
+            )
             when {
                 registry.isEmpty -> {
                     failureReason = FailureReason.SOURCE_FAILED
                     detailCode = DETAIL_NO_SOURCES_REGISTERED
+                }
+                request.scope != app.photorecovery.photo_recovery.engine.model.ScanScope.ALL &&
+                    registry.descriptorsForScope(request.scope).isEmpty() -> {
+                    // No implemented source exists for this category family
+                    // in this build (e.g. video-only before Phase 4A).
+                    // Report honestly as failed/unsupported — never as a
+                    // successful empty scan.
+                    failureReason = FailureReason.UNKNOWN
+                    detailCode = DETAIL_SCAN_SCOPE_UNSUPPORTED
                 }
                 authorised.isEmpty() -> {
                     failureReason = FailureReason.PERMISSION_DENIED
@@ -390,6 +402,23 @@ class RecoveryCoordinator(
         }
     }
 
+    /** Distinct-item per-category counts from the retained store. Grouped
+     * identical-content items count once per distinct candidate (FR-21). */
+    private fun categoryCountsFor(sessionId: String): List<CategoryCount> =
+        candidateStore.candidates(sessionId)
+            .groupBy { it.category }
+            .map { (category, items) ->
+                CategoryCount(
+                    category = category,
+                    published = items.size,
+                    verifiedDeleted = items.count {
+                        it.recoveryClass ==
+                            app.photorecovery.photo_recovery.engine.model.RecoveryClass.VERIFIED_DELETED
+                    },
+                )
+            }
+            .sortedBy { it.category.ordinal }
+
     private fun skippedOutcome(
         sessionId: String,
         sourceId: String,
@@ -476,9 +505,11 @@ class RecoveryCoordinator(
             recordsInspected = orderedOutcomes.sumOf { it.recordsInspected },
             verifiedDeletedCandidates = orderedOutcomes.sumOf { it.verifiedDeletedCandidates },
             rejectedOrdinaryPhotos = orderedOutcomes.sumOf { it.rejectedOrdinaryPhotos },
-            duplicateCandidates = orderedOutcomes.sumOf { it.duplicateCandidates },
+            identicalContentExtraCopies =
+                orderedOutcomes.sumOf { it.identicalContentExtraCopies },
             invalidOrInaccessibleCount = orderedOutcomes.sumOf { it.invalidOrInaccessibleCount },
             publishedCandidates = orderedOutcomes.sumOf { it.candidatesEmitted },
+            categoryCounts = categoryCountsFor(session.sessionId),
             restorationVerifiedCount = restoreCounters?.snapshot()?.verifiedCount ?: 0,
             restorationFailedCount = restoreCounters?.snapshot()?.failedCount ?: 0,
         )
@@ -502,11 +533,13 @@ class RecoveryCoordinator(
                     recordsInspected = diagnostics.recordsInspected,
                     verifiedDeletedCandidates = diagnostics.verifiedDeletedCandidates,
                     rejectedOrdinaryPhotos = diagnostics.rejectedOrdinaryPhotos,
-                    duplicateCandidates = diagnostics.duplicateCandidates,
+                    identicalContentExtraCopies =
+                        diagnostics.identicalContentExtraCopies,
                     invalidOrInaccessibleCount = diagnostics.invalidOrInaccessibleCount,
                     publishedCandidates = diagnostics.publishedCandidates,
                     restorationVerifiedCount = diagnostics.restorationVerifiedCount,
                     restorationFailedCount = diagnostics.restorationFailedCount,
+                    categoryCounts = diagnostics.categoryCounts,
                 ),
             )
         }
@@ -517,5 +550,6 @@ class RecoveryCoordinator(
         const val DETAIL_NO_SOURCES_REGISTERED = "no_sources_registered"
         const val DETAIL_NO_SOURCES_AUTHORISED = "no_sources_authorised"
         const val DETAIL_ALL_SOURCES_FAILED = "all_sources_failed"
+        const val DETAIL_SCAN_SCOPE_UNSUPPORTED = "scan_scope_unsupported"
     }
 }

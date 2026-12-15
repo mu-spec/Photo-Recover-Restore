@@ -397,6 +397,7 @@ extension SourceDomainBridgeX on SourceDomain {
       };
 }
 
+
 /// Adapter from the generated FlutterApi callbacks to typed dispatch.
 class _RecoveryEventCallbackAdapter implements bridge.RecoveryEventApi {
   _RecoveryEventCallbackAdapter({
