@@ -243,3 +243,42 @@ no diagnostics link. SAF folder access, manual refresh and the diagnostics route
 to the new Settings destination; Engineering Diagnostics remains separate behind it.
 All responsive/accessibility corrections, lifecycle guarantees and regression tests
 preserved/updated in source. **NOT EXECUTED — RESERVED FOR PROJECT OWNER.**
+
+
+---
+
+## Addendum — Final premium visual refinement (owner APK review)
+
+Owner installed and reviewed the charcoal/emerald build and approved the palette
+and organisation, but found the widget-assembled hero read as ordinary
+photographs placed over one another. Refinements in source (not executed):
+
+- **Hero artwork:** the three loose photographs and live framed-photo widgets are
+  replaced by one professionally produced, colour-graded composite
+  (`assets/hero/hero_artwork.jpg`, 1600×833) — misty valley backdrop, two
+  overlapping framed prints with thin warm frames, inner contact shadows and
+  two-layer drop shadows, subtle sheen on the main print, and an emerald
+  recovery badge straddling the main frame's lower-right corner. Provenance and
+  production notes in `assets/hero/SOURCES.md`; old loose files no longer bundled.
+- **Header:** refined brand tile (44dp, diagonal raised gradient, stronger
+  hairline, balanced gold glyph), matched 13dp-radius Settings button at the
+  same 48dp target, adjusted logo/title spacing and title/subtitle rhythm.
+- **Photo access:** all customer states rewritten in plain language with no
+  Android terminology on Home (“Photo access enabled” / “Ready to search
+  accessible photos.” for full and legacy grants alike; equally clear denied,
+  selected-only and unavailable states; technical terms remain only in
+  Engineering Diagnostics). Access panel made more compact.
+- **Recover Photos:** larger, better-spaced icon, 16dp radius, stronger pressed
+  overlay; emerald identity and AA foreground unchanged.
+- **Terminal state:** the gold-bordered “under development” panel replaced by a
+  compact hairline informational panel (“Recovery features are not available in
+  this build yet.”) with no diagnostics control; verified-foundations claims
+  removed. Other terminal panels keep the default hairline border and their
+  diagnostics route.
+- **Spacing/consistency:** tightened Home vertical rhythm (hero/access/action
+  gaps, compact idle empty state), aligned Settings spacing and icon tiles;
+  Diagnostics verified already consistent and unchanged. Responsive behaviour preserved.
+- **Tests:** updated wording assertions in source and added a legacy-access
+  customer-wording regression test. **NOT EXECUTED — RESERVED FOR PROJECT OWNER**
+  (no analysis, tests, builds or device checks by the agent; no push without
+  owner authorisation; Phase 2 not started).

@@ -61,9 +61,7 @@ flutter:
   # Locally bundled hero photography (see assets/hero/SOURCES.md). No
   # network loading at runtime — the app stays fully offline.
   assets:
-    - assets/hero/hero_main.jpg
-    - assets/hero/photo_left.jpg
-    - assets/hero/photo_right.jpg
+    - assets/hero/hero_artwork.jpg
 
   # To add assets to your application, add an assets section, like this:
   # assets:

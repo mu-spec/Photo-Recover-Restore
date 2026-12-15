@@ -57,9 +57,9 @@ class RecoveryScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.screenMargin,
-            14,
+            12,
             AppSpacing.screenMargin,
-            28,
+            24,
           ),
           children: [
             AppHeader(
@@ -67,9 +67,9 @@ class RecoveryScreen extends StatelessWidget {
               subtitle: 'Recover your deleted photos',
               onSettings: onOpenSettings,
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             _heroArtwork(),
-            const SizedBox(height: AppSpacing.sectionGap),
+            const SizedBox(height: 20),
             if (c.hasError) ...[
               ErrorBanner(
                 title: 'Couldn’t refresh device status',
@@ -78,19 +78,19 @@ class RecoveryScreen extends StatelessWidget {
                     'Try again, or check Settings for diagnostics.',
                 onRetry: c.refreshCapabilities,
               ),
-              const SizedBox(height: AppSpacing.sectionGap),
+              const SizedBox(height: 18),
             ],
             _accessSection(c),
-            const SizedBox(height: AppSpacing.sectionGap),
+            const SizedBox(height: 20),
             _scanSection(c),
             if (c.phase == ScanPhase.idle && c.terminal == null) ...[
-              const SizedBox(height: AppSpacing.sectionGap),
+              const SizedBox(height: 16),
               const EmptyState(
                 icon: Icons.photo_library_outlined,
                 title: 'No scan yet',
                 message:
-                    'When you tap Recover Photos, anything recoverable '
-                    'will appear here — labelled exactly as found.',
+                    'Recoverable photos will appear here, '
+                    'labelled exactly as found.',
               ),
             ],
             if (c.phase == ScanPhase.terminated && c.terminal != null) ...[
@@ -98,10 +98,10 @@ class RecoveryScreen extends StatelessWidget {
               _terminalPanel(c),
             ],
             if (c.candidates.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.sectionGap),
+              const SizedBox(height: 20),
               _candidatesSection(c),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             const Text(
               'Offline only · Your photos never leave this device',
               style: AppText.caption,
@@ -115,109 +115,22 @@ class RecoveryScreen extends StatelessWidget {
 
   // -- hero artwork -------------------------------------------------------------------
 
-  /// Premium photographic hero: bundled real landscape photography (no
-  /// network, no placeholders) composed as overlapping framed photos over
-  /// a muted landscape, finished with the emerald recovery-arrow badge.
-  /// Purely decorative — excluded from semantics so screen readers go
-  /// straight to the access status and the primary action.
+  /// Premium photographic hero: one professionally produced composite
+  /// (see assets/hero/SOURCES.md for provenance and production notes) —
+  /// graded, overlapping framed prints over a misty valley with the
+  /// emerald recovery badge integrated into the main frame's corner.
+  /// A single bundled image, so the framing, shadows and colour balance
+  /// stay exactly as produced at every screen width. Purely decorative —
+  /// excluded from semantics so screen readers go straight to the access
+  /// status and the primary action.
   Widget _heroArtwork() {
     return Semantics(
       excludeSemantics: true,
       child: ClipRRect(
         borderRadius: AppRadius.largeBorder,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final height = width * 0.52;
-            return SizedBox(
-              height: height,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.asset('assets/hero/hero_main.jpg', fit: BoxFit.cover),
-                  // Subtle bottom scrim for depth under the framed photos.
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                          AppColors.background.withValues(alpha: 0.35),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: width * 0.06,
-                    bottom: height * 0.10,
-                    child: Transform.rotate(
-                      angle: -0.10,
-                      child: _framedPhoto(
-                        'assets/hero/photo_left.jpg',
-                        width: width * 0.40,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: width * 0.16,
-                    bottom: height * 0.16,
-                    child: Transform.rotate(
-                      angle: 0.05,
-                      child: _framedPhoto(
-                        'assets/hero/photo_right.jpg',
-                        width: width * 0.52,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: width * 0.05,
-                    bottom: height * 0.07,
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        shape: BoxShape.circle,
-                        border:
-                            Border.all(color: AppColors.background, width: 3),
-                      ),
-                      child: const Icon(
-                        Icons.autorenew,
-                        size: 26,
-                        color: AppColors.onPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _framedPhoto(String asset, {required double width}) {
-    return Container(
-      width: width,
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: AppColors.textPrimary,
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
         child: AspectRatio(
-          aspectRatio: 4 / 3,
-          child: Image.asset(asset, fit: BoxFit.cover),
+          aspectRatio: 1600 / 833,
+          child: Image.asset('assets/hero/hero_artwork.jpg', fit: BoxFit.cover),
         ),
       ),
     );
@@ -232,9 +145,10 @@ class RecoveryScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader('Device access'),
+        const SectionHeader('Photo access'),
         const SizedBox(height: AppSpacing.tightGap),
         SurfacePanel(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -242,21 +156,21 @@ class RecoveryScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    width: 38,
-                    height: 38,
+                    width: 36,
+                    height: 36,
                     decoration: BoxDecoration(
                       color: AppColors.surfaceRaised,
                       borderRadius: AppRadius.smallBorder,
                     ),
-                    child: Icon(access.icon, size: 20, color: access.color),
+                    child: Icon(access.icon, size: 19, color: access.color),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 11),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(access.title, style: AppText.body),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 1),
                         Text(access.meaning, style: AppText.secondary),
                       ],
                     ),
@@ -267,7 +181,7 @@ class RecoveryScreen extends StatelessWidget {
               // folder grants, refresh and storage details live in
               // Settings / Engineering Diagnostics.
               if (showAllow) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: SecondaryButton(
@@ -288,42 +202,46 @@ class RecoveryScreen extends StatelessWidget {
       _accessPresentation(PhotoAccessState? state, bool loaded) {
     if (!loaded || state == null) {
       return (
-        title: 'Checking device access…',
+        title: 'Checking photo access…',
         meaning: 'Reading the permissions granted to this app.',
         color: AppColors.neutral,
         icon: Icons.shield_outlined,
       );
     }
     return switch (state) {
+      // Customer wording only — Android-specific terminology (legacy
+      // grants, API levels) stays inside Engineering Diagnostics. States
+      // describe photo access as granted, never as unrestricted device
+      // storage access.
       PhotoAccessState.fullAccess => (
-          title: 'Full photo access',
-          meaning: 'All photos on this device can be searched.',
+          title: 'Photo access enabled',
+          meaning:
+              'Full photo library access is on. '
+              'Ready to search accessible photos.',
           color: AppColors.success,
           icon: Icons.shield_outlined,
         ),
       PhotoAccessState.legacyFullAccess => (
-          title: 'Legacy photo access',
-          meaning: 'This Android version grants full library access.',
+          title: 'Photo access enabled',
+          meaning: 'Ready to search accessible photos.',
           color: AppColors.success,
           icon: Icons.shield_outlined,
         ),
       PhotoAccessState.selectedAccess => (
           title: 'Selected photos only',
-          meaning:
-              'Only the photos you chose can be searched. '
-              'You can allow full access anytime.',
+          meaning: 'Only the photos you chose can be searched.',
           color: AppColors.warning,
           icon: Icons.photo_outlined,
         ),
       PhotoAccessState.denied => (
           title: 'Photo access denied',
-          meaning: 'Allow photo access so recovery can search your library.',
+          meaning: 'Recovery can’t search photos until access is allowed.',
           color: AppColors.error,
           icon: Icons.lock_outlined,
         ),
       PhotoAccessState.unsupported => (
-          title: 'Not supported here',
-          meaning: 'This Android version can’t grant photo access this way.',
+          title: 'Photo access unavailable',
+          meaning: 'Photo access isn’t available on this Android version.',
           color: AppColors.neutral,
           icon: Icons.info_outline,
         ),
@@ -414,9 +332,49 @@ class RecoveryScreen extends StatelessWidget {
     final isUnderDevelopment =
         state == ScanTerminalState.failed &&
             terminal.detailCode == 'no_sources_registered';
-    final color = isUnderDevelopment
-        ? AppColors.warning
-        : terminalStateColor(state);
+    if (isUnderDevelopment) {
+      // Compact informational state for this build: plain hairline
+      // surface, one honest sentence, no technical explanation and no
+      // diagnostics control. Failure codes and scan details remain in
+      // Engineering Diagnostics. This never implies recovery succeeded.
+      return SurfacePanel(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceRaised,
+                borderRadius: AppRadius.smallBorder,
+              ),
+              child: const Icon(
+                Icons.info_outline,
+                size: 19,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 11),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Recovery is under development', style: AppText.body),
+                  SizedBox(height: 2),
+                  Text(
+                    'Recovery features are not available in this build yet.',
+                    style: AppText.secondary,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final color = terminalStateColor(state);
     final (title, body, icon) = switch (state) {
       ScanTerminalState.completed => (
           'Search complete',
@@ -438,24 +396,14 @@ class RecoveryScreen extends StatelessWidget {
               : 'Stopped early — anything found so far is listed below.',
           Icons.cancel_outlined,
         ),
-      ScanTerminalState.failed => isUnderDevelopment
-          ? (
-              'Recovery is under development',
-              'The recovery engines aren’t part of this build yet, so no '
-                  'photos were searched. This is expected at this stage: '
-                  'the foundations are in place and verified.',
-              Icons.info_outline,
-            )
-          : (
-              'Scan didn’t complete',
-              'The scan stopped before finishing. Full details are in '
-                  'Engineering diagnostics.',
-              Icons.error_outline,
-            ),
+      ScanTerminalState.failed => (
+          'Scan didn’t complete',
+          'The scan stopped before finishing.',
+          Icons.error_outline,
+        ),
       ScanTerminalState.running => ('', '', Icons.info_outline),
     };
     return SurfacePanel(
-      borderColor: color.withValues(alpha: 0.55),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

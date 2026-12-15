@@ -46,7 +46,7 @@ class SettingsScreen extends StatelessWidget {
             AppSpacing.screenMargin,
             8,
             AppSpacing.screenMargin,
-            28,
+            24,
           ),
           children: [
             const SectionHeader('Access & storage'),
@@ -100,11 +100,11 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: AppSpacing.sectionGap),
+            const SizedBox(height: 22),
             const SectionHeader('Diagnostics'),
             const SizedBox(height: AppSpacing.tightGap),
             _diagnosticsRow(),
-            const SizedBox(height: AppSpacing.sectionGap),
+            const SizedBox(height: 22),
             const SectionHeader('Privacy'),
             const SizedBox(height: AppSpacing.tightGap),
             SurfacePanel(
@@ -137,8 +137,8 @@ class SettingsScreen extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: AppColors.surfaceRaised,
                   borderRadius: AppRadius.smallBorder,

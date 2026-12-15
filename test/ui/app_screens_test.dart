@@ -216,10 +216,10 @@ void main() {
       await tester.pump();
 
       expect(find.text('Photo Recovery'), findsOneWidget);
-      expect(find.text('DEVICE ACCESS'), findsOneWidget);
+      expect(find.text('PHOTO ACCESS'), findsOneWidget);
       // Above the fold: assert before scrolling down, because the lazy
       // ListView stops building this section once it leaves the cache.
-      expect(find.text('Full photo access'), findsOneWidget);
+      expect(find.text('Photo access enabled'), findsOneWidget);
       // Compact branded header: Settings gear (diagnostics lives behind
       // it, never as a home shortcut) and the photographic hero artwork.
       expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
@@ -244,12 +244,12 @@ void main() {
     final refresh = controller.refreshCapabilities();
     await tester.pumpWidget(_homeApp(controller));
     await tester.pump();
-    expect(find.text('Checking device access…'), findsOneWidget);
+    expect(find.text('Checking photo access…'), findsOneWidget);
 
     completer.complete(domainSnapshot());
     await refresh;
     await tester.pump();
-    expect(find.text('Full photo access'), findsOneWidget);
+    expect(find.text('Photo access enabled'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -296,6 +296,10 @@ void main() {
       await tester.pump();
 
       expect(find.text('Recovery is under development'), findsOneWidget);
+      expect(
+        find.text('Recovery features are not available in this build yet.'),
+        findsOneWidget,
+      );
       expect(find.text('Stop scan'), findsNothing);
       expect(find.text('Scanning your device…'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -604,6 +608,31 @@ void main() {
     expect(find.text('Photo access denied'), findsOneWidget);
     await _scrollToText(tester, 'Allow photo access');
     expect(find.text('Allow photo access'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('legacy access uses customer wording at home', (tester) async {
+    _setView(tester, const Size(360, 800));
+    final host = _FakeHost()
+      ..capabilitiesResult = domainSnapshot(
+        photoAccess: domain.PhotoAccessState.legacyFullAccess,
+      );
+    final controller = await _loadedController(host);
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: 1.0,
+        home: RecoveryScreen(
+          controller: controller,
+          onOpenSettings: () {},
+          onOpenDiagnostics: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Photo access enabled'), findsOneWidget);
+    expect(find.text('Ready to search accessible photos.'), findsOneWidget);
+    expect(find.textContaining('Legacy'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

@@ -30,9 +30,13 @@ Color terminalStateColor(ScanTerminalState state) => switch (state) {
 
 // -- brand / header ---------------------------------------------------------------
 
-/// Compact app mark: photo glyph in a hairline-bordered raised tile.
+/// Compact app mark: gold photo glyph in a hairline-bordered raised
+/// tile. The tile carries a whisper-quiet diagonal gradient (raised ->
+/// surface) instead of a flat fill, and a stronger hairline than body
+/// panels, so the mark reads as a deliberate brand element at 44dp
+/// without competing with the hero artwork below it.
 class AppLogoMark extends StatelessWidget {
-  const AppLogoMark({super.key, this.size = 42});
+  const AppLogoMark({super.key, this.size = 44});
 
   final double size;
 
@@ -42,14 +46,18 @@ class AppLogoMark extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppColors.surfaceRaised,
-        borderRadius: BorderRadius.circular(size * 0.28),
-        border: Border.all(color: AppColors.border),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.surfaceRaised, AppColors.surface],
+        ),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: AppColors.borderStrong),
       ),
       alignment: Alignment.center,
       child: Icon(
         Icons.photo_library_outlined,
-        size: size * 0.52,
+        size: size * 0.5,
         color: AppColors.gold,
       ),
     );
@@ -78,7 +86,7 @@ class AppHeader extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         const AppLogoMark(),
-        const SizedBox(width: 12),
+        const SizedBox(width: 13),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -90,7 +98,7 @@ class AppHeader extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 1),
+              const SizedBox(height: 2),
               Text(
                 subtitle,
                 style: AppText.subtitle,
@@ -104,14 +112,18 @@ class AppHeader extends StatelessWidget {
           const SizedBox(width: 8),
           IconButton(
             onPressed: onSettings,
-            icon: const Icon(Icons.settings_outlined),
+            icon: const Icon(Icons.settings_outlined, size: 21),
             style: IconButton.styleFrom(
-              backgroundColor: AppColors.surface,
+              backgroundColor: AppColors.surfaceRaised,
               foregroundColor: AppColors.textSecondary,
-              side: const BorderSide(color: AppColors.border),
+              side: const BorderSide(color: AppColors.borderStrong),
               minimumSize: const Size(
                 AppSpacing.minTouchTarget,
                 AppSpacing.minTouchTarget,
+              ),
+              padding: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(13),
               ),
             ),
             tooltip: 'Settings',
@@ -318,8 +330,8 @@ class _ButtonLabel extends StatelessWidget {
   }
 }
 
-/// The one prominent action style (precision blue, minimum 52dp touch
-/// height; grows vertically when its label wraps).
+/// The one prominent action style (emerald, minimum 52dp touch height;
+/// grows vertically when its label wraps).
 class PrimaryButton extends StatelessWidget {
   const PrimaryButton({
     super.key,
@@ -345,7 +357,13 @@ class PrimaryButton extends StatelessWidget {
               color: AppColors.onPrimary,
             ),
           )
-        : _ButtonLabel(label: label, icon: icon, style: AppText.button);
+        : _ButtonLabel(
+            label: label,
+            icon: icon,
+            style: AppText.button,
+            iconSize: 21,
+            gap: 10,
+          );
     return Semantics(
       button: true,
       enabled: onPressed != null && !busy,
@@ -358,10 +376,12 @@ class PrimaryButton extends StatelessWidget {
           disabledBackgroundColor: AppColors.surfaceRaised,
           disabledForegroundColor: AppColors.textMuted,
           elevation: 0,
-          overlayColor: AppColors.primaryPressed.withValues(alpha: 0.22),
+          overlayColor: AppColors.primaryPressed.withValues(alpha: 0.28),
           minimumSize: const Size(double.infinity, AppSpacing.buttonHeight),
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
         ),
         child: child,
       ),
@@ -528,21 +548,21 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 12),
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 58,
-            height: 58,
+            width: 46,
+            height: 46,
             decoration: BoxDecoration(
               color: AppColors.surface,
               shape: BoxShape.circle,
               border: Border.all(color: AppColors.border),
             ),
-            child: Icon(icon, size: 26, color: AppColors.textSecondary),
+            child: Icon(icon, size: 22, color: AppColors.textSecondary),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Text(
             title,
             style: const TextStyle(
@@ -552,7 +572,7 @@ class EmptyState extends StatelessWidget {
             ),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           Text(
             message,
             style: AppText.secondary,
