@@ -20,8 +20,10 @@ and keeps every gate in the permanent ledger.
   `a59378d0db44ab6ebd38aa58db20040b676c486d`.
 - Phase 9 correction:
   `82e3c3dc3aa25462b97b572910585ce8838bb696`.
-- Phase 10 commit hash: fill from the exact local commit created after
-  this report is added; no reset/rebase/discard was performed.
+- Phase 10 implementation commit (this report and deliverables):
+  `5a099b1638dff5cd172fc24b14be61fd38569da9`.
+- Report hash-record follow-up commit: recorded in the final handoff after
+  this file update. No reset/rebase/discard was performed.
 - Remote synchronization: no push or fetch performed for this phase;
   Phase 10 commit remains local. Preserve existing untracked local
   `.dart-tool/`, `.local/`, `pubspec.lock`, and `uploads/` as excluded
