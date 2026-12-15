@@ -61,7 +61,13 @@ internal class ZipPackageInfo(
     val encryptedAny: Boolean = entries.any { it.encrypted }
     val duplicateNameCount: Int = entries.size - entryNames.size
 
-    fun entryNamed(name: String): ZipEntryInfo? = entries.firstOrNull { it.name == name }
+    fun entryNamed(name: String): ZipEntryInfo? {
+        // Ambiguous (duplicated) declared parts resolve to nothing:
+        // verification fails closed rather than picking a winner among
+        // conflicting entries (Phase 6 hostile-archive hardening).
+        val matches = entries.filter { it.name == name }
+        return matches.singleOrNull()
+    }
 }
 
 /** Structural failure of a ZIP package (truncated/corrupt/overflowing). */

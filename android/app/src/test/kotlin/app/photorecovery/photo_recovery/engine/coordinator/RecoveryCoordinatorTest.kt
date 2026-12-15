@@ -10,6 +10,7 @@ import app.photorecovery.photo_recovery.engine.model.FailureReason
 import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.FileFormat
 import app.photorecovery.photo_recovery.engine.model.HashVerificationState
+import app.photorecovery.photo_recovery.engine.model.EvidenceTier
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
 import app.photorecovery.photo_recovery.engine.model.RecoveryClass
 import app.photorecovery.photo_recovery.engine.model.ScanScope
@@ -587,11 +588,13 @@ class RecoveryCoordinatorTest {
                     TestFixtures.candidate(
                         candidateId = "trash-1",
                         sha256 = sha,
+                        evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
                         recoveryClass = RecoveryClass.VERIFIED_DELETED,
                     ),
                     TestFixtures.candidate(
                         candidateId = "trash-2",
                         sha256 = sha,
+                        evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
                         recoveryClass = RecoveryClass.VERIFIED_DELETED,
                     ),
                 ),
@@ -710,9 +713,13 @@ class RecoveryCoordinatorTest {
         val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
         testScheduler.advanceUntilIdle()
 
-        val stored = harness.store.candidates(sessionId)
-        assertEquals(1, stored.size)
-        assertEquals(RecoveryClass.EXISTING_MEDIA, stored.single().recoveryClass)
+        // Phase 6: classifier labelling alone no longer publishes. The
+        // centralized publication gate refuses EXISTING_MEDIA before
+        // the candidate store and counts the refusal precisely on the
+        // source outcome.
+        assertEquals(0, harness.store.candidates(sessionId).size)
+        val terminal = harness.listener.terminated.single()
+        assertEquals(1, terminal.sources.single().publicationGateRejections)
     }
 
     @Test

@@ -137,9 +137,18 @@ void main() {
 
           messagingArtifactsValidated: 0,
           backupArtifactsValidated: 0,
-          removableVolumeFilesInspected: 0, encryptedFileCount: 0, unsupportedFormatCount: 0,        ),
+          removableVolumeFilesInspected: 0,
+          encryptedFileCount: 0,
+          unsupportedFormatCount: 0,
+          publicationGateRejections: 7,
+          insufficientProvenanceRejections: 2,
+          staleCandidateRejections: 1,
+        ),
       );
       expect(outcome.deferredHashCount, 4);
+      expect(outcome.publicationGateRejections, 7);
+      expect(outcome.insufficientProvenanceRejections, 2);
+      expect(outcome.staleCandidateRejections, 1);
     });
   });
 }

@@ -12,6 +12,12 @@ are continuous implementation without intermediate execution testing; Phase 10 i
 consolidated recovery-engine verification; Phases 11–14 are continuous implementation;
 Phase 15 is final comprehensive verification and release preparation. A permanent
 verification ledger (MILESTONE_1_VERIFICATION_PLAN.md §7) records every outstanding check.
+v1.4 (2026-12-14) — owner-authorized continuous implementation of all remaining phases
+(Phase 6 brief; rule 4A rewritten): the pre-Phase-6 APK-compilation gate is
+owner-deferred; execution-based verification is deferred to the final consolidated
+verification stage; Phase 10 prepares benchmarking/device-validation infrastructure
+without executing deferred tests; Phase 15 completes release preparation and actual
+release remains prohibited until final verification succeeds.
 All other rules unchanged and binding.
 
 ## 1. Phase & execution discipline
@@ -24,20 +30,25 @@ All other rules unchanged and binding.
    `NOT EXECUTED — RESERVED FOR PROJECT OWNER`.
 4. Never claim a result (pass, metric, recovery rate, screenshot) that was not actually produced
    by the owner’s run or a cited official source. “Should work” is not evidence.
-4A. **Revised verification workflow (owner-approved 2026-12-14; supersedes the v1.2
-   milestone-after-5A gate).** Execution-based verification is consolidated into two
-   owner-run milestones so implementation is not interrupted: **Phase 10** (consolidated
-   recovery-engine verification — builds, analysis, the full Flutter/Kotlin suites,
-   integration checks and the physical-device matrix for everything implemented through
-   Phase 9) and **Phase 15** (final comprehensive verification and release preparation).
-   Phases 6–9 and 11–14 are continuous-implementation phases with **no intermediate
-   execution-based testing**. The current checkpoint (end of Milestone 1 corrections) is
-   source corrections plus the owner's APK compilation check. Every outstanding Flutter,
-   Kotlin, integration and physical-device check is recorded in the **permanent
-   verification ledger** (`docs/MILESTONE_1_VERIFICATION_PLAN.md` §7); ledger entries move
-   only on owner-reported evidence. **Deferred is never passed:** no report, commit
-   message or conversation may represent deferred checks as run or green, and
-   agent-authored tests remain labelled NOT EXECUTED until the owner runs them.
+4A. **Continuous implementation workflow (owner-approved 2026-12-14, Phase 6 brief;
+   supersedes the v1.3 checkpoint wording).** The owner authorizes continuous
+   implementation of all remaining production phases before execution-based
+   verification. The previous requirement of a successful APK compilation before
+   Phase 6 is **deferred by owner decision** (native compilation corrections are
+   preserved in commit `6d3ef5b`; no local work is discarded, reset or overwritten).
+   Workflow, one phase at a time: implement; comprehensive source-level inspections;
+   prepare meaningful regression tests without executing them; separate implementation
+   commits; a detailed completion report; then wait for the next phase authorization.
+   Execution-based verification (analysis, unit tests, builds, emulator/device runs,
+   benchmarks, CI) is deferred to the final consolidated verification stage and remains
+   **reserved for the project owner**. **Phase 10** prepares the complete benchmarking
+   infrastructure, fixtures, protocols and device-validation tools **without executing
+   the deferred tests**. **Phase 15** completes release preparation; actual release
+   remains **prohibited until final verification succeeds**. Every outstanding check
+   lives in the **permanent verification ledger** (`docs/MILESTONE_1_VERIFICATION_PLAN.md`
+   §7) and moves only on owner-reported evidence. **Deferred is never passed:** no
+   report, commit message or conversation may represent deferred checks as run or
+   green, and agent-authored tests remain labelled NOT EXECUTED until the owner runs them.
 
 ## 2. Truth rules (anti-fake charter)
 5. Maximum genuine recovery; **zero misleading results**. Existing/active files of any

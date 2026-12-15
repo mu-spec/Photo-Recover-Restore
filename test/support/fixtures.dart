@@ -277,6 +277,10 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
   int removableVolumeFilesInspected = 0,
   int encryptedFileCount = 0,
   int unsupportedFormatCount = 0,
+  // Phase 6 publication-gate counters (contract v9).
+  int publicationGateRejections = 0,
+  int insufficientProvenanceRejections = 0,
+  int staleCandidateRejections = 0,
 }) {
   return bridge.DiagnosticsDto(
     sessionId: kSessionId,
@@ -324,6 +328,9 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
     removableVolumeFilesInspected: removableVolumeFilesInspected,
     encryptedFileCount: encryptedFileCount,
     unsupportedFormatCount: unsupportedFormatCount,
+    publicationGateRejections: publicationGateRejections,
+    insufficientProvenanceRejections: insufficientProvenanceRejections,
+    staleCandidateRejections: staleCandidateRejections,
     verifiedHashCount: verifiedHashCount,
   );
 }

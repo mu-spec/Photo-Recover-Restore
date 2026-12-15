@@ -191,7 +191,13 @@ Future<void> _injectTerminated(String sessionId) async {
 
       messagingArtifactsValidated: 0,
       backupArtifactsValidated: 0,
-      removableVolumeFilesInspected: 0, encryptedFileCount: 0, unsupportedFormatCount: 0,      verifiedHashCount: 0,
+      removableVolumeFilesInspected: 0,
+      encryptedFileCount: 0,
+      unsupportedFormatCount: 0,
+      verifiedHashCount: 0,
+      publicationGateRejections: 0,
+      insufficientProvenanceRejections: 0,
+      staleCandidateRejections: 0,
     ),
   ]);
   await messenger.handlePlatformMessage(

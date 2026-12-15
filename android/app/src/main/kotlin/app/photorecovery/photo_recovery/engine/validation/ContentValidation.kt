@@ -225,10 +225,34 @@ class AndroidCandidateContentValidator(context: Context) :
             opener = ContentOpener { locatorUri ->
                 context.applicationContext.contentResolver.openInputStream(Uri.parse(locatorUri))
             },
+            // Streaming ImageDecoder source over the authorized content
+            // URI (invoked only from the API 28+ HEIF/AVIF branch): the
+            // decoder reads through the provider with bounded memory
+            // instead of copying whole files into a byte array (§15).
+            streamingSource = { locatorUri ->
+                try {
+                    val uri = Uri.parse(locatorUri)
+                    if (uri.scheme == "content") {
+                        ImageDecoder.createSource(
+                            uri,
+                            context.applicationContext.contentResolver,
+                        )
+                    } else {
+                        null
+                    }
+                } catch (e: Exception) {
+                    null
+                }
+            },
         ),
     )
 
-private const val MAX_DECODER_SOURCE_BYTES = 256 * 1024 * 1024
+/** Conservative cap for the last-resort in-memory ImageDecoder
+ * source (§15): a fixed limit alone is not memory safety on
+ * low-memory devices, so the streaming URI/file source is preferred
+ * and this copy path fails closed past 32 MiB rather than risking the
+ * process on arbitrarily large allocations. */
+private const val MAX_DECODER_SOURCE_BYTES = 32 * 1024 * 1024
 
 /** Reads [input] fully but fails (null) past [maxBytes] instead of allocating without bound. */
 private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {
@@ -254,6 +278,13 @@ private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {
  */
 class AndroidDecodeProber(
     private val opener: ContentOpener,
+    /**
+     * Optional streaming [ImageDecoder.Source] factory (authorized
+     * content URI or file). Preferred over copying bytes into memory;
+     * null falls back to the strictly bounded buffer path. Invoked
+     * only from the API 28+ HEIF/AVIF branch.
+     */
+    private val streamingSource: ((String) -> ImageDecoder.Source?)? = null,
 ) : DecodeProber {
 
     override fun probe(locatorUri: String, header: ParsedHeader?): DecodeProbeResult {
@@ -315,16 +346,7 @@ class AndroidDecodeProber(
             (format == ImageFormat.HEIF || format == ImageFormat.AVIF)
         ) {
             return try {
-                val source = opener.open(locatorUri)?.use { input ->
-                    // ImageDecoder has no InputStream source overload.
-                    // This fallback (the streaming BitmapFactory path
-                    // above already failed) copies a strictly bounded
-                    // byte buffer and fails closed beyond the cap
-                    // instead of materialising an arbitrarily large
-                    // file in memory.
-                    val bytes = readBoundedBytes(input, MAX_DECODER_SOURCE_BYTES)
-                        ?: return DecodeProbeResult(success = false, format = format)
-                    val decoderSource = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+                fun decodeWith(decoderSource: ImageDecoder.Source): DecodeProbeResult {
                     var decodedWidth = 0
                     var decodedHeight = 0
                     val bitmap = ImageDecoder.decodeBitmap(decoderSource) { decoder, info, _ ->
@@ -347,9 +369,26 @@ class AndroidDecodeProber(
                         DecodeProbeResult(success = false, format = format)
                     }
                     bitmap.recycle()
-                    result
+                    return result
                 }
-                source ?: DecodeProbeResult(success = false, format = format)
+                // Prefer the streaming source (authorized content URI /
+                // file): the decoder reads through the provider/file
+                // with bounded memory regardless of file size (§15).
+                // ImageDecoder has no InputStream source overload, so
+                // the fallback copies a strictly bounded byte buffer
+                // and fails closed beyond the conservative cap.
+                val streamed = streamingSource?.invoke(locatorUri)
+                    ?.let { decodeWith(it) }
+                if (streamed != null) {
+                    streamed
+                } else {
+                    val source = opener.open(locatorUri)?.use { input ->
+                        val bytes = readBoundedBytes(input, MAX_DECODER_SOURCE_BYTES)
+                            ?: return DecodeProbeResult(success = false, format = format)
+                        decodeWith(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+                    }
+                    source ?: DecodeProbeResult(success = false, format = format)
+                }
             } catch (e: OutOfMemoryError) {
                 DecodeProbeResult(success = false, format = format)
             } catch (e: Exception) {

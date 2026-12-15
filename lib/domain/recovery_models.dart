@@ -761,6 +761,9 @@ class SourceOutcome {
     // Phase 5A document/archive accounting.
     this.encryptedFileCount = 0,
     this.unsupportedFormatCount = 0,
+    this.publicationGateRejections = 0,
+    this.insufficientProvenanceRejections = 0,
+    this.staleCandidateRejections = 0,
   });
 
   factory SourceOutcome.fromDto(bridge.SourceOutcomeDto dto) => SourceOutcome(
@@ -800,6 +803,10 @@ class SourceOutcome {
         removableVolumeFilesInspected: dto.removableVolumeFilesInspected,
         encryptedFileCount: dto.encryptedFileCount,
         unsupportedFormatCount: dto.unsupportedFormatCount,
+        publicationGateRejections: dto.publicationGateRejections,
+        insufficientProvenanceRejections:
+            dto.insufficientProvenanceRejections,
+        staleCandidateRejections: dto.staleCandidateRejections,
       );
 
   final String sessionId;
@@ -889,6 +896,16 @@ class SourceOutcome {
   final int encryptedFileCount;
   /// Files rejected as unsupported formats (Phase 5A).
   final int unsupportedFormatCount;
+
+  /// Candidates the emitting source produced but the centralized
+  /// Phase 6 publication gate refused to publish (contract v9).
+  final int publicationGateRejections;
+
+  /// Gate rejections for incoherent evidence/class/hash/format claims.
+  final int insufficientProvenanceRejections;
+
+  /// Gate rejections for stale identity (session/hash mismatch).
+  final int staleCandidateRejections;
 }
 
 class Diagnostics {
@@ -942,6 +959,9 @@ class Diagnostics {
     // Phase 5A aggregated document/archive accounting.
     this.encryptedFileCount = 0,
     this.unsupportedFormatCount = 0,
+    this.publicationGateRejections = 0,
+    this.insufficientProvenanceRejections = 0,
+    this.staleCandidateRejections = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -990,6 +1010,10 @@ class Diagnostics {
         removableVolumeFilesInspected: dto.removableVolumeFilesInspected,
         encryptedFileCount: dto.encryptedFileCount,
         unsupportedFormatCount: dto.unsupportedFormatCount,
+        publicationGateRejections: dto.publicationGateRejections,
+        insufficientProvenanceRejections:
+            dto.insufficientProvenanceRejections,
+        staleCandidateRejections: dto.staleCandidateRejections,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1091,6 +1115,16 @@ class Diagnostics {
   final int encryptedFileCount;
   /// Files rejected as unsupported formats (Phase 5A).
   final int unsupportedFormatCount;
+
+  /// Candidates the emitting source produced but the centralized
+  /// Phase 6 publication gate refused to publish (contract v9).
+  final int publicationGateRejections;
+
+  /// Gate rejections for incoherent evidence/class/hash/format claims.
+  final int insufficientProvenanceRejections;
+
+  /// Gate rejections for stale identity (session/hash mismatch).
+  final int staleCandidateRejections;
 
   /// Per-category counts (terminal only; empty while running).
   final List<CategoryCount> categoryCounts;
@@ -1348,6 +1382,9 @@ class ScanTerminatedEvent extends RecoveryEvent {
     // Phase 5A aggregated document/archive accounting.
     this.encryptedFileCount = 0,
     this.unsupportedFormatCount = 0,
+    this.publicationGateRejections = 0,
+    this.insufficientProvenanceRejections = 0,
+    this.staleCandidateRejections = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -1393,6 +1430,10 @@ class ScanTerminatedEvent extends RecoveryEvent {
         removableVolumeFilesInspected: dto.removableVolumeFilesInspected,
         encryptedFileCount: dto.encryptedFileCount,
         unsupportedFormatCount: dto.unsupportedFormatCount,
+        publicationGateRejections: dto.publicationGateRejections,
+        insufficientProvenanceRejections:
+            dto.insufficientProvenanceRejections,
+        staleCandidateRejections: dto.staleCandidateRejections,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1486,6 +1527,16 @@ class ScanTerminatedEvent extends RecoveryEvent {
   final int encryptedFileCount;
   /// Files rejected as unsupported formats (Phase 5A).
   final int unsupportedFormatCount;
+
+  /// Candidates the emitting source produced but the centralized
+  /// Phase 6 publication gate refused to publish (contract v9).
+  final int publicationGateRejections;
+
+  /// Gate rejections for incoherent evidence/class/hash/format claims.
+  final int insufficientProvenanceRejections;
+
+  /// Gate rejections for stale identity (session/hash mismatch).
+  final int staleCandidateRejections;
 
   /// Per-category counts at termination (mirrors Diagnostics).
   final List<CategoryCount> categoryCounts;

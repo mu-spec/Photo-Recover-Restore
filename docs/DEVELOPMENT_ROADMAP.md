@@ -3,8 +3,9 @@
 > **17 phases numbered 0–16, executed in order, each behind an entry/exit gate.**
 > Phase 0 complete; **Phase 1 complete (foundation implemented)**; **Phase 2 implemented in
 > source (E1 photo trash engine)**. **Owner-approved workflow (2026-12-14, GLOBAL rules v1.3
-> rule 4A):** execution verification is consolidated into **Phase 10** (recovery-engine
-> verification for Phases 1–9) and **Phase 15** (final comprehensive verification + release).
+> rule 4A, rev. v1.4):** continuous implementation is owner-authorized; execution
+> verification is deferred to the final consolidated stage (**Phase 15**). **Phase 10**
+> prepares benchmarking/device-validation infrastructure without executing deferred tests.
 > Phases 6–9 and 11–14 run continuous implementation with no intermediate execution testing;
 > the current checkpoint is Milestone 1 source corrections + the owner APK compilation check.
 > Every outstanding check lives in the permanent verification ledger
@@ -137,12 +138,15 @@ history, partial-failure reporting. System-trash items are un-trashed in place (
 Profile on Tier-A + low-end (E-09): concurrency tuning, hash-cache strategy, IO scheduling,
 carving caps — never by silent truncation. **Gate:** §11 budgets met or formally revised with evidence.
 
-## Phase 10 — Consolidated recovery-engine verification & scientific validation
-Owner-run consolidated verification of everything implemented in Phases 1–9: builds (APK/AAB),
-analysis, full Flutter + Kotlin suites, bridge integration, and the physical-device matrix —
-clearing the verification ledger (MILESTONE_1_VERIFICATION_PLAN.md §7) for those phases.
-Then the full E-01…E-12 scientific campaign incl. E-11 same-device rival comparison.
-Downgrade any failed technique in the matrix. **Gate:** validation-plan exit criteria + ledger cleared for Phases 1–9.
+## Phase 10 — Benchmarking & device-validation infrastructure preparation (no execution)
+Prepare the complete benchmarking infrastructure, fixtures, protocols and
+device-validation tools for everything implemented in Phases 1–9 — builds (APK/AAB),
+analysis, full Flutter + Kotlin suites, bridge integration, the physical-device matrix
+and the E-01…E-12 scientific campaign incl. E-11 same-device rival comparison —
+**without executing the deferred tests** (owner Phase 6 brief; rules v1.4). Execution
+itself is deferred to the Phase 15 final consolidated verification; Phase 10 clears
+nothing in the ledger. **Gate:** infrastructure complete and reviewed; no deferred
+check represented as passed.
 
 ## Phase 11 — Ultra-premium visual identity
 Identity board (palette/typography/icons/artwork per standards §2) as production assets.
@@ -167,7 +171,7 @@ Owner-run final comprehensive verification of the complete product (all phases):
 analysis, complete test suites, device matrix, security/policy audits — ledger fully cleared.
 Then targetSdk 36 final verification, ABI/16 KB checks, signed AAB, listing (real screenshots
 only), internal→closed→production rollout. Annual API bump becomes a standing task.
-**All release operations owner-executed.**
+**All release operations owner-executed. Actual release is prohibited until final verification succeeds** (rules v1.4); release preparation alone never implies verification passed.
 
 ## Phase 16 — Advanced raw USB SD recovery *(conditional research phase)*
 **Conditionally feasible through authorised USB Host communication** — distinct from inaccessible
@@ -187,4 +191,4 @@ product only if a legitimate, Play-compliant path exists. T-25 remains CONDITION
 - Any scope addition (vault, ads, accounts, network) requires a PRD amendment — silently never.
   (Multi-category expansion itself was effected by the owner-approved PRD §13A amendment, 2026-12-14.)
 - “NOT EXECUTED — RESERVED FOR PROJECT OWNER” marks every build/test/device claim until the owner reports otherwise.
-- Verification workflow (owner-approved 2026-12-14, rules v1.3): checkpoint = Milestone 1 source corrections + owner APK compilation check; Phases 6–9 and 11–14 are continuous implementation without intermediate execution testing; Phase 10 is consolidated recovery-engine verification; Phase 15 is final comprehensive verification + release. All outstanding checks live in the permanent verification ledger and are never represented as passed.
+- Verification workflow (owner-approved 2026-12-14, rules v1.4): continuous implementation of all remaining phases is authorized; the pre-Phase-6 APK-compilation gate is owner-deferred (corrections preserved in commit `6d3ef5b`); one phase at a time with source inspections, prepared-not-executed tests, separate commits and detailed reports; execution verification deferred to the final consolidated stage (Phase 15); Phase 10 prepares infrastructure without executing; actual release prohibited until final verification succeeds. All outstanding checks live in the permanent verification ledger and are never represented as passed.

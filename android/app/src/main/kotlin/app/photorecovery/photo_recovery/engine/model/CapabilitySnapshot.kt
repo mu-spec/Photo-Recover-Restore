@@ -1,10 +1,9 @@
 package app.photorecovery.photo_recovery.engine.model
 
-/** Bridge/model contract version (v6 in Phase 4A: per-category media
- * access states, video/audio trash engines, lazy-hash states, audio
- * playback). Bump only with a schema change (see
- * pigeons/recovery_api.dart). */
-const val RECOVERY_CONTRACT_VERSION: Int = 8
+/** Bridge/model contract version (v9 in Phase 6: centralized
+ * publication-gate counters on source outcomes/diagnostics/termination).
+ * Bump only with a schema change (see pigeons/recovery_api.dart). */
+const val RECOVERY_CONTRACT_VERSION: Int = 9
 
 /**
  * Immutable snapshot of *authorised* access at a moment in time.

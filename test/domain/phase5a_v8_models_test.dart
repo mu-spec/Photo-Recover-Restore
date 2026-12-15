@@ -11,7 +11,7 @@ import '../support/fixtures.dart';
 void main() {
   group('Phase 5A v8 domain mapping', () {
     test('contract version is 8 and agrees with the bridge', () {
-      expect(domain.recoveryContractVersion, 8);
+      expect(domain.recoveryContractVersion, 9);
       expect(domain.recoveryContractVersion, bridge.recoveryContractVersion);
     });
 

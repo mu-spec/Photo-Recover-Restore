@@ -322,6 +322,10 @@ class RecoveryCoordinator(
         }
 
         val emitted = AtomicInteger(0)
+        // Phase 6 centralized publication-gate accounting (contract v9).
+        val gateRejections = AtomicInteger(0)
+        val insufficientProvenanceRejections = AtomicInteger(0)
+        val staleCandidateRejections = AtomicInteger(0)
         val pendingBatch = mutableListOf<RecoveryCandidate>()
         val batchLock = Any()
 
@@ -379,18 +383,41 @@ class RecoveryCoordinator(
                     validated,
                     classificationContextProvider(),
                 )
-                candidateStore.add(classified)
-                emitted.incrementAndGet()
-                val shouldFlush = synchronized(batchLock) {
-                    pendingBatch += classified
-                    pendingBatch.size >= batchSize
+                // Phase 6 centralized publication gate: no source claim
+                // reaches the candidate store or customer-facing batches
+                // unless it passes common anti-fake coherence rules.
+                // Rejections are counted precisely (never double-counted
+                // against the sources' own pre-emission lane counters).
+                when (val verdict = PublicationGate.evaluate(classified, session.sessionId)) {
+                    is PublicationVerdict.Accepted -> {
+                        candidateStore.add(verdict.candidate)
+                        emitted.incrementAndGet()
+                        val shouldFlush = synchronized(batchLock) {
+                            pendingBatch += verdict.candidate
+                            pendingBatch.size >= batchSize
+                        }
+                        if (shouldFlush) flushBatch()
+                    }
+                    is PublicationVerdict.Rejected -> {
+                        gateRejections.incrementAndGet()
+                        when (verdict.reason) {
+                            PublicationRejection.INSUFFICIENT_PROVENANCE ->
+                                insufficientProvenanceRejections.incrementAndGet()
+                            PublicationRejection.STALE_CANDIDATE ->
+                                staleCandidateRejections.incrementAndGet()
+                            else -> Unit
+                        }
+                    }
                 }
-                if (shouldFlush) flushBatch()
             }
             flushBatch()
             outcome.copy(
                 sessionId = session.sessionId,
                 candidatesEmitted = emitted.get(),
+                publicationGateRejections = gateRejections.get(),
+                insufficientProvenanceRejections =
+                    insufficientProvenanceRejections.get(),
+                staleCandidateRejections = staleCandidateRejections.get(),
             )
         } catch (e: CancellationException) {
             flushBatchQuietly(pendingBatch, batchLock, session, droppedBatches)
@@ -584,6 +611,13 @@ class RecoveryCoordinator(
             encryptedFileCount = orderedOutcomes.sumOf { it.encryptedFileCount },
             unsupportedFormatCount =
                 orderedOutcomes.sumOf { it.unsupportedFormatCount },
+            // Phase 6 gate accounting aggregated from source outcomes.
+            publicationGateRejections =
+                orderedOutcomes.sumOf { it.publicationGateRejections },
+            insufficientProvenanceRejections =
+                orderedOutcomes.sumOf { it.insufficientProvenanceRejections },
+            staleCandidateRejections =
+                orderedOutcomes.sumOf { it.staleCandidateRejections },
         )
         diagnosticsBySession[session.sessionId] = diagnostics
         // Exactly-one terminal transition; stale duplicate finishes are no-ops.
@@ -642,6 +676,10 @@ class RecoveryCoordinator(
                         diagnostics.removableVolumeFilesInspected,
                     encryptedFileCount = diagnostics.encryptedFileCount,
                     unsupportedFormatCount = diagnostics.unsupportedFormatCount,
+                    publicationGateRejections = diagnostics.publicationGateRejections,
+                    insufficientProvenanceRejections =
+                        diagnostics.insufficientProvenanceRejections,
+                    staleCandidateRejections = diagnostics.staleCandidateRejections,
                 ),
             )
         }

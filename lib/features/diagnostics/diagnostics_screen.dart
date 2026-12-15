@@ -429,7 +429,10 @@ class DiagnosticsScreen extends StatelessWidget {
               'backupCopies=${outcome.backupArtifactsValidated} '
               'removableFiles=${outcome.removableVolumeFilesInspected} '
               'encrypted=${outcome.encryptedFileCount} '
-              'unsupported=${outcome.unsupportedFormatCount}',
+              'unsupported=${outcome.unsupportedFormatCount} '
+              'gateRejected=${outcome.publicationGateRejections} '
+              'insufficientProvenance=${outcome.insufficientProvenanceRejections} '
+              'stale=${outcome.staleCandidateRejections}',
               style: AppText.technical,
             ),
             const SizedBox(height: 4),
@@ -608,6 +611,18 @@ class DiagnosticsScreen extends StatelessWidget {
           InfoRow(
             label: 'Unsupported formats rejected',
             value: '${diag.unsupportedFormatCount}',
+          ),
+          InfoRow(
+            label: 'Publication gate rejections',
+            value: '${diag.publicationGateRejections}',
+          ),
+          InfoRow(
+            label: 'Insufficient provenance rejections',
+            value: '${diag.insufficientProvenanceRejections}',
+          ),
+          InfoRow(
+            label: 'Stale candidate rejections',
+            value: '${diag.staleCandidateRejections}',
           ),
           InfoRow(
             label: 'Published candidates',

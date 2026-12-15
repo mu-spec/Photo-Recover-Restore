@@ -156,7 +156,13 @@ void main() {
 
           messagingArtifactsValidated: 0,
           backupArtifactsValidated: 0,
-          removableVolumeFilesInspected: 0, encryptedFileCount: 0, unsupportedFormatCount: 0,          verifiedHashCount: 0,
+          removableVolumeFilesInspected: 0,
+          encryptedFileCount: 0,
+          unsupportedFormatCount: 0,
+          verifiedHashCount: 0,
+          publicationGateRejections: 0,
+          insufficientProvenanceRejections: 0,
+          staleCandidateRejections: 0,
           categoryCounts: [
             bridge.CategoryCountDto(
               category: bridge.FileCategory.photo,

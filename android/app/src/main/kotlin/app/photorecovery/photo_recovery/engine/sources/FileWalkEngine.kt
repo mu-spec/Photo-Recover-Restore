@@ -1,6 +1,7 @@
 package app.photorecovery.photo_recovery.engine.sources
 
 import android.content.Context
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -213,7 +214,20 @@ object FileStreamOpener : ContentOpener {
 fun filePathContentValidator(): CandidateContentValidator =
     ResolverCandidateContentValidator(
         opener = FileStreamOpener,
-        prober = AndroidDecodeProber(FileStreamOpener),
+        prober = AndroidDecodeProber(
+            opener = FileStreamOpener,
+            // Streaming file source (invoked only from the API 28+
+            // HEIF/AVIF branch): the decoder reads the file directly
+            // instead of copying it into memory (§15).
+            streamingSource = { locatorUri ->
+                try {
+                    val file = File(locatorUri)
+                    if (file.isFile) ImageDecoder.createSource(file) else null
+                } catch (e: Exception) {
+                    null
+                }
+            },
+        ),
     )
 
 /**

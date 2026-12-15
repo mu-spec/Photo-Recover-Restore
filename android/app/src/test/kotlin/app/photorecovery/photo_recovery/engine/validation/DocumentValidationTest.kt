@@ -321,4 +321,66 @@ class DocumentValidationTest {
                 FileFormat.SEVEN_ZIP !in arch.supportedFormats,
         )
     }
+
+    // -- PDF page-count measurement (Phase 6 §10) -----------------------------
+
+    /**
+     * PDF whose Pages dictionary sits between two 700KB comment pads:
+     * beyond any head/tail capture window, so only a complete scan can
+     * measure its written /Count. Xref offsets remain exact.
+     */
+    private fun pdfWithPaddedPages(pages: Int, withCount: Boolean = true): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write("%PDF-1.4\n".toByteArray(Charsets.US_ASCII))
+        val pad = ByteArray(700_000) { 'a'.code.toByte() }
+        out.write(byteArrayOf('%'.code.toByte()))
+        out.write(pad)
+        out.write(byteArrayOf('\n'.code.toByte()))
+        var pos = 9 + 1 + pad.size + 1
+        val countPart = if (withCount) " /Count $pages" else ""
+        val objects = listOf(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids []$countPart >>",
+        )
+        val offsets = mutableListOf<Int>()
+        objects.forEachIndexed { idx, body ->
+            offsets += pos
+            val header = "${idx + 1} 0 obj\n".toByteArray(Charsets.US_ASCII)
+            val bodyBytes = body.toByteArray(Charsets.US_ASCII)
+            out.write(header)
+            out.write(bodyBytes)
+            out.write("\nendobj\n".toByteArray(Charsets.US_ASCII))
+            pos += header.size + bodyBytes.size + 8
+        }
+        out.write(byteArrayOf('%'.code.toByte()))
+        out.write(pad)
+        out.write(byteArrayOf('\n'.code.toByte()))
+        pos += 1 + pad.size + 1
+        val xrefPos = pos
+        val sb = StringBuilder("xref\n0 ${objects.size + 1}\n")
+        sb.append("0000000000 65535 f \n")
+        offsets.forEach { sb.append("${it.toString().padStart(10, '0')} 00000 n \n") }
+        sb.append("trailer\n<< /Size ${objects.size + 1} >>\n")
+        sb.append("startxref\n$xrefPos\n%%EOF\n")
+        out.write(sb.toString().toByteArray(Charsets.US_ASCII))
+        return out.toByteArray()
+    }
+
+    @Test
+    fun pdfPageCountMeasuredOverCompleteScan() {
+        // The written /Count is beyond every capture window: a partial
+        // inference would report null (or worse, a subtree count). The
+        // complete bounded scan measures the root total exactly.
+        val r = validator(pdfWithPaddedPages(pages = 7)).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(7, r.pageCount)
+    }
+
+    @Test
+    fun pdfWithoutWrittenCountReportsNullPageCount() {
+        val r = validator(pdfWithPaddedPages(pages = 7, withCount = false))
+            .validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(null, r.pageCount)
+    }
 }

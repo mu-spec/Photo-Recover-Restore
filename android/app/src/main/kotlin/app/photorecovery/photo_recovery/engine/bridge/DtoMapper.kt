@@ -413,6 +413,9 @@ internal fun SourceOutcome.toDto(): SourceOutcomeDto = SourceOutcomeDto(
         backupArtifactsValidated = backupArtifactsValidated.toLong(),
         removableVolumeFilesInspected = removableVolumeFilesInspected.toLong(),
         encryptedFileCount = encryptedFileCount.toLong(),
+        publicationGateRejections = publicationGateRejections.toLong(),
+        insufficientProvenanceRejections = insufficientProvenanceRejections.toLong(),
+        staleCandidateRejections = staleCandidateRejections.toLong(),
         unsupportedFormatCount = unsupportedFormatCount.toLong(),
 
 )
@@ -466,6 +469,9 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
         backupArtifactsValidated = backupArtifactsValidated.toLong(),
         removableVolumeFilesInspected = removableVolumeFilesInspected.toLong(),
         encryptedFileCount = encryptedFileCount.toLong(),
+        publicationGateRejections = publicationGateRejections.toLong(),
+        insufficientProvenanceRejections = insufficientProvenanceRejections.toLong(),
+        staleCandidateRejections = staleCandidateRejections.toLong(),
         unsupportedFormatCount = unsupportedFormatCount.toLong(),
 
 )
@@ -515,6 +521,9 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
         backupArtifactsValidated = backupArtifactsValidated.toLong(),
         removableVolumeFilesInspected = removableVolumeFilesInspected.toLong(),
         encryptedFileCount = encryptedFileCount.toLong(),
+        publicationGateRejections = publicationGateRejections.toLong(),
+        insufficientProvenanceRejections = insufficientProvenanceRejections.toLong(),
+        staleCandidateRejections = staleCandidateRejections.toLong(),
         unsupportedFormatCount = unsupportedFormatCount.toLong(),
 
 )

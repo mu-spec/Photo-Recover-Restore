@@ -108,6 +108,18 @@ data class ScanTerminatedEvent(
     // Phase 5A aggregated document/archive accounting (contract v8).
     val encryptedFileCount: Int = 0,
     val unsupportedFormatCount: Int = 0,
+    // Phase 6 publication-gate accounting (contract v9). Precise
+    // meanings: candidates an emitted source produced but the
+    // centralized PublicationGate refused to publish. Sources count
+    // their own pre-emission rejections in their lane counters; gate
+    // counters count only post-classification refusals, so no event is
+    // ever double-counted across layers.
+    /** Emitted candidates rejected by the centralized publication gate. */
+    val publicationGateRejections: Int = 0,
+    /** Gate rejections: evidence/class/hash/format fields incoherent. */
+    val insufficientProvenanceRejections: Int = 0,
+    /** Gate rejections: stale identity (session mismatch or hash mismatch). */
+    val staleCandidateRejections: Int = 0,
 ) : RecoveryEvent
 
 /** Genuine per-category accounting derived from the retained candidate
@@ -196,6 +208,18 @@ data class SourceOutcome(
     val encryptedFileCount: Int = 0,
     /** Files rejected because no validator supports their format. */
     val unsupportedFormatCount: Int = 0,
+    // Phase 6 publication-gate accounting (contract v9). Precise
+    // meanings: candidates an emitted source produced but the
+    // centralized PublicationGate refused to publish. Sources count
+    // their own pre-emission rejections in their lane counters; gate
+    // counters count only post-classification refusals, so no event is
+    // ever double-counted across layers.
+    /** Emitted candidates rejected by the centralized publication gate. */
+    val publicationGateRejections: Int = 0,
+    /** Gate rejections: evidence/class/hash/format fields incoherent. */
+    val insufficientProvenanceRejections: Int = 0,
+    /** Gate rejections: stale identity (session mismatch or hash mismatch). */
+    val staleCandidateRejections: Int = 0,
 )
 
 /** Immutable per-session diagnostics snapshot (on-device only). */
@@ -273,4 +297,16 @@ data class RecoveryDiagnostics(
     // Phase 5A aggregated document/archive accounting (contract v8).
     val encryptedFileCount: Int = 0,
     val unsupportedFormatCount: Int = 0,
+    // Phase 6 publication-gate accounting (contract v9). Precise
+    // meanings: candidates an emitted source produced but the
+    // centralized PublicationGate refused to publish. Sources count
+    // their own pre-emission rejections in their lane counters; gate
+    // counters count only post-classification refusals, so no event is
+    // ever double-counted across layers.
+    /** Emitted candidates rejected by the centralized publication gate. */
+    val publicationGateRejections: Int = 0,
+    /** Gate rejections: evidence/class/hash/format fields incoherent. */
+    val insufficientProvenanceRejections: Int = 0,
+    /** Gate rejections: stale identity (session mismatch or hash mismatch). */
+    val staleCandidateRejections: Int = 0,
 )

@@ -159,35 +159,78 @@ class DocumentContentValidator(
 
         val encrypted = tailText.contains("/Encrypt")
 
-        // Page count: an explicit /Count beside a /Pages node (uncompressed
-        // dictionaries only — compressed object streams hide theirs, and
-        // we never guess a number that is not written in the file).
-        val pageCount = pageCountFrom(head, tail)
+        // Page count (§10): the explicit /Count written beside a
+        // /Type/Pages node, measured over a complete bounded streaming
+        // scan of the file — never inferred from head/tail windows,
+        // which can miss the root Pages node or mistake a subtree
+        // count for the total. Incomplete scans report null honestly.
+        val pageCount = pageCountFromStream(locatorUri, sizeBytes)
 
         return valid(FileFormat.PDF, pageCount, encrypted)
     }
 
-    private fun pageCountFrom(head: ByteArray, tail: ByteArray): Int? {
+    /**
+     * Genuine page count from actual bytes (§10): streams the whole
+     * file in bounded chunks (never held in memory), finds the written
+     * `/Count` beside every `/Type/Pages` dictionary, and returns the
+     * maximum — the root Pages node's total in a complete page tree.
+     * Returns null when the file cannot be scanned completely within
+     * [MAX_PAGE_SCAN_BYTES]: a partial or estimated count is never
+     * presented as exact. (Compressed object streams hide their
+     * dictionaries; such files honestly report null.)
+     */
+    private fun pageCountFromStream(locatorUri: String, sizeBytes: Long): Int? {
+        if (sizeBytes > MAX_PAGE_SCAN_BYTES) return null
         var best: Int? = null
-        for (source in listOf(head, tail)) {
-            val text = String(source, Charsets.ISO_8859_1)
-            var from = 0
-            while (true) {
-                val pagesAt = text.indexOf("/Pages", from)
-                if (pagesAt < 0) break
-                val windowStart = maxOf(0, pagesAt - 256)
-                val windowEnd = minOf(text.length, pagesAt + 256)
-                val window = text.substring(windowStart, windowEnd)
-                val countAt = window.indexOf("/Count")
-                if (countAt >= 0) {
-                    val parsed = parseLongAfter(window, countAt + "/Count".length)
-                    if (parsed != null && parsed in 1..1_000_000) {
-                        val candidate = parsed.toInt()
-                        if (best == null || candidate > best) best = candidate
+        val buffer = ByteArray(64 * 1024)
+        var totalRead = 0L
+        var carry = ""
+        try {
+            val input = opener.open(locatorUri) ?: return null
+            input.use { stream ->
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    totalRead += read
+                    if (totalRead > MAX_PAGE_SCAN_BYTES) return null
+                    val chunk = carry + String(buffer, 0, read, Charsets.ISO_8859_1)
+                    var from = 0
+                    while (true) {
+                        val pagesAt = chunk.indexOf("/Pages", from)
+                        if (pagesAt < 0) break
+                        from = pagesAt + "/Pages".length
+                        // Require a neighbouring /Type token: whitespace
+                        // between PDF name tokens is legal, so both
+                        // "/Type/Pages" and "/Type /Pages" qualify. The
+                        // root total is the maximum /Count over the
+                        // complete scan, so a subtree pairing can never
+                        // inflate the result past the root count.
+                        val beforeStart = maxOf(0, pagesAt - 16)
+                        if (!chunk.substring(beforeStart, pagesAt)
+                            .contains("/Type")
+                        ) {
+                            continue
+                        }
+                        val windowEnd = minOf(chunk.length, pagesAt + 1024)
+                        val window = chunk.substring(pagesAt, windowEnd)
+                        val countAt = window.indexOf("/Count")
+                        if (countAt >= 0) {
+                            val parsed =
+                                parseLongAfter(window, countAt + "/Count".length)
+                            if (parsed != null && parsed in 1..1_000_000) {
+                                val candidate = parsed.toInt()
+                                if (best == null || candidate > best) best = candidate
+                            }
+                        }
                     }
+                    // Overlap tail so tokens split across chunks are
+                    // still found; max semantics make re-seeing a
+                    // token harmless.
+                    carry = chunk.takeLast(2048)
                 }
-                from = pagesAt + "/Pages".length
             }
+        } catch (e: Exception) {
+            return null
         }
         return best
     }
@@ -426,6 +469,8 @@ class DocumentContentValidator(
         val XREF_OBJECT_HEADER = Regex("""^\d+ \d+ obj$""")
         const val PDF_TAIL_BYTES = 256 * 1024
         const val MAX_PACKAGE_PART_BYTES = 16L * 1024L * 1024L
+        /** Hard cap on bytes read while measuring a PDF page count. */
+        const val MAX_PAGE_SCAN_BYTES = 256L * 1024L * 1024L
     }
 }
 

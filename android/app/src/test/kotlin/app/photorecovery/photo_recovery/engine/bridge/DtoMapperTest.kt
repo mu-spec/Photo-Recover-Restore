@@ -5,6 +5,10 @@ import app.photorecovery.photo_recovery.engine.model.EvidenceTier as NativeEvide
 import app.photorecovery.photo_recovery.engine.model.FailureReason as NativeFailureReason
 import app.photorecovery.photo_recovery.engine.model.PhotoAccessState as NativePhotoAccessState
 import app.photorecovery.photo_recovery.engine.model.RECOVERY_CONTRACT_VERSION
+import app.photorecovery.photo_recovery.engine.model.RecoveryDiagnostics
+import app.photorecovery.photo_recovery.engine.model.ScanTerminalState
+import app.photorecovery.photo_recovery.engine.model.SourceOutcome
+import app.photorecovery.photo_recovery.engine.model.SourceScanStatus
 import app.photorecovery.photo_recovery.engine.model.RecoveryClass as NativeRecoveryClass
 import app.photorecovery.photo_recovery.engine.model.RestorationEligibility as NativeRestorationEligibility
 import org.junit.Assert.assertEquals
@@ -21,7 +25,7 @@ class DtoMapperTest {
 
     @Test
     fun contractVersionIsSix() {
-        assertEquals(6, RECOVERY_CONTRACT_VERSION)
+        assertEquals(9, RECOVERY_CONTRACT_VERSION)
         // The bridge start-scan guard follows the generated schema
         // constant and must never drift from it again (Phase 3).
         assertEquals(
@@ -245,5 +249,36 @@ class DtoMapperTest {
             app.photorecovery.photo_recovery.engine.model.ScanScope.ALL,
             dto.toNative().scope,
         )
+    }
+
+    @Test
+    fun publicationGateCountersMapToOutcomeDto() {
+        // Contract v9 (Phase 6): gate refusals are attributed to the
+        // emitting source with precise meanings.
+        val dto = SourceOutcome(
+            sessionId = "session-1",
+            sourceId = "src-a",
+            status = SourceScanStatus.COMPLETED,
+            publicationGateRejections = 5,
+            insufficientProvenanceRejections = 2,
+            staleCandidateRejections = 3,
+        ).toDto()
+        assertEquals(5L, dto.publicationGateRejections)
+        assertEquals(2L, dto.insufficientProvenanceRejections)
+        assertEquals(3L, dto.staleCandidateRejections)
+    }
+
+    @Test
+    fun publicationGateCountersMapToDiagnosticsDto() {
+        val dto = RecoveryDiagnostics(
+            sessionId = "session-1",
+            state = ScanTerminalState.COMPLETED,
+            publicationGateRejections = 4,
+            insufficientProvenanceRejections = 1,
+            staleCandidateRejections = 1,
+        ).toDto()
+        assertEquals(4L, dto.publicationGateRejections)
+        assertEquals(1L, dto.insufficientProvenanceRejections)
+        assertEquals(1L, dto.staleCandidateRejections)
     }
 }
