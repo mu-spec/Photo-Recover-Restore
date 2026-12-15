@@ -4,15 +4,15 @@
     <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <!-- Show a splash screen on the activity. Automatically removed when
              the Flutter engine draws its first frame. Colour matches the
-             app's midnight-navy identity so there is no white flash. -->
+             app's charcoal identity so there is no white flash. -->
         <item name="android:windowBackground">@drawable/launch_background</item>
     </style>
     <!-- Theme applied to the Android Window as soon as the process has started.
          Determines the colour of the Android Window while Flutter initializes
-         and behind the UI while running. Light status/nav icons on navy. -->
+         and behind the UI while running. Light status/nav icons on charcoal. -->
     <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
-        <item name="android:windowBackground">@color/midnight_navy</item>
-        <item name="android:navigationBarColor">@color/midnight_navy</item>
+        <item name="android:windowBackground">@color/charcoal_background</item>
+        <item name="android:navigationBarColor">@color/charcoal_background</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>

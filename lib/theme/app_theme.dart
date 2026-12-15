@@ -1,8 +1,8 @@
 // App theme assembly from design tokens.
 //
-// Dark-first midnight-navy theme for the whole application. System bars
+// Dark-first charcoal/emerald theme for the whole application. System bars
 // are handled edge-to-edge: transparent status bar with light icons over
-// the navy background, navy navigation bar — matching the Android window
+// the charcoal background, charcoal navigation bar — matching the Android window
 // theme resources in res/values*/styles.xml so there is no colour flash
 // between process start and first frame.
 import 'package:flutter/services.dart';
@@ -26,11 +26,11 @@ ThemeData buildAppTheme() {
     primary: AppColors.primary,
     onPrimary: AppColors.onPrimary,
     secondary: AppColors.accent,
-    onSecondary: Color(0xFF06222E),
+    onSecondary: AppColors.onPrimary,
     surface: AppColors.surface,
     onSurface: AppColors.textPrimary,
     error: AppColors.error,
-    onError: Color(0xFFFFFFFF),
+    onError: AppColors.onPrimary,
     outline: AppColors.border,
   );
 

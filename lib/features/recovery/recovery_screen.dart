@@ -1,11 +1,14 @@
-// Primary customer experience: device access status, one prominent
-// Recover Photos action, honest scan lifecycle, and found-photo candidates.
+// Primary customer experience: photographic hero, compact device-access
+// status, one prominent Recover Photos action, honest scan lifecycle, and
+// found-photo candidates.
 //
-// Engineering detail (API levels, volume ids, session ids, raw codes) lives
-// in the separate Engineering Diagnostics destination — never on this
-// surface. With no recovery engines registered yet (Phase 1), a scan
-// terminates immediately with an honest "under development" state; no fake
-// progress, results, or percentages are ever shown.
+// Advanced controls (folder-scoped SAF grants, manual refresh, storage
+// details) live in Settings; engineering detail (API levels, volume ids,
+// session ids, raw codes) lives in the separate Engineering Diagnostics
+// destination reached from Settings — never on this surface. With no
+// recovery engines registered yet (Phase 1), a scan terminates immediately
+// with an honest "under development" state; no fake progress, results, or
+// percentages are ever shown.
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,10 +22,16 @@ class RecoveryScreen extends StatelessWidget {
   const RecoveryScreen({
     super.key,
     required this.controller,
+    required this.onOpenSettings,
     required this.onOpenDiagnostics,
   });
 
   final ScanController controller;
+
+  /// Header Settings entry (folder access, refresh, diagnostics route).
+  final VoidCallback onOpenSettings;
+
+  /// Contextual diagnostics route (e.g. terminal "View diagnostics").
   final VoidCallback onOpenDiagnostics;
 
   @override
@@ -55,16 +64,18 @@ class RecoveryScreen extends StatelessWidget {
           children: [
             AppHeader(
               title: 'Photo Recovery',
-              subtitle: 'Find deleted photos still recoverable on this device',
-              onDiagnostics: onOpenDiagnostics,
+              subtitle: 'Recover your deleted photos',
+              onSettings: onOpenSettings,
             ),
+            const SizedBox(height: 20),
+            _heroArtwork(),
             const SizedBox(height: AppSpacing.sectionGap),
             if (c.hasError) ...[
               ErrorBanner(
                 title: 'Couldn’t refresh device status',
                 message:
                     'The recovery engine didn’t respond as expected. '
-                    'Try again, or open Engineering diagnostics for details.',
+                    'Try again, or check Settings for diagnostics.',
                 onRetry: c.refreshCapabilities,
               ),
               const SizedBox(height: AppSpacing.sectionGap),
@@ -90,8 +101,6 @@ class RecoveryScreen extends StatelessWidget {
               const SizedBox(height: AppSpacing.sectionGap),
               _candidatesSection(c),
             ],
-            const SizedBox(height: AppSpacing.sectionGap),
-            _diagnosticsLink(),
             const SizedBox(height: 18),
             const Text(
               'Offline only · Your photos never leave this device',
@@ -99,6 +108,116 @@ class RecoveryScreen extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  // -- hero artwork -------------------------------------------------------------------
+
+  /// Premium photographic hero: bundled real landscape photography (no
+  /// network, no placeholders) composed as overlapping framed photos over
+  /// a muted landscape, finished with the emerald recovery-arrow badge.
+  /// Purely decorative — excluded from semantics so screen readers go
+  /// straight to the access status and the primary action.
+  Widget _heroArtwork() {
+    return Semantics(
+      excludeSemantics: true,
+      child: ClipRRect(
+        borderRadius: AppRadius.largeBorder,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final height = width * 0.52;
+            return SizedBox(
+              height: height,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset('assets/hero/hero_main.jpg', fit: BoxFit.cover),
+                  // Subtle bottom scrim for depth under the framed photos.
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          AppColors.background.withValues(alpha: 0.35),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: width * 0.06,
+                    bottom: height * 0.10,
+                    child: Transform.rotate(
+                      angle: -0.10,
+                      child: _framedPhoto(
+                        'assets/hero/photo_left.jpg',
+                        width: width * 0.40,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: width * 0.16,
+                    bottom: height * 0.16,
+                    child: Transform.rotate(
+                      angle: 0.05,
+                      child: _framedPhoto(
+                        'assets/hero/photo_right.jpg',
+                        width: width * 0.52,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: width * 0.05,
+                    bottom: height * 0.07,
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        shape: BoxShape.circle,
+                        border:
+                            Border.all(color: AppColors.background, width: 3),
+                      ),
+                      child: const Icon(
+                        Icons.autorenew,
+                        size: 26,
+                        color: AppColors.onPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _framedPhoto(String asset, {required double width}) {
+    return Container(
+      width: width,
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: AppColors.textPrimary,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.35),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: AspectRatio(
+          aspectRatio: 4 / 3,
+          child: Image.asset(asset, fit: BoxFit.cover),
         ),
       ),
     );
@@ -142,52 +261,22 @@ class RecoveryScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  StatusPill(
-                    label: access.pill,
-                    color: access.color,
-                    maxWidth: 170,
-                  ),
                 ],
               ),
-              const SizedBox(height: 12),
-              hairlineDivider,
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.storage_outlined,
-                    size: 16,
-                    color: AppColors.textSecondary,
+              // Only the in-context permission request belongs here;
+              // folder grants, refresh and storage details live in
+              // Settings / Engineering Diagnostics.
+              if (showAllow) ...[
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SecondaryButton(
+                    label: 'Allow photo access',
+                    icon: Icons.lock_open_outlined,
+                    onPressed: c.requestPhotoAccess,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(_storageSummary(c), style: AppText.secondary)),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  if (showAllow)
-                    TextActionButton(
-                      label: 'Allow photo access',
-                      icon: Icons.lock_open_outlined,
-                      onPressed: c.requestPhotoAccess,
-                    ),
-                  TextActionButton(
-                    label: 'Grant folder access',
-                    icon: Icons.folder_open_outlined,
-                    onPressed: c.requestSafAccess,
-                  ),
-                  TextActionButton(
-                    label: 'Refresh',
-                    icon: Icons.refresh,
-                    onPressed: c.capabilitiesLoading ? null : c.refreshCapabilities,
-                    color: AppColors.textSecondary,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ],
           ),
         ),
@@ -195,13 +284,12 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
-  ({String title, String meaning, String pill, Color color, IconData icon})
+  ({String title, String meaning, Color color, IconData icon})
       _accessPresentation(PhotoAccessState? state, bool loaded) {
     if (!loaded || state == null) {
       return (
         title: 'Checking device access…',
         meaning: 'Reading the permissions granted to this app.',
-        pill: 'Checking',
         color: AppColors.neutral,
         icon: Icons.shield_outlined,
       );
@@ -210,14 +298,12 @@ class RecoveryScreen extends StatelessWidget {
       PhotoAccessState.fullAccess => (
           title: 'Full photo access',
           meaning: 'All photos on this device can be searched.',
-          pill: 'Full',
           color: AppColors.success,
           icon: Icons.shield_outlined,
         ),
       PhotoAccessState.legacyFullAccess => (
           title: 'Legacy photo access',
           meaning: 'This Android version grants full library access.',
-          pill: 'Full',
           color: AppColors.success,
           icon: Icons.shield_outlined,
         ),
@@ -226,52 +312,22 @@ class RecoveryScreen extends StatelessWidget {
           meaning:
               'Only the photos you chose can be searched. '
               'You can allow full access anytime.',
-          pill: 'Limited',
           color: AppColors.warning,
           icon: Icons.photo_outlined,
         ),
       PhotoAccessState.denied => (
           title: 'Photo access denied',
           meaning: 'Allow photo access so recovery can search your library.',
-          pill: 'Denied',
           color: AppColors.error,
           icon: Icons.lock_outlined,
         ),
       PhotoAccessState.unsupported => (
           title: 'Not supported here',
           meaning: 'This Android version can’t grant photo access this way.',
-          pill: 'Unsupported',
           color: AppColors.neutral,
           icon: Icons.info_outline,
         ),
     };
-  }
-
-  String _storageSummary(ScanController c) {
-    VolumeInfo? primary;
-    var sdMounted = false;
-    for (final volume in c.volumes) {
-      if (volume.isPrimary) primary = volume;
-      if (volume.isRemovable &&
-          (volume.state == VolumeState.mounted ||
-              volume.state == VolumeState.mountedReadOnly)) {
-        sdMounted = true;
-      }
-    }
-    if (primary == null) {
-      return c.capabilitiesLoading
-          ? 'Checking storage…'
-          : 'Storage details unavailable';
-    }
-    final internal = switch (primary.state) {
-      VolumeState.mounted => 'Internal storage available',
-      VolumeState.mountedReadOnly => 'Internal storage (read-only)',
-      VolumeState.unmounted => 'Internal storage not mounted',
-      VolumeState.removed => 'Internal storage removed',
-      VolumeState.checking => 'Checking storage…',
-      VolumeState.unknown => 'Internal storage status unknown',
-    };
-    return sdMounted ? '$internal · SD card mounted' : internal;
   }
 
   // -- scan ---------------------------------------------------------------------------
@@ -289,9 +345,15 @@ class RecoveryScreen extends StatelessWidget {
         ),
         if (scanning) ...[
           const SizedBox(height: 16),
-          const ScanProgressBar(active: true),
-          const SizedBox(height: 10),
-          Text(_phaseLine(c), style: AppText.bodySmall),
+          const Center(child: ScanProgressBar(active: true)),
+          const SizedBox(height: 12),
+          Center(
+            child: Text(
+              _phaseLine(c),
+              style: AppText.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+          ),
           if (c.progressBySource.isNotEmpty) ...[
             const SizedBox(height: 8),
             for (final entry in c.progressBySource.entries.toList()
@@ -314,22 +376,25 @@ class RecoveryScreen extends StatelessWidget {
                         '${entry.key} — '
                         '${entry.value.itemsScanned < 0 ? 'items unknown' : '${entry.value.itemsScanned} items'}'
                         ' · ${entry.value.candidatesFound} found',
-                        style: AppText.secondary,
+                        style: AppText.numeric,
                       ),
                     ),
                   ],
                 ),
               ),
           ],
-          const SizedBox(height: 12),
-          SecondaryButton(
-            label: 'Stop scan',
-            icon: Icons.cancel_outlined,
-            color: AppColors.error,
-            onPressed:
-                (c.phase == ScanPhase.running || c.phase == ScanPhase.starting)
-                    ? c.cancelScan
-                    : null,
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: SecondaryButton(
+              label: 'Stop scan',
+              icon: Icons.cancel_outlined,
+              color: AppColors.error,
+              onPressed:
+                  (c.phase == ScanPhase.running || c.phase == ScanPhase.starting)
+                      ? c.cancelScan
+                      : null,
+            ),
           ),
         ],
       ],
@@ -564,51 +629,4 @@ class RecoveryScreen extends StatelessWidget {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MiB';
   }
 
-  // -- diagnostics link ------------------------------------------------------------------
-
-  Widget _diagnosticsLink() {
-    return Semantics(
-      button: true,
-      label: 'Engineering diagnostics',
-      child: InkWell(
-        onTap: onOpenDiagnostics,
-        borderRadius: AppRadius.largeBorder,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.largeBorder,
-            border: Border.all(color: AppColors.border),
-          ),
-          child: const Row(
-            children: [
-              Icon(
-                Icons.analytics_outlined,
-                size: 19,
-                color: AppColors.textSecondary,
-              ),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Engineering diagnostics', style: AppText.bodySmall),
-                    Text(
-                      'API level, storage volumes, session details',
-                      style: AppText.caption,
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right,
-                size: 19,
-                color: AppColors.textMuted,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

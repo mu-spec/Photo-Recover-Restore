@@ -21,6 +21,18 @@ normal app.
 **Permanent standard:** *Maximum genuine recovery, zero misleading results,
 exceptional engineering, ultra-premium design, professional organisation, outstanding usability.*
 
+**Design identity (owner-approved, Phase 1 visual upgrade):** premium charcoal
+(`#0F1115`–`#1E232B`) surfaces with emerald (`#1FA971`) as the primary interaction
+colour and champagne gold (`#D6B36A`) as a restrained highlight only — details in
+DESIGN_AND_UX_STANDARDS.md. The approved reference screens set the organisation:
+compact branded header + Settings gear, photographic hero, compact access panel, one
+prominent emerald Recover Photos action, honest indeterminate scanning, and (in later
+phases) compact image-first results across the seven source domains. The reference's
+counts, percentages, thumbnails and completion times are illustrative only and must
+never be implemented as hardcoded or simulated data. Presentation must remain that of
+a real commercial product — never generic, template-like, dashboard-like, or visibly
+AI-generated — and Engineering Diagnostics stays behind Settings, off the home surface.
+
 ## 2. Locked technical specifications (non-negotiable)
 
 | Item | Locked decision |
@@ -131,7 +143,7 @@ and any form of device “cleaning”, vaulting or optimisation.
 | FR-15 | Scan lifecycle always terminates with an accurate state: **Completed / Partial / Cancelled / Failed**, with per-source outcomes; never silent truncation, never an endless scan | Must |
 | FR-16 | Recovery Assistant guidance when automatic recovery fails (correct OEM bin, Google Photos trash rules, SD-card stop-writing advice, backup locations) — guidance is labelled guidance, not results | Must |
 | FR-17 | Fully offline operation; no network permission in the release manifest | Must |
-| FR-18 | Accessible, responsive premium UI per DESIGN_AND_UX_STANDARDS.md; final screens require visual approval before production implementation | Must |
+| FR-18 | Accessible, responsive premium UI per DESIGN_AND_UX_STANDARDS.md in the approved charcoal/emerald identity (diagnostics behind Settings); final screens require visual approval before production implementation | Must |
 
 ## 7. The hard technical truth this product is built on
 

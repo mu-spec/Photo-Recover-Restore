@@ -1,8 +1,9 @@
 // Photo Recovery — application entry point.
 //
 // Owns the single ScanController for the app's lifetime (the primary
-// Recovery screen and the Engineering Diagnostics destination share it),
-// applies edge-to-edge system bars, and installs the midnight-navy theme.
+// Recovery screen, Settings, and the Engineering Diagnostics destination
+// share it), applies edge-to-edge system bars, and installs the
+// charcoal/emerald theme.
 // Final branding/artwork refinement arrives in Phases 11–12; the design
 // system itself is established now (lib/theme, lib/components).
 import 'dart:async';
@@ -12,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'features/diagnostics/diagnostics_screen.dart';
 import 'features/recovery/recovery_screen.dart';
+import 'features/settings/settings_screen.dart';
 import 'state/scan_controller.dart';
 import 'theme/app_theme.dart';
 
@@ -55,6 +57,17 @@ class _PhotoRecoveryAppState extends State<PhotoRecoveryApp> {
     );
   }
 
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(
+          controller: _controller,
+          onOpenDiagnostics: _openDiagnostics,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -63,6 +76,7 @@ class _PhotoRecoveryAppState extends State<PhotoRecoveryApp> {
       theme: buildAppTheme(),
       home: RecoveryScreen(
         controller: _controller,
+        onOpenSettings: _openSettings,
         onOpenDiagnostics: _openDiagnostics,
       ),
     );

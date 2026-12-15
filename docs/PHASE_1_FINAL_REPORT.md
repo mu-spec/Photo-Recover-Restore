@@ -224,3 +224,22 @@ official levels (UUID/description/emulated at every level; MediaStore name 30+ p
 `diagnosticsReportRunningWhileScanIsActive` and `diagnosticsForUnknownSessionIsNull`.
 No architecture, UI/design, lifecycle-buffering, or dependency changes. **NOT EXECUTED —
 RESERVED FOR PROJECT OWNER.**
+
+---
+
+## Addendum — Approved premium visual-identity upgrade (supersedes navy/blue direction)
+
+Owner-approved reference screens replace the midnight-navy/electric-blue identity
+throughout tokens, theme, components, system bars and Android window resources:
+charcoal `#0F1115`/`#171A20`/`#1E232B`, emerald `#1FA971` (pressed `#178A5C`, dark
+on-emerald foreground `#06110D` for AA contrast), mint `#7ED9B2`, gold `#D6B36A`
+(highlight only), text `#F5F2EA`/`#A8AFB8`, borders `#2B313A`.
+
+Home reorganised: compact branded header with Settings gear, bundled licensed
+photographic hero (`assets/hero/`, see `SOURCES.md`), compact access panel with only
+the in-context permission action, one prominent Recover Photos, honest scanning
+presentation (indeterminate emerald ring, real counts only, full-width Stop scan), and
+no diagnostics link. SAF folder access, manual refresh and the diagnostics route moved
+to the new Settings destination; Engineering Diagnostics remains separate behind it.
+All responsive/accessibility corrections, lifecycle guarantees and regression tests
+preserved/updated in source. **NOT EXECUTED — RESERVED FOR PROJECT OWNER.**

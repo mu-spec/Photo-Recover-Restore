@@ -43,7 +43,7 @@ automation — including in later phases. Amendments require owner approval and 
 19. No photo bytes leave the device; EXIF read locally only; diagnostics local-only (export = explicit user action).
 
 ## 5. Design standards
-20. Midnight navy / precision blue / icy cyan; consistent icon system; premium restraint.
+20. Charcoal / emerald / restrained champagne gold (owner-approved identity, superseding navy/blue); consistent icon system; realistic photographic artwork; premium restraint. The app must never resemble a generic AI-generated product, a Flutter template, or a developer dashboard.
     The tokenised design system (`lib/theme`), reusable components (`lib/components`) and a
     compact, professionally organised primary experience are established **from the first
     functional build** and are permanent: refined headers, logical grouping, meaningful
@@ -55,8 +55,10 @@ automation — including in later phases. Amendments require owner approval and 
 21. Engineering Diagnostics (API levels, contract versions, volume/session identifiers, raw
     capability/failure codes, manual reconciliation) is a **separate destination, never the
     primary customer surface**. The primary surface shows plain-language access and scan
-    states, one prominent recovery action, and honest availability — no engineering
-    dashboard as the customer experience, no fake progress/percentages/statistics.
+    states, one prominent recovery action, and honest availability — reached via Settings
+    (header gear) and contextual terminal actions, with no diagnostics link or technical
+    controls cluttering the home surface; no engineering dashboard as the customer
+    experience, no fake progress/percentages/statistics.
     Accessibility floor at every phase: 320dp widths, 200% text scaling, ≥48dp touch
     targets, screen-reader semantics, reduced-motion support.
 22. Every recovery claim in UI copy (badges, counts, listing, screenshots) obeys PRD §8 and Play

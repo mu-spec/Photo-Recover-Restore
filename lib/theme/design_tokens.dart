@@ -6,45 +6,55 @@
 // hard-coded values, so the identity stays coherent as screens grow.
 import 'package:material_ui/material_ui.dart';
 
-/// Midnight-navy palette with precision electric blue and restrained icy
-/// cyan. Semantic colours are always paired with icon + text (never colour
+/// Charcoal / emerald / champagne-gold palette (owner-approved visual
+/// direction, superseding the earlier navy/blue identity). Emerald is the
+/// primary interaction colour; gold is a restrained supporting highlight
+/// only. Semantic colours are always paired with icon + text (never colour
 /// alone), per DESIGN_AND_UX_STANDARDS §2.
 abstract final class AppColors {
-  /// Deep blue-black app background.
-  static const Color background = Color(0xFF070F1D);
+  /// Main charcoal background.
+  static const Color background = Color(0xFF0F1115);
 
-  /// Default raised surface.
-  static const Color surface = Color(0xFF0C1A2E);
+  /// Primary surface.
+  static const Color surface = Color(0xFF171A20);
 
-  /// Content surface (panels, rows) — one step above [surface].
-  static const Color surfaceRaised = Color(0xFF11243E);
+  /// Elevated surface (panels, tiles) — one step above [surface].
+  static const Color surfaceRaised = Color(0xFF1E232B);
 
-  /// Subtle inset/hover surface.
-  static const Color surfaceAlt = Color(0xFF0F2138);
+  /// Subtle inset surface (below [surface]).
+  static const Color surfaceAlt = Color(0xFF12151B);
 
   /// Hairline borders (preferred over shadows).
-  static const Color border = Color(0xFF1D3553);
+  static const Color border = Color(0xFF2B313A);
 
   /// Stronger hairline for emphasized panels.
-  static const Color borderStrong = Color(0xFF2A4A73);
+  static const Color borderStrong = Color(0xFF3A414D);
 
-  /// Precision electric blue — primary actions and focus.
-  static const Color primary = Color(0xFF2F7DF6);
+  /// Primary emerald — primary actions and focus.
+  static const Color primary = Color(0xFF1FA971);
 
-  /// Icy cyan — highlights and in-progress accents only, used sparingly.
-  static const Color accent = Color(0xFF6FD3F7);
+  /// Pressed/deeper emerald for interactive feedback overlays.
+  static const Color primaryPressed = Color(0xFF178A5C);
 
-  static const Color onPrimary = Color(0xFFFFFFFF);
-  static const Color textPrimary = Color(0xFFEAF1FA);
-  static const Color textSecondary = Color(0xFF9DB2C9);
-  static const Color textMuted = Color(0xFF647A93);
+  /// Secondary mint — highlights and in-progress accents, used sparingly.
+  static const Color accent = Color(0xFF7ED9B2);
 
-  static const Color success = Color(0xFF35C07C);
-  static const Color warning = Color(0xFFE8A33D);
-  static const Color error = Color(0xFFE85D54);
+  /// Champagne gold — subtle brand highlight (mark, artwork accents) only.
+  static const Color gold = Color(0xFFD6B36A);
+
+  /// Foreground on emerald: near-black green keeps button text at WCAG AA
+  /// contrast on #1FA971 (white would not reach 4.5:1 at button sizes).
+  static const Color onPrimary = Color(0xFF06110D);
+  static const Color textPrimary = Color(0xFFF5F2EA);
+  static const Color textSecondary = Color(0xFFA8AFB8);
+  static const Color textMuted = Color(0xFF8A94A3);
+
+  static const Color success = Color(0xFF34C759);
+  static const Color warning = Color(0xFFF4B740);
+  static const Color error = Color(0xFFE56B6F);
 
   /// Neutral status tone (idle/cancelled/unsupported).
-  static const Color neutral = Color(0xFF8FA3BC);
+  static const Color neutral = Color(0xFF9AA3AE);
 }
 
 /// 8dp-based spacing scale. Screen margins 20dp; sections breathe without
@@ -89,7 +99,7 @@ abstract final class AppText {
 
   static const TextStyle display = TextStyle(
     fontSize: 22,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     height: 1.25,
     color: AppColors.textPrimary,
     letterSpacing: -0.2,
@@ -97,7 +107,7 @@ abstract final class AppText {
 
   static const TextStyle title = TextStyle(
     fontSize: 17,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     height: 1.3,
     color: AppColors.textPrimary,
     letterSpacing: -0.2,
@@ -161,12 +171,24 @@ abstract final class AppText {
   );
 
   /// Dense technical values in diagnostics (still platform sans; never
-  /// below 11sp at default scale).
-  static const TextStyle technical = TextStyle(
+  /// below 11sp at default scale). Tabular figures keep session ids,
+  /// counters and timings aligned and scannable.
+  static final TextStyle technical = TextStyle(
     fontSize: 12.5,
     fontWeight: FontWeight.w500,
     height: 1.45,
     color: AppColors.textPrimary,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  /// Customer-facing counts (items scanned / found): tabular numerals so
+  /// figures do not jitter as values change, in primary text colour.
+  static final TextStyle numeric = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    height: 1.4,
+    color: AppColors.textPrimary,
+    fontFeatures: [FontFeature.tabularFigures()],
   );
 }
 

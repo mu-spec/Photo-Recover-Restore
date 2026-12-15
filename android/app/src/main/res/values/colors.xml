@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Midnight navy window colour (must match Dart AppColors.background 0xFF070F1D). -->
-    <color name="midnight_navy">#FF070F1D</color>
+    <!-- Charcoal window colour (must match Dart AppColors.background 0xFF0F1115). -->
+    <color name="charcoal_background">#FF0F1115</color>
 </resources>

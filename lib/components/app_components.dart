@@ -50,7 +50,7 @@ class AppLogoMark extends StatelessWidget {
       child: Icon(
         Icons.photo_library_outlined,
         size: size * 0.52,
-        color: AppColors.accent,
+        color: AppColors.gold,
       ),
     );
   }
@@ -58,18 +58,19 @@ class AppLogoMark extends StatelessWidget {
 
 /// Refined compact header replacing the old oversized AppBar title:
 /// logo mark + title/subtitle column (ellipsized, never truncated
-/// mid-glyph) with an optional diagnostics action.
+/// mid-glyph) with an optional Settings action. Engineering Diagnostics
+/// lives behind Settings — never as a home-screen shortcut.
 class AppHeader extends StatelessWidget {
   const AppHeader({
     super.key,
     required this.title,
     required this.subtitle,
-    this.onDiagnostics,
+    this.onSettings,
   });
 
   final String title;
   final String subtitle;
-  final VoidCallback? onDiagnostics;
+  final VoidCallback? onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -99,18 +100,21 @@ class AppHeader extends StatelessWidget {
             ],
           ),
         ),
-        if (onDiagnostics != null) ...[
+        if (onSettings != null) ...[
           const SizedBox(width: 8),
           IconButton(
-            onPressed: onDiagnostics,
-            icon: const Icon(Icons.tune_outlined),
+            onPressed: onSettings,
+            icon: const Icon(Icons.settings_outlined),
             style: IconButton.styleFrom(
               backgroundColor: AppColors.surface,
               foregroundColor: AppColors.textSecondary,
               side: const BorderSide(color: AppColors.border),
-              minimumSize: const Size(44, 44),
+              minimumSize: const Size(
+                AppSpacing.minTouchTarget,
+                AppSpacing.minTouchTarget,
+              ),
             ),
-            tooltip: 'Engineering diagnostics',
+            tooltip: 'Settings',
           ),
         ],
       ],
@@ -354,6 +358,7 @@ class PrimaryButton extends StatelessWidget {
           disabledBackgroundColor: AppColors.surfaceRaised,
           disabledForegroundColor: AppColors.textMuted,
           elevation: 0,
+          overlayColor: AppColors.primaryPressed.withValues(alpha: 0.22),
           minimumSize: const Size(double.infinity, AppSpacing.buttonHeight),
           shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -559,10 +564,11 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// Honest activity indicator for running scans. Indeterminate (totals are
-/// unknown by design — never a fake percentage). With reduced motion the
-/// animation is replaced by a static track and the status text carries the
-/// state; the bar disappears immediately on terminal states.
+/// Honest activity indicator for running scans. Indeterminate by design
+/// (totals are unknown — never a fake percentage or elapsed time). With
+/// reduced motion the animation is replaced by a static ring and the
+/// status text carries the state; the indicator disappears immediately
+/// on terminal states (the caller stops passing `active`).
 class ScanProgressBar extends StatelessWidget {
   const ScanProgressBar({super.key, required this.active});
 
@@ -573,17 +579,51 @@ class ScanProgressBar extends StatelessWidget {
     if (!active) return const SizedBox.shrink();
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (reduceMotion) {
-      return Container(
-        height: 4,
-        decoration: BoxDecoration(
-          color: AppColors.surfaceRaised,
-          borderRadius: AppRadius.pillBorder,
+      return const SizedBox(
+        width: 76,
+        height: 76,
+        child: Center(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.surfaceRaised,
+              shape: BoxShape.circle,
+              border: Border.fromBorderSide(
+                BorderSide(color: AppColors.border),
+              ),
+            ),
+            child: SizedBox(
+              width: 76,
+              height: 76,
+              child: Icon(
+                Icons.photo_library_outlined,
+                size: 30,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ),
         ),
       );
     }
-    return ClipRRect(
-      borderRadius: AppRadius.pillBorder,
-      child: const LinearProgressIndicator(minHeight: 4),
+    return const SizedBox(
+      width: 76,
+      height: 76,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CircularProgressIndicator(
+            strokeWidth: 5,
+            color: AppColors.primary,
+            backgroundColor: AppColors.surfaceRaised,
+          ),
+          Center(
+            child: Icon(
+              Icons.photo_library_outlined,
+              size: 30,
+              color: AppColors.accent,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

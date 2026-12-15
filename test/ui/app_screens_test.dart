@@ -14,6 +14,7 @@ import 'package:photo_recovery/components/app_components.dart';
 import 'package:photo_recovery/domain/recovery_models.dart' as domain;
 import 'package:photo_recovery/features/diagnostics/diagnostics_screen.dart';
 import 'package:photo_recovery/features/recovery/recovery_screen.dart';
+import 'package:photo_recovery/features/settings/settings_screen.dart';
 import 'package:photo_recovery/state/scan_controller.dart';
 import 'package:photo_recovery/theme/app_theme.dart';
 
@@ -103,6 +104,7 @@ Widget _homeApp(ScanController controller) {
     theme: buildAppTheme(),
     home: RecoveryScreen(
       controller: controller,
+      onOpenSettings: () {},
       onOpenDiagnostics: () {},
     ),
   );
@@ -171,7 +173,7 @@ Future<ScanController> _startHomeScan(
     _responsiveApp(
       textScale: textScale,
       disableAnimations: disableAnimations,
-      home: RecoveryScreen(controller: controller, onOpenDiagnostics: () {}),
+      home: RecoveryScreen(controller: controller, onOpenSettings: () {}, onOpenDiagnostics: () {}),
     ),
   );
   await tester.pump();
@@ -206,6 +208,7 @@ void main() {
           ),
           home: RecoveryScreen(
             controller: controller,
+            onOpenSettings: () {},
             onOpenDiagnostics: () {},
           ),
         ),
@@ -217,6 +220,10 @@ void main() {
       // Above the fold: assert before scrolling down, because the lazy
       // ListView stops building this section once it leaves the cache.
       expect(find.text('Full photo access'), findsOneWidget);
+      // Compact branded header: Settings gear (diagnostics lives behind
+      // it, never as a home shortcut) and the photographic hero artwork.
+      expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+      expect(find.byType(Image), findsWidgets);
       // Below the fold in the lazy ListView at this size/scale: scroll
       // the real layout until each exists in the viewport, then assert.
       await _scrollToText(tester, 'Recover Photos');
@@ -272,6 +279,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('Scanning your device…'), findsOneWidget);
+      expect(find.byType(ScanProgressBar), findsOneWidget);
       expect(find.text('Stop scan'), findsOneWidget);
 
       controller.onScanTerminated(
@@ -368,6 +376,7 @@ void main() {
               textScale: scale,
               home: RecoveryScreen(
                 controller: controller,
+                onOpenSettings: () {},
                 onOpenDiagnostics: () {},
               ),
             ),
@@ -585,6 +594,7 @@ void main() {
         textScale: 1.5,
         home: RecoveryScreen(
           controller: controller,
+          onOpenSettings: () {},
           onOpenDiagnostics: () {},
         ),
       ),
@@ -713,6 +723,60 @@ void main() {
     expect(find.text('Scanning your device…'), findsOneWidget);
     expect(find.byType(ScanProgressBar), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  // -- settings destination (advanced controls moved off Home) ------------------
+  testWidgets('home settings gear invokes the settings callback', (
+    tester,
+  ) async {
+    _setView(tester, const Size(390, 844));
+    final controller = await _loadedController(_FakeHost());
+    var opened = false;
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: 1.0,
+        home: RecoveryScreen(
+          controller: controller,
+          onOpenSettings: () => opened = true,
+          onOpenDiagnostics: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    expect(opened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('settings offers folder access, refresh and diagnostics route', (
+    tester,
+  ) async {
+    _setView(tester, const Size(390, 844));
+    final controller = await _loadedController(_FakeHost());
+    var diagnosticsOpened = false;
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: 1.0,
+        home: SettingsScreen(
+          controller: controller,
+          onOpenDiagnostics: () => diagnosticsOpened = true,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Grant folder access'), findsOneWidget);
+    expect(find.text('Refresh status'), findsOneWidget);
+    expect(find.text('Engineering Diagnostics'), findsOneWidget);
+
+    await tester.tap(find.text('Engineering Diagnostics'));
+    await tester.pump();
+    expect(diagnosticsOpened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
 }
