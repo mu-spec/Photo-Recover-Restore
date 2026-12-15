@@ -117,6 +117,29 @@ class CandidateContractsTest {
     }
 
     @Test
+    fun assertedDeletedClassAloneIsNotDeletionEvidence() {
+        // Phase 7 (§16/§18): a source merely ASSERTING the
+        // VERIFIED_DELETED class (tier below E1/E2) must not preserve
+        // deleted status for an active-identical copy — only genuine
+        // E1/E2 tier evidence does. The publication gate is the
+        // backstop; the classifier must not launder the assertion.
+        val classified = classifier.classify(
+            validCandidate(
+                evidenceTier = EvidenceTier.E3_SURVIVING_COPY,
+                recoveryClass = RecoveryClass.VERIFIED_DELETED,
+            ),
+            ClassificationContext(
+                activeSha256Hashes = setOf(TestFixtures.VALID_SHA256),
+            ),
+        )
+        assertEquals(RecoveryClass.EXISTING_MEDIA, classified.recoveryClass)
+        assertEquals(
+            RestorationEligibility.INELIGIBLE,
+            classified.restorationEligibility,
+        )
+    }
+
+    @Test
     fun nonEvidenceIdenticalCopyIsExistingMedia() {
         val classified = classifier.classify(
             validCandidate(

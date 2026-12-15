@@ -106,19 +106,18 @@ object WalkDomainClassifier {
                 "thumbnail" in it } -> SourceDomain.CACHE_THUMBNAILS
             // User-visible backup locations — provenance only (E3 at most,
             // exactly like a surviving copy; never deletion evidence).
-            // §3: a whole-token match is required — a segment merely
-            // containing the substring ("notbackup", "mybackups-old")
-            // does not establish backup provenance on its own. (The
-            // publication decision additionally requires proven-complete
-            // active-index coverage before this domain can publish.)
+            // Phase 7 (§17): the token must be a COMPLETE path segment
+            // (`backup`, `backups`, `migration`, `backup2024`). Compound
+            // or substring matches (`my-backup-photos`, `notbackup`,
+            // `backup-old`) establish nothing — an ordinary file in a
+            // misleadingly named folder is still an ordinary file. The
+            // publication decision ADDITIONALLY requires proven-complete
+            // active-index coverage AND a verified hash proving the
+            // bytes are not an active copy (see WalkPublicationLogic).
             hasSegment { segment ->
-                segment.split(Regex("[^a-z0-9]+"))
-                    .filter { it.isNotBlank() }
-                    .any { token ->
-                        token == "backup" || token == "backups" ||
-                            token == "migration" ||
-                            Regex("^backup\\d+$").matches(token)
-                    }
+                segment == "backup" || segment == "backups" ||
+                    segment == "migration" ||
+                    Regex("^backup\\d+$").matches(segment)
             } -> SourceDomain.BACKUP_SHARED
             // 3 — screenshots before generic gallery.
             hasSegment { "screenshot" in it } -> SourceDomain.SCREENSHOTS
@@ -248,6 +247,13 @@ object WalkPublicationLogic {
          * when the whole active library was proven searched.
          */
         activeIndexComplete: Boolean = false,
+        /**
+         * True only when a VERIFIED full hash proves this file's bytes
+         * are not an active-media copy (§17 compound backup evidence:
+         * deferred or absent hashes cannot prove non-activity, so the
+         * backup exception fails closed without them).
+         */
+        hashVerifiedNotActive: Boolean = false,
     ): WalkPublication {
         // Active-media exclusion is absolute for walk sources: a gallery
         // photo (or an exact copy of one) seen through a file path is an
@@ -282,17 +288,20 @@ object WalkPublicationLogic {
                     // Meaningful artifact provenance is required for
                     // E3/E4 publication (Phase 4 correction). Known backup
                     // locations are the one deliberate exception (Phase 5),
-                    // and only with compound evidence (§3): a dedicated
-                    // backup-token location (classifier) PLUS a proven-
-                    // complete active index for the volume showing the
-                    // file is not active media. A misleadingly named
-                    // folder on an incompletely indexed volume is an
-                    // ordinary file and stays rejected:
+                    // and only with compound evidence (§3/§17): a dedicated
+                    // full-segment backup-token location (classifier)
+                    // PLUS a proven-complete active index for the volume
+                    // PLUS a verified hash proving the bytes differ from
+                    // every active copy checked. An ordinary file in a
+                    // misleadingly named folder — or one whose active
+                    // status cannot be byte-proven — stays rejected:
                     // the classifier matched backup-location provenance, so
                     // the file publishes honestly as a possible surviving
                     // backup copy (E3) — never as deleted. Messaging-shared
                     // ordinary files stay rejected here.
-                    if (domain == SourceDomain.BACKUP_SHARED && activeIndexComplete) {
+                    if (domain == SourceDomain.BACKUP_SHARED &&
+                        activeIndexComplete && hashVerifiedNotActive
+                    ) {
                         WalkPublication.Publish(
                             RecoveryClass.POSSIBLE_SURVIVING_COPY,
                             EvidenceTier.E3_SURVIVING_COPY,
@@ -339,6 +348,10 @@ object WalkPublicationLogic {
 data class SniffedLane(
     val category: FileCategory,
     val isZipContainer: Boolean = false,
+    /** BMFF/EBML container whose VIDEO/AUDIO category is decided only
+     * by parsed track structure (Phase 7 §13): the sibling media lane
+     * may be tried once when the sniffed lane's validator rejects. */
+    val sharedMediaContainer: Boolean = false,
 )
 
 object WalkMediaSniffer {
@@ -379,6 +392,21 @@ object WalkMediaSniffer {
         if (ascii(0, 3) == "ID3") return FileCategory.AUDIO
         if (u8(0) == 0xFF && (u8(1) and 0xE0) == 0xE0) return FileCategory.AUDIO
         return null
+    }
+
+    /**
+     * True when [head] is a BMFF (`ftyp`) or EBML container — the
+     * families whose VIDEO vs AUDIO category only parsed track
+     * structure can decide (§13: audio-only MP4, video MP4, audio-only
+     * WebM). Brands/extensions never decide these.
+     */
+    fun isSharedMediaContainer(head: ByteArray): Boolean {
+        if (head.size < 8) return false
+        fun u8(i: Int): Int = head[i].toInt() and 0xFF
+        fun ascii(from: Int, until: Int): String =
+            String(head, from, until - from, Charsets.US_ASCII)
+        if (ascii(4, 8) == "ftyp") return true
+        return u8(0) == 0x1A && u8(1) == 0x45 && u8(2) == 0xDF && u8(3) == 0xA3
     }
 
     /**

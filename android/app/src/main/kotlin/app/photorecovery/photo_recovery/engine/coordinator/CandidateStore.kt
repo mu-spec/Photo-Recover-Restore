@@ -48,6 +48,25 @@ class CandidateStore {
         }
     }
 
+    /**
+     * Replaces the retained candidate with the same session + candidateId
+     * in place (position preserved), for Phase 7 evidence updates: a
+     * stronger rediscovery of the same physical artifact updates the
+     * retained row instead of appending a duplicate. Returns false when
+     * no such candidate is retained.
+     */
+    fun replace(candidate: RecoveryCandidate): Boolean {
+        val sessionCandidates = sessions[candidate.sessionId] ?: return false
+        synchronized(sessionCandidates) {
+            val index = sessionCandidates.indexOfFirst {
+                it.candidateId == candidate.candidateId
+            }
+            if (index < 0) return false
+            sessionCandidates[index] = candidate
+            return true
+        }
+    }
+
     /** Immutable snapshot of one session's candidates (scan start order). */
     fun candidates(sessionId: String): List<RecoveryCandidate> =
         sessions[sessionId]?.toList() ?: emptyList()

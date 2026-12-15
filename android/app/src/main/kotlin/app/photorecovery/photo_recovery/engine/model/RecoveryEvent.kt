@@ -120,6 +120,39 @@ data class ScanTerminatedEvent(
     val insufficientProvenanceRejections: Int = 0,
     /** Gate rejections: stale identity (session mismatch or hash mismatch). */
     val staleCandidateRejections: Int = 0,
+    // Phase 7 identity/reconciliation accounting (contract v10).
+    // Precise meanings (see CandidateReconciler + ARCHITECTURE §identity):
+    /** Every candidate emission reaching the coordinator (pre-gate). */
+    val rawDiscoveries: Int = 0,
+    /** Candidates the publication gate accepted (pre-reconciliation). */
+    val validatedDiscoveries: Int = 0,
+    /** Authoritative distinct retained candidates (candidate-store size).
+     * Always equals [publishedCandidates] and [totalCandidates]. */
+    val uniquePublishedCandidates: Int = 0,
+    /** Gate-accepted candidates suppressed as proven repeats of an
+     * already-retained physical artifact (identity-level, never
+     * content-hash based). Walk-plane registry suppressions are
+     * counted separately in [identityDuplicatesSuppressed]. */
+    val repeatedPhysicalDiscoveriesSuppressed: Int = 0,
+    /** Distinct verified exact-content groups with 2+ retained members. */
+    val exactContentGroupCount: Int = 0,
+    /** Retained candidates beyond the first in each verified
+     * exact-content group (store-derived; all remain independently
+     * restorable). Distinct from per-source identicalContentExtraCopies
+     * aggregations, which are source-reported. */
+    val identicalContentRetainedCopies: Int = 0,
+    /** Gate refusals because the candidate category was outside the
+     * scan's permitted scope (category isolation, §14). */
+    val categoryConflictsRejected: Int = 0,
+    /** Same-physical-artifact reconciliations where retained and
+     * incoming candidates asserted different source domains. */
+    val sourceDomainConflicts: Int = 0,
+    /** Retained candidates whose physical identity could not be
+     * established from locator/host evidence (candidate-id fallback). */
+    val unresolvedIdentityRelationships: Int = 0,
+    /** Retained candidates replaced in place by a stronger-evidence
+     * rediscovery of the same physical artifact (same candidate id). */
+    val candidateUpdates: Int = 0,
 ) : RecoveryEvent
 
 /** Genuine per-category accounting derived from the retained candidate
@@ -309,4 +342,37 @@ data class RecoveryDiagnostics(
     val insufficientProvenanceRejections: Int = 0,
     /** Gate rejections: stale identity (session mismatch or hash mismatch). */
     val staleCandidateRejections: Int = 0,
+    // Phase 7 identity/reconciliation accounting (contract v10).
+    // Precise meanings (see CandidateReconciler + ARCHITECTURE §identity):
+    /** Every candidate emission reaching the coordinator (pre-gate). */
+    val rawDiscoveries: Int = 0,
+    /** Candidates the publication gate accepted (pre-reconciliation). */
+    val validatedDiscoveries: Int = 0,
+    /** Authoritative distinct retained candidates (candidate-store size).
+     * Always equals [publishedCandidates] and [totalCandidates]. */
+    val uniquePublishedCandidates: Int = 0,
+    /** Gate-accepted candidates suppressed as proven repeats of an
+     * already-retained physical artifact (identity-level, never
+     * content-hash based). Walk-plane registry suppressions are
+     * counted separately in [identityDuplicatesSuppressed]. */
+    val repeatedPhysicalDiscoveriesSuppressed: Int = 0,
+    /** Distinct verified exact-content groups with 2+ retained members. */
+    val exactContentGroupCount: Int = 0,
+    /** Retained candidates beyond the first in each verified
+     * exact-content group (store-derived; all remain independently
+     * restorable). Distinct from per-source identicalContentExtraCopies
+     * aggregations, which are source-reported. */
+    val identicalContentRetainedCopies: Int = 0,
+    /** Gate refusals because the candidate category was outside the
+     * scan's permitted scope (category isolation, §14). */
+    val categoryConflictsRejected: Int = 0,
+    /** Same-physical-artifact reconciliations where retained and
+     * incoming candidates asserted different source domains. */
+    val sourceDomainConflicts: Int = 0,
+    /** Retained candidates whose physical identity could not be
+     * established from locator/host evidence (candidate-id fallback). */
+    val unresolvedIdentityRelationships: Int = 0,
+    /** Retained candidates replaced in place by a stronger-evidence
+     * rediscovery of the same physical artifact (same candidate id). */
+    val candidateUpdates: Int = 0,
 )

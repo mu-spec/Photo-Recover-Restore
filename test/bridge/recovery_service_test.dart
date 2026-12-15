@@ -198,6 +198,16 @@ Future<void> _injectTerminated(String sessionId) async {
       publicationGateRejections: 0,
       insufficientProvenanceRejections: 0,
       staleCandidateRejections: 0,
+      rawDiscoveries: 0,
+      validatedDiscoveries: 0,
+      uniquePublishedCandidates: 0,
+      repeatedPhysicalDiscoveriesSuppressed: 0,
+      exactContentGroupCount: 0,
+      identicalContentRetainedCopies: 0,
+      categoryConflictsRejected: 0,
+      sourceDomainConflicts: 0,
+      unresolvedIdentityRelationships: 0,
+      candidateUpdates: 0,
     ),
   ]);
   await messenger.handlePlatformMessage(

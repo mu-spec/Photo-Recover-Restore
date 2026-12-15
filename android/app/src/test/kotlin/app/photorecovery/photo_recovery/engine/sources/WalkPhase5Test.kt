@@ -379,9 +379,19 @@ class WalkPhase5Test {
             SourceDomain.BACKUP_SHARED,
             WalkDomainClassifier.classifySegments(listOf("storage", "backups"), false),
         )
+        // §17: the token must be a COMPLETE segment — a compound
+        // segment merely containing the words establishes nothing.
+        assertEquals(
+            SourceDomain.UNKNOWN_SOURCE,
+            WalkDomainClassifier.classifySegments(listOf("phone migration"), false),
+        )
         assertEquals(
             SourceDomain.BACKUP_SHARED,
-            WalkDomainClassifier.classifySegments(listOf("phone migration"), false),
+            WalkDomainClassifier.classifySegments(listOf("migration"), false),
+        )
+        assertEquals(
+            SourceDomain.BACKUP_SHARED,
+            WalkDomainClassifier.classifySegments(listOf("backup2024"), false),
         )
         assertEquals(
             SourceDomain.MESSAGING_SHARED,
@@ -392,16 +402,53 @@ class WalkPhase5Test {
             SourceDomain.CACHE_THUMBNAILS,
             WalkDomainClassifier.classifySegments(listOf("backup", ".thumbnails"), false),
         )
-        // §3: a segment merely containing the substring establishes
-        // nothing; whole-token backup segments still qualify.
+        // §17: substring/hyphenated lookalikes establish nothing;
+        // only a complete backup segment qualifies. (Phase 6 accepted
+        // hyphenated tokens; Phase 7 deliberately tightens this.)
         assertEquals(
             SourceDomain.UNKNOWN_SOURCE,
             WalkDomainClassifier.classifySegments(listOf("notbackup"), false),
         )
         assertEquals(
-            SourceDomain.BACKUP_SHARED,
+            SourceDomain.UNKNOWN_SOURCE,
             WalkDomainClassifier.classifySegments(listOf("my-backup-photos"), false),
         )
+        assertEquals(
+            SourceDomain.UNKNOWN_SOURCE,
+            WalkDomainClassifier.classifySegments(listOf("backup-old"), false),
+        )
+        assertEquals(
+            SourceDomain.UNKNOWN_SOURCE,
+            WalkDomainClassifier.classifySegments(listOf("deleted"), false),
+        )
+    }
+
+    @Test
+    fun misleadingBackupFolderNamesRejectedEvenWithCompleteIndex() {
+        // §17: ordinary files deliberately placed in misleadingly named
+        // folders (complete index, verified hash) still never publish
+        // without genuine backup provenance.
+        for (segments in listOf(
+            listOf("notbackup"),
+            listOf("my-backup-photos"),
+            listOf("backup-old"),
+            listOf("deleted"),
+            listOf("trash"),
+        )) {
+            val file = tempFile("IMG_2023.jpg", jpegBytes())
+            val harness = Harness()
+            harness.process(
+                harness.processor(
+                    photo = FakePhotoValidator(mapOf(file.absolutePath to validPhoto(file.length()))),
+                ),
+                item(file, segments),
+            )
+            assertTrue(
+                "segments=$segments must not publish",
+                harness.published.isEmpty(),
+            )
+            assertEquals(1, harness.counters.rejectedOrdinary)
+        }
     }
 
     @Test
@@ -425,6 +472,7 @@ class WalkPhase5Test {
         fun decide(
             domain: SourceDomain,
             activeIndexComplete: Boolean = true,
+            hashVerifiedNotActive: Boolean = true,
         ) = WalkPublicationLogic.decide(
             sourceKind = WalkSourceKind.HIDDEN_SURVIVORS,
             locationKind = WalkLocationKind.STANDARD,
@@ -435,6 +483,7 @@ class WalkPhase5Test {
             irrelevant = false,
             domain = domain,
             activeIndexComplete = activeIndexComplete,
+            hashVerifiedNotActive = hashVerifiedNotActive,
         )
         val backupDecision = decide(SourceDomain.BACKUP_SHARED)
         assertTrue(backupDecision is WalkPublication.Publish)
@@ -448,8 +497,72 @@ class WalkPhase5Test {
             WalkPublication.RejectOrdinary,
             decide(SourceDomain.BACKUP_SHARED, activeIndexComplete = false),
         )
+        // §17: without byte-proven non-activity (verified hash) the
+        // backup exception fails closed even with complete coverage.
+        assertEquals(
+            WalkPublication.RejectOrdinary,
+            decide(SourceDomain.BACKUP_SHARED, hashVerifiedNotActive = false),
+        )
         assertEquals(WalkPublication.RejectOrdinary, decide(SourceDomain.MESSAGING_SHARED))
         assertEquals(WalkPublication.RejectOrdinary, decide(SourceDomain.GALLERY_CAMERA))
+    }
+
+    @Test
+    fun audioOnlyMp4SniffedAsVideoFallsBackToAudioLane() {
+        // §13: BMFF category is decided by parsed tracks, not the
+        // sniffed brand lane. The video lane rejects (no vide track);
+        // the sibling audio lane validates — category follows the
+        // validating lane, counted once.
+        val file = tempFile("clip.mp4", bmffBytes("isom"))
+        val video = FakeCategoryValidator(
+            FileCategory.VIDEO,
+            mapOf(
+                file.absolutePath to ContentValidationResult(
+                    status = ValidationStatus.INVALID_STRUCTURE,
+                    fileFormat = FileFormat.MP4,
+                    sizeBytes = file.length(),
+                ),
+            ),
+        )
+        val audio = FakeCategoryValidator(
+            FileCategory.AUDIO,
+            mapOf(
+                file.absolutePath to ContentValidationResult(
+                    status = ValidationStatus.VALID,
+                    fileFormat = FileFormat.M4A,
+                    mimeType = "audio/mp4",
+                    sizeBytes = file.length(),
+                    durationMs = 8_000L,
+                    sha256 = "c".repeat(64),
+                    hashVerificationState = HashVerificationState.VERIFIED,
+                ),
+            ),
+        )
+        val harness = Harness()
+        harness.process(
+            harness.processor(video = video, audio = audio),
+            item(file, listOf("movies", ".hidden")),
+        )
+        val candidate = harness.published.single()
+        assertEquals(FileCategory.AUDIO, candidate.category)
+        assertEquals(FileFormat.M4A, candidate.fileFormat)
+        assertEquals(1, harness.counters.categoryLaneFallbacks)
+        assertEquals(1, harness.counters.published)
+    }
+
+    @Test
+    fun sharedContainerRejectedByBothLanesFailsClosed() {
+        val file = tempFile("clip.mp4", bmffBytes("isom"))
+        val video = FakeCategoryValidator(FileCategory.VIDEO, emptyMap())
+        val audio = FakeCategoryValidator(FileCategory.AUDIO, emptyMap())
+        val harness = Harness()
+        harness.process(
+            harness.processor(video = video, audio = audio),
+            item(file, listOf("movies", ".hidden")),
+        )
+        assertTrue(harness.published.isEmpty())
+        assertEquals(0, harness.counters.categoryLaneFallbacks)
+        assertEquals(1, harness.counters.invalidOrInaccessible)
     }
 
     // --- Per-category active indexes ----------------------------------------

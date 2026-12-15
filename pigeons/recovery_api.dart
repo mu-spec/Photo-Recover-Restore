@@ -78,7 +78,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 9;
+const int recoveryContractVersion = 10;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -556,7 +556,7 @@ class SourceOutcomeDto {
 }
 
 class ScanTerminatedDto {
-  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount, required this.publicationGateRejections, required this.insufficientProvenanceRejections, required this.staleCandidateRejections});
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount, required this.publicationGateRejections, required this.insufficientProvenanceRejections, required this.staleCandidateRejections, required this.rawDiscoveries, required this.validatedDiscoveries, required this.uniquePublishedCandidates, required this.repeatedPhysicalDiscoveriesSuppressed, required this.exactContentGroupCount, required this.identicalContentRetainedCopies, required this.categoryConflictsRejected, required this.sourceDomainConflicts, required this.unresolvedIdentityRelationships, required this.candidateUpdates});
   String sessionId;
   ScanTerminalState state;
   int totalCandidates;
@@ -624,11 +624,32 @@ class ScanTerminatedDto {
   int publicationGateRejections;
   int insufficientProvenanceRejections;
   int staleCandidateRejections;
+  /// Phase 7 (v10) identity/reconciliation accounting.
+  /// Every candidate emission reaching the coordinator (pre-gate).
+  int rawDiscoveries;
+  /// Candidates the publication gate accepted (pre-reconciliation).
+  int validatedDiscoveries;
+  /// Authoritative distinct retained candidates (store size).
+  int uniquePublishedCandidates;
+  /// Proven physical repeats suppressed by the reconciler.
+  int repeatedPhysicalDiscoveriesSuppressed;
+  /// Distinct verified exact-content groups with 2+ retained members.
+  int exactContentGroupCount;
+  /// Retained candidates beyond the first in each verified content group.
+  int identicalContentRetainedCopies;
+  /// Gate refusals for category outside the scan scope.
+  int categoryConflictsRejected;
+  /// Same-artifact reconciliations with differing domain assertions.
+  int sourceDomainConflicts;
+  /// Retained candidates without provable physical identity.
+  int unresolvedIdentityRelationships;
+  /// Retained rows replaced in place by stronger-evidence rediscovery.
+  int candidateUpdates;
 
 }
 
 class DiagnosticsDto {
-  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount, required this.publicationGateRejections, required this.insufficientProvenanceRejections, required this.staleCandidateRejections});
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount, required this.publicationGateRejections, required this.insufficientProvenanceRejections, required this.staleCandidateRejections, required this.rawDiscoveries, required this.validatedDiscoveries, required this.uniquePublishedCandidates, required this.repeatedPhysicalDiscoveriesSuppressed, required this.exactContentGroupCount, required this.identicalContentRetainedCopies, required this.categoryConflictsRejected, required this.sourceDomainConflicts, required this.unresolvedIdentityRelationships, required this.candidateUpdates});
   String sessionId;
   int contractVersion;
   ScanTerminalState state;
@@ -708,6 +729,27 @@ class DiagnosticsDto {
   int publicationGateRejections;
   int insufficientProvenanceRejections;
   int staleCandidateRejections;
+  /// Phase 7 (v10) identity/reconciliation accounting.
+  /// Every candidate emission reaching the coordinator (pre-gate).
+  int rawDiscoveries;
+  /// Candidates the publication gate accepted (pre-reconciliation).
+  int validatedDiscoveries;
+  /// Authoritative distinct retained candidates (store size).
+  int uniquePublishedCandidates;
+  /// Proven physical repeats suppressed by the reconciler.
+  int repeatedPhysicalDiscoveriesSuppressed;
+  /// Distinct verified exact-content groups with 2+ retained members.
+  int exactContentGroupCount;
+  /// Retained candidates beyond the first in each verified content group.
+  int identicalContentRetainedCopies;
+  /// Gate refusals for category outside the scan scope.
+  int categoryConflictsRejected;
+  /// Same-artifact reconciliations with differing domain assertions.
+  int sourceDomainConflicts;
+  /// Retained candidates without provable physical identity.
+  int unresolvedIdentityRelationships;
+  /// Retained rows replaced in place by stronger-evidence rediscovery.
+  int candidateUpdates;
 
 }
 

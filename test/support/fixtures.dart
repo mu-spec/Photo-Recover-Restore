@@ -38,6 +38,10 @@ domain.RecoveryCandidate domainCandidate({
   int? durationMs,
   int? pageCount,
   bool encrypted = false,
+  // Phase 7 (v10): native canonical verified-content group + hash state.
+  String? exactDuplicateGroupId,
+  domain.HashVerificationState hashVerificationState =
+      domain.HashVerificationState.verified,
 }) {
   return domain.RecoveryCandidate(
     candidateId: candidateId,
@@ -73,7 +77,8 @@ domain.RecoveryCandidate domainCandidate({
     durationMs: durationMs,
     pageCount: pageCount,
     encrypted: encrypted,
-    hashVerificationState: domain.HashVerificationState.verified,
+    exactDuplicateGroupId: exactDuplicateGroupId,
+    hashVerificationState: hashVerificationState,
     previewAvailable: true,
   );
 }
@@ -281,6 +286,17 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
   int publicationGateRejections = 0,
   int insufficientProvenanceRejections = 0,
   int staleCandidateRejections = 0,
+  // Phase 7 reconciliation counters (contract v10).
+  int rawDiscoveries = 0,
+  int validatedDiscoveries = 0,
+  int uniquePublishedCandidates = 0,
+  int repeatedPhysicalDiscoveriesSuppressed = 0,
+  int exactContentGroupCount = 0,
+  int identicalContentRetainedCopies = 0,
+  int categoryConflictsRejected = 0,
+  int sourceDomainConflicts = 0,
+  int unresolvedIdentityRelationships = 0,
+  int candidateUpdates = 0,
 }) {
   return bridge.DiagnosticsDto(
     sessionId: kSessionId,
@@ -331,6 +347,17 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
     publicationGateRejections: publicationGateRejections,
     insufficientProvenanceRejections: insufficientProvenanceRejections,
     staleCandidateRejections: staleCandidateRejections,
+    rawDiscoveries: rawDiscoveries,
+    validatedDiscoveries: validatedDiscoveries,
+    uniquePublishedCandidates: uniquePublishedCandidates,
+    repeatedPhysicalDiscoveriesSuppressed:
+        repeatedPhysicalDiscoveriesSuppressed,
+    exactContentGroupCount: exactContentGroupCount,
+    identicalContentRetainedCopies: identicalContentRetainedCopies,
+    categoryConflictsRejected: categoryConflictsRejected,
+    sourceDomainConflicts: sourceDomainConflicts,
+    unresolvedIdentityRelationships: unresolvedIdentityRelationships,
+    candidateUpdates: candidateUpdates,
     verifiedHashCount: verifiedHashCount,
   );
 }

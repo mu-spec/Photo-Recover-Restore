@@ -628,6 +628,47 @@ class DiagnosticsScreen extends StatelessWidget {
             label: 'Published candidates',
             value: '${diag.publishedCandidates}',
           ),
+          // Phase 7 identity/reconciliation accounting (engineering).
+          InfoRow(
+            label: 'Raw discoveries (pre-gate)',
+            value: '${diag.rawDiscoveries}',
+          ),
+          InfoRow(
+            label: 'Validated discoveries (post-gate)',
+            value: '${diag.validatedDiscoveries}',
+          ),
+          InfoRow(
+            label: 'Unique published candidates',
+            value: '${diag.uniquePublishedCandidates}',
+          ),
+          InfoRow(
+            label: 'Repeated physical discoveries suppressed',
+            value: '${diag.repeatedPhysicalDiscoveriesSuppressed}',
+          ),
+          InfoRow(
+            label: 'Exact-content groups (2+ members)',
+            value: '${diag.exactContentGroupCount}',
+          ),
+          InfoRow(
+            label: 'Retained identical-content copies',
+            value: '${diag.identicalContentRetainedCopies}',
+          ),
+          InfoRow(
+            label: 'Category conflicts rejected',
+            value: '${diag.categoryConflictsRejected}',
+          ),
+          InfoRow(
+            label: 'Source-domain conflicts',
+            value: '${diag.sourceDomainConflicts}',
+          ),
+          InfoRow(
+            label: 'Unresolved identity relationships',
+            value: '${diag.unresolvedIdentityRelationships}',
+          ),
+          InfoRow(
+            label: 'Candidate evidence updates',
+            value: '${diag.candidateUpdates}',
+          ),
           for (final count in diag.categoryCounts)
             InfoRow(
               label: 'Published (${count.category.name})',

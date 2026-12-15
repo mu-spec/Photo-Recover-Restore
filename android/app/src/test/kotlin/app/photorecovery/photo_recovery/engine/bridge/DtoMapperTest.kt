@@ -281,4 +281,34 @@ class DtoMapperTest {
         assertEquals(1L, dto.insufficientProvenanceRejections)
         assertEquals(1L, dto.staleCandidateRejections)
     }
+
+    @Test
+    fun phase7ReconciliationCountersMapToDiagnosticsDto() {
+        // Contract v10 (Phase 7): session identity/reconciliation
+        // accounting maps through with precise meanings.
+        val dto = RecoveryDiagnostics(
+            sessionId = "session-1",
+            state = ScanTerminalState.COMPLETED,
+            rawDiscoveries = 40,
+            validatedDiscoveries = 31,
+            uniquePublishedCandidates = 28,
+            repeatedPhysicalDiscoveriesSuppressed = 3,
+            exactContentGroupCount = 2,
+            identicalContentRetainedCopies = 3,
+            categoryConflictsRejected = 1,
+            sourceDomainConflicts = 1,
+            unresolvedIdentityRelationships = 2,
+            candidateUpdates = 1,
+        ).toDto()
+        assertEquals(40L, dto.rawDiscoveries)
+        assertEquals(31L, dto.validatedDiscoveries)
+        assertEquals(28L, dto.uniquePublishedCandidates)
+        assertEquals(3L, dto.repeatedPhysicalDiscoveriesSuppressed)
+        assertEquals(2L, dto.exactContentGroupCount)
+        assertEquals(3L, dto.identicalContentRetainedCopies)
+        assertEquals(1L, dto.categoryConflictsRejected)
+        assertEquals(1L, dto.sourceDomainConflicts)
+        assertEquals(2L, dto.unresolvedIdentityRelationships)
+        assertEquals(1L, dto.candidateUpdates)
+    }
 }

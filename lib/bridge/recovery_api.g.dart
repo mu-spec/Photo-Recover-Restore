@@ -11,7 +11,7 @@ import 'package:meta/meta.dart' show immutable, protected, visibleForTesting;
 
 /// Regeneration (from the project root, after `flutter pub get`):
 ///   dart run pigeon --input pigeons/recovery_api.dart
-const int recoveryContractVersion = 9;
+const int recoveryContractVersion = 10;
 
 Object? _extractReplyValueOrThrow(
     List<Object?>? replyList,
@@ -1759,6 +1759,16 @@ class ScanTerminatedDto {
     required this.publicationGateRejections,
     required this.insufficientProvenanceRejections,
     required this.staleCandidateRejections,
+    required this.rawDiscoveries,
+    required this.validatedDiscoveries,
+    required this.uniquePublishedCandidates,
+    required this.repeatedPhysicalDiscoveriesSuppressed,
+    required this.exactContentGroupCount,
+    required this.identicalContentRetainedCopies,
+    required this.categoryConflictsRejected,
+    required this.sourceDomainConflicts,
+    required this.unresolvedIdentityRelationships,
+    required this.candidateUpdates,
   });
 
   String sessionId;
@@ -1865,6 +1875,37 @@ class ScanTerminatedDto {
 
   int staleCandidateRejections;
 
+  /// Phase 7 (v10) identity/reconciliation accounting.
+  /// Every candidate emission reaching the coordinator (pre-gate).
+  int rawDiscoveries;
+
+  /// Candidates the publication gate accepted (pre-reconciliation).
+  int validatedDiscoveries;
+
+  /// Authoritative distinct retained candidates (store size).
+  int uniquePublishedCandidates;
+
+  /// Proven physical repeats suppressed by the reconciler.
+  int repeatedPhysicalDiscoveriesSuppressed;
+
+  /// Distinct verified exact-content groups with 2+ retained members.
+  int exactContentGroupCount;
+
+  /// Retained candidates beyond the first in each verified content group.
+  int identicalContentRetainedCopies;
+
+  /// Gate refusals for category outside the scan scope.
+  int categoryConflictsRejected;
+
+  /// Same-artifact reconciliations with differing domain assertions.
+  int sourceDomainConflicts;
+
+  /// Retained candidates without provable physical identity.
+  int unresolvedIdentityRelationships;
+
+  /// Retained rows replaced in place by stronger-evidence rediscovery.
+  int candidateUpdates;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1911,6 +1952,16 @@ class ScanTerminatedDto {
       publicationGateRejections,
       insufficientProvenanceRejections,
       staleCandidateRejections,
+      rawDiscoveries,
+      validatedDiscoveries,
+      uniquePublishedCandidates,
+      repeatedPhysicalDiscoveriesSuppressed,
+      exactContentGroupCount,
+      identicalContentRetainedCopies,
+      categoryConflictsRejected,
+      sourceDomainConflicts,
+      unresolvedIdentityRelationships,
+      candidateUpdates,
     ];
   }
 
@@ -1964,6 +2015,16 @@ class ScanTerminatedDto {
       publicationGateRejections: result[41]! as int,
       insufficientProvenanceRejections: result[42]! as int,
       staleCandidateRejections: result[43]! as int,
+      rawDiscoveries: result[44]! as int,
+      validatedDiscoveries: result[45]! as int,
+      uniquePublishedCandidates: result[46]! as int,
+      repeatedPhysicalDiscoveriesSuppressed: result[47]! as int,
+      exactContentGroupCount: result[48]! as int,
+      identicalContentRetainedCopies: result[49]! as int,
+      categoryConflictsRejected: result[50]! as int,
+      sourceDomainConflicts: result[51]! as int,
+      unresolvedIdentityRelationships: result[52]! as int,
+      candidateUpdates: result[53]! as int,
     );
   }
 
@@ -1976,7 +2037,7 @@ class ScanTerminatedDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents) && _deepEquals(deferredHashCount, other.deferredHashCount) && _deepEquals(verifiedHashCount, other.verifiedHashCount) && _deepEquals(messagingArtifactsValidated, other.messagingArtifactsValidated) && _deepEquals(backupArtifactsValidated, other.backupArtifactsValidated) && _deepEquals(removableVolumeFilesInspected, other.removableVolumeFilesInspected) && _deepEquals(encryptedFileCount, other.encryptedFileCount) && _deepEquals(unsupportedFormatCount, other.unsupportedFormatCount) && _deepEquals(publicationGateRejections, other.publicationGateRejections) && _deepEquals(insufficientProvenanceRejections, other.insufficientProvenanceRejections) && _deepEquals(staleCandidateRejections, other.staleCandidateRejections);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents) && _deepEquals(deferredHashCount, other.deferredHashCount) && _deepEquals(verifiedHashCount, other.verifiedHashCount) && _deepEquals(messagingArtifactsValidated, other.messagingArtifactsValidated) && _deepEquals(backupArtifactsValidated, other.backupArtifactsValidated) && _deepEquals(removableVolumeFilesInspected, other.removableVolumeFilesInspected) && _deepEquals(encryptedFileCount, other.encryptedFileCount) && _deepEquals(unsupportedFormatCount, other.unsupportedFormatCount) && _deepEquals(publicationGateRejections, other.publicationGateRejections) && _deepEquals(insufficientProvenanceRejections, other.insufficientProvenanceRejections) && _deepEquals(staleCandidateRejections, other.staleCandidateRejections) && _deepEquals(rawDiscoveries, other.rawDiscoveries) && _deepEquals(validatedDiscoveries, other.validatedDiscoveries) && _deepEquals(uniquePublishedCandidates, other.uniquePublishedCandidates) && _deepEquals(repeatedPhysicalDiscoveriesSuppressed, other.repeatedPhysicalDiscoveriesSuppressed) && _deepEquals(exactContentGroupCount, other.exactContentGroupCount) && _deepEquals(identicalContentRetainedCopies, other.identicalContentRetainedCopies) && _deepEquals(categoryConflictsRejected, other.categoryConflictsRejected) && _deepEquals(sourceDomainConflicts, other.sourceDomainConflicts) && _deepEquals(unresolvedIdentityRelationships, other.unresolvedIdentityRelationships) && _deepEquals(candidateUpdates, other.candidateUpdates);
   }
 
   @override
@@ -1985,7 +2046,7 @@ class ScanTerminatedDto {
 
   @override
   String toString() {
-    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents, deferredHashCount: $deferredHashCount, verifiedHashCount: $verifiedHashCount, messagingArtifactsValidated: $messagingArtifactsValidated, backupArtifactsValidated: $backupArtifactsValidated, removableVolumeFilesInspected: $removableVolumeFilesInspected, encryptedFileCount: $encryptedFileCount, unsupportedFormatCount: $unsupportedFormatCount, publicationGateRejections: $publicationGateRejections, insufficientProvenanceRejections: $insufficientProvenanceRejections, staleCandidateRejections: $staleCandidateRejections)';
+    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents, deferredHashCount: $deferredHashCount, verifiedHashCount: $verifiedHashCount, messagingArtifactsValidated: $messagingArtifactsValidated, backupArtifactsValidated: $backupArtifactsValidated, removableVolumeFilesInspected: $removableVolumeFilesInspected, encryptedFileCount: $encryptedFileCount, unsupportedFormatCount: $unsupportedFormatCount, publicationGateRejections: $publicationGateRejections, insufficientProvenanceRejections: $insufficientProvenanceRejections, staleCandidateRejections: $staleCandidateRejections, rawDiscoveries: $rawDiscoveries, validatedDiscoveries: $validatedDiscoveries, uniquePublishedCandidates: $uniquePublishedCandidates, repeatedPhysicalDiscoveriesSuppressed: $repeatedPhysicalDiscoveriesSuppressed, exactContentGroupCount: $exactContentGroupCount, identicalContentRetainedCopies: $identicalContentRetainedCopies, categoryConflictsRejected: $categoryConflictsRejected, sourceDomainConflicts: $sourceDomainConflicts, unresolvedIdentityRelationships: $unresolvedIdentityRelationships, candidateUpdates: $candidateUpdates)';
   }
 }
 
@@ -2039,6 +2100,16 @@ class DiagnosticsDto {
     required this.publicationGateRejections,
     required this.insufficientProvenanceRejections,
     required this.staleCandidateRejections,
+    required this.rawDiscoveries,
+    required this.validatedDiscoveries,
+    required this.uniquePublishedCandidates,
+    required this.repeatedPhysicalDiscoveriesSuppressed,
+    required this.exactContentGroupCount,
+    required this.identicalContentRetainedCopies,
+    required this.categoryConflictsRejected,
+    required this.sourceDomainConflicts,
+    required this.unresolvedIdentityRelationships,
+    required this.candidateUpdates,
   });
 
   String sessionId;
@@ -2162,6 +2233,37 @@ class DiagnosticsDto {
 
   int staleCandidateRejections;
 
+  /// Phase 7 (v10) identity/reconciliation accounting.
+  /// Every candidate emission reaching the coordinator (pre-gate).
+  int rawDiscoveries;
+
+  /// Candidates the publication gate accepted (pre-reconciliation).
+  int validatedDiscoveries;
+
+  /// Authoritative distinct retained candidates (store size).
+  int uniquePublishedCandidates;
+
+  /// Proven physical repeats suppressed by the reconciler.
+  int repeatedPhysicalDiscoveriesSuppressed;
+
+  /// Distinct verified exact-content groups with 2+ retained members.
+  int exactContentGroupCount;
+
+  /// Retained candidates beyond the first in each verified content group.
+  int identicalContentRetainedCopies;
+
+  /// Gate refusals for category outside the scan scope.
+  int categoryConflictsRejected;
+
+  /// Same-artifact reconciliations with differing domain assertions.
+  int sourceDomainConflicts;
+
+  /// Retained candidates without provable physical identity.
+  int unresolvedIdentityRelationships;
+
+  /// Retained rows replaced in place by stronger-evidence rediscovery.
+  int candidateUpdates;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -2212,6 +2314,16 @@ class DiagnosticsDto {
       publicationGateRejections,
       insufficientProvenanceRejections,
       staleCandidateRejections,
+      rawDiscoveries,
+      validatedDiscoveries,
+      uniquePublishedCandidates,
+      repeatedPhysicalDiscoveriesSuppressed,
+      exactContentGroupCount,
+      identicalContentRetainedCopies,
+      categoryConflictsRejected,
+      sourceDomainConflicts,
+      unresolvedIdentityRelationships,
+      candidateUpdates,
     ];
   }
 
@@ -2269,6 +2381,16 @@ class DiagnosticsDto {
       publicationGateRejections: result[45]! as int,
       insufficientProvenanceRejections: result[46]! as int,
       staleCandidateRejections: result[47]! as int,
+      rawDiscoveries: result[48]! as int,
+      validatedDiscoveries: result[49]! as int,
+      uniquePublishedCandidates: result[50]! as int,
+      repeatedPhysicalDiscoveriesSuppressed: result[51]! as int,
+      exactContentGroupCount: result[52]! as int,
+      identicalContentRetainedCopies: result[53]! as int,
+      categoryConflictsRejected: result[54]! as int,
+      sourceDomainConflicts: result[55]! as int,
+      unresolvedIdentityRelationships: result[56]! as int,
+      candidateUpdates: result[57]! as int,
     );
   }
 
@@ -2281,7 +2403,7 @@ class DiagnosticsDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents) && _deepEquals(deferredHashCount, other.deferredHashCount) && _deepEquals(verifiedHashCount, other.verifiedHashCount) && _deepEquals(messagingArtifactsValidated, other.messagingArtifactsValidated) && _deepEquals(backupArtifactsValidated, other.backupArtifactsValidated) && _deepEquals(removableVolumeFilesInspected, other.removableVolumeFilesInspected) && _deepEquals(encryptedFileCount, other.encryptedFileCount) && _deepEquals(unsupportedFormatCount, other.unsupportedFormatCount) && _deepEquals(publicationGateRejections, other.publicationGateRejections) && _deepEquals(insufficientProvenanceRejections, other.insufficientProvenanceRejections) && _deepEquals(staleCandidateRejections, other.staleCandidateRejections);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents) && _deepEquals(deferredHashCount, other.deferredHashCount) && _deepEquals(verifiedHashCount, other.verifiedHashCount) && _deepEquals(messagingArtifactsValidated, other.messagingArtifactsValidated) && _deepEquals(backupArtifactsValidated, other.backupArtifactsValidated) && _deepEquals(removableVolumeFilesInspected, other.removableVolumeFilesInspected) && _deepEquals(encryptedFileCount, other.encryptedFileCount) && _deepEquals(unsupportedFormatCount, other.unsupportedFormatCount) && _deepEquals(publicationGateRejections, other.publicationGateRejections) && _deepEquals(insufficientProvenanceRejections, other.insufficientProvenanceRejections) && _deepEquals(staleCandidateRejections, other.staleCandidateRejections) && _deepEquals(rawDiscoveries, other.rawDiscoveries) && _deepEquals(validatedDiscoveries, other.validatedDiscoveries) && _deepEquals(uniquePublishedCandidates, other.uniquePublishedCandidates) && _deepEquals(repeatedPhysicalDiscoveriesSuppressed, other.repeatedPhysicalDiscoveriesSuppressed) && _deepEquals(exactContentGroupCount, other.exactContentGroupCount) && _deepEquals(identicalContentRetainedCopies, other.identicalContentRetainedCopies) && _deepEquals(categoryConflictsRejected, other.categoryConflictsRejected) && _deepEquals(sourceDomainConflicts, other.sourceDomainConflicts) && _deepEquals(unresolvedIdentityRelationships, other.unresolvedIdentityRelationships) && _deepEquals(candidateUpdates, other.candidateUpdates);
   }
 
   @override
@@ -2290,7 +2412,7 @@ class DiagnosticsDto {
 
   @override
   String toString() {
-    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents, deferredHashCount: $deferredHashCount, verifiedHashCount: $verifiedHashCount, messagingArtifactsValidated: $messagingArtifactsValidated, backupArtifactsValidated: $backupArtifactsValidated, removableVolumeFilesInspected: $removableVolumeFilesInspected, encryptedFileCount: $encryptedFileCount, unsupportedFormatCount: $unsupportedFormatCount, publicationGateRejections: $publicationGateRejections, insufficientProvenanceRejections: $insufficientProvenanceRejections, staleCandidateRejections: $staleCandidateRejections)';
+    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents, deferredHashCount: $deferredHashCount, verifiedHashCount: $verifiedHashCount, messagingArtifactsValidated: $messagingArtifactsValidated, backupArtifactsValidated: $backupArtifactsValidated, removableVolumeFilesInspected: $removableVolumeFilesInspected, encryptedFileCount: $encryptedFileCount, unsupportedFormatCount: $unsupportedFormatCount, publicationGateRejections: $publicationGateRejections, insufficientProvenanceRejections: $insufficientProvenanceRejections, staleCandidateRejections: $staleCandidateRejections, rawDiscoveries: $rawDiscoveries, validatedDiscoveries: $validatedDiscoveries, uniquePublishedCandidates: $uniquePublishedCandidates, repeatedPhysicalDiscoveriesSuppressed: $repeatedPhysicalDiscoveriesSuppressed, exactContentGroupCount: $exactContentGroupCount, identicalContentRetainedCopies: $identicalContentRetainedCopies, categoryConflictsRejected: $categoryConflictsRejected, sourceDomainConflicts: $sourceDomainConflicts, unresolvedIdentityRelationships: $unresolvedIdentityRelationships, candidateUpdates: $candidateUpdates)';
   }
 }
 

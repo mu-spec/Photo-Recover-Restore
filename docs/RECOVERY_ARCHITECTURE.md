@@ -395,3 +395,68 @@ dedicated feasibility spike (format complexity, dependency justification,
 16 KB/alignment, Play SDK scrutiny). Until that gate passes, `.rar`/`.7z` items
 may be *listed* from trash/SAF with an honest “archive type not yet supported
 for inspection” state — never presented as recoverable archives.
+
+### 13.9 Candidate identity, physical deduplication and grouping (Phase 7 — permanent)
+
+Four concepts are kept strictly separate and must never be conflated:
+
+- **Candidate identity** — the stable id of one independently recoverable
+  item. Derived per source from reliable identity material only:
+  MediaStore collection + volume + row id (`e1:...`), Files-trash volume +
+  row id (`e1f:...`), canonical path digest for walk discoveries
+  (`e3h:`/`e4t:`/`e3c:`), host identity + exact byte range for carved
+  artifacts (`carve:`). Never derived from filenames, timestamps,
+  dimensions, sizes, or content hash alone.
+- **Physical artifact identity** — proof that two discoveries are the same
+  actual file/byte range. Established only by namespaced locator identity:
+  volume + MediaStore/SAF URI, volume + canonical file path, or volume +
+  host locator + offset + length for embedded ranges. The centralized
+  `CandidateReconciler` (post-`PublicationGate`, pre-store) is the single
+  authority: proven repeats are suppressed; stronger-evidence
+  rediscoveries of the *same* artifact update the retained row in place
+  (candidate id and discovery order preserved). Cross-plane equivalence
+  (content URI vs raw path) is never inferred from names/hashes/metadata —
+  the walk plane's active-index URI mapping remains the one index-backed
+  proof. Unproven discoveries are retained independently.
+- **Content identity** — complete verified SHA-256 + measured length.
+  Establishes presentation grouping only (`sha256:<hash>:<size>`), assigned
+  by the reconciler solely for `VERIFIED` hashes. Deferred/unverified/
+  missing hashes and size-only similarity never group. Content equality
+  never establishes physical identity, never transfers evidence (an E1
+  trash row never upgrades a surviving copy), and never merges candidates:
+  two identical trashed rows keep two ids, two locators, two expiries and
+  independent restorability (FR-21).
+- **Presentation grouping** — display-only clusters of retained candidates
+  sharing a verified content group id. Groups are never restoration
+  targets; totals always count distinct candidates.
+
+**Category isolation.** Every candidate carries exactly one validated
+primary category, decided by parsed structure (track handlers for BMFF/EBML
+video-vs-audio — brands/extensions are hints only; package manifests for
+OOXML/ODF vs plain ZIP; stream names for OLE DOC/XLS/PPT). The publication
+gate enforces candidate-level scan scope; walk media lanes resolve shared
+containers by trying the sibling lane once on rejection, failing closed if
+neither validates. `OTHER` is reserved for genuinely supported future
+formats — unsupported generic files never publish under it.
+
+**Source-domain precedence (deterministic, single authority
+`WalkDomainClassifier`).** Cache/thumbnails > Backup > Screenshots >
+Downloads/Saved > Messaging/Shared > Gallery/Camera > SD/other (removable
+residue) > Unknown. Domain is independent of category and evidence; ambiguous
+provenance is `UNKNOWN_SOURCE`, never invented. Backup-domain publication
+additionally requires (Phase 7 §17): a complete-segment backup token
+(`backup`/`backups`/`migration`/`backup<digits>`), proven-complete active
+index coverage of the volume, and a verified hash proving the bytes are not
+an active copy — misleading folder names alone never publish.
+
+**Counters (contract v10).** `rawDiscoveries` (pre-gate emissions),
+`validatedDiscoveries` (gate-accepted), `uniquePublishedCandidates`
+(authoritative store size), `repeatedPhysicalDiscoveriesSuppressed`
+(reconciler-level; walk-plane registry suppressions remain in
+`identityDuplicatesSuppressed`), `exactContentGroupCount` (verified groups
+with 2+ retained members), `identicalContentRetainedCopies` (retained beyond
+first per verified group), `categoryConflictsRejected`,
+`sourceDomainConflicts`, `unresolvedIdentityRelationships`,
+`candidateUpdates`, plus the store-derived `deferredHashCount`. Per-source
+outcome counters remain source-reported; session published/unique totals are
+always the retained-store size.

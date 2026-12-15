@@ -163,6 +163,16 @@ void main() {
           publicationGateRejections: 0,
           insufficientProvenanceRejections: 0,
           staleCandidateRejections: 0,
+          rawDiscoveries: 0,
+          validatedDiscoveries: 0,
+          uniquePublishedCandidates: 0,
+          repeatedPhysicalDiscoveriesSuppressed: 0,
+          exactContentGroupCount: 0,
+          identicalContentRetainedCopies: 0,
+          categoryConflictsRejected: 0,
+          sourceDomainConflicts: 0,
+          unresolvedIdentityRelationships: 0,
+          candidateUpdates: 0,
           categoryCounts: [
             bridge.CategoryCountDto(
               category: bridge.FileCategory.photo,
@@ -183,18 +193,46 @@ void main() {
 
   group('identical-content grouping (FR-21)', () {
     test('distinct items with identical hashes group but stay distinct', () {
-      final a = domainCandidate(candidateId: 'cand-a', sha256: 'b' * 64);
-      final b = domainCandidate(candidateId: 'cand-b', sha256: 'b' * 64);
+      // Phase 7: grouping keys on the native canonical verified group
+      // id (SHA-256 + measured size), never on the raw hash alone.
+      final a = domainCandidate(
+        candidateId: 'cand-a',
+        sha256: 'b' * 64,
+        exactDuplicateGroupId: 'sha256:${'b' * 64}:2000000',
+      );
+      final b = domainCandidate(
+        candidateId: 'cand-b',
+        sha256: 'b' * 64,
+        exactDuplicateGroupId: 'sha256:${'b' * 64}:2000000',
+      );
       final c = domainCandidate(candidateId: 'cand-c', sha256: 'c' * 64);
 
       final groups = domain.groupIdenticalContent([a, b, c]);
 
       expect(groups, hasLength(1));
-      final members = groups['b' * 64]!;
+      final members = groups['sha256:${'b' * 64}:2000000']!;
       expect(members.map((m) => m.candidateId), ['cand-a', 'cand-b']);
       // Identity and restorability are untouched by grouping.
       expect(members.every((m) => m.restorationEligibility ==
           domain.RestorationEligibility.eligible), isTrue);
+    });
+
+    test('same hash without verified group id is never grouped', () {
+      // Phase 7 §8: identical SHA-256 strings with unverified/deferred
+      // native state carry no group id and must not group.
+      final a = domainCandidate(
+        candidateId: 'cand-a',
+        sha256: 'd' * 64,
+        exactDuplicateGroupId: null,
+        hashVerificationState: domain.HashVerificationState.unverified,
+      );
+      final b = domainCandidate(
+        candidateId: 'cand-b',
+        sha256: 'd' * 64,
+        exactDuplicateGroupId: null,
+        hashVerificationState: domain.HashVerificationState.deferred,
+      );
+      expect(domain.groupIdenticalContent([a, b]), isEmpty);
     });
 
     test('candidates without a hash are never grouped', () {

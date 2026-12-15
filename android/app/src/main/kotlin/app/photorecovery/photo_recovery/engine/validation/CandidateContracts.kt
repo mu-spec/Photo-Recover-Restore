@@ -88,13 +88,18 @@ class InvariantCandidateValidator : CandidateValidator {
  * Conservative classifier applying the locked existing-media rules:
  *
  *  - A candidate identical (SHA-256 or locator) to active gallery media:
- *    - with E1/E2 deletion evidence -> **keeps** VERIFIED_DELETED class,
+ *    - with E1/E2 deletion *tier* evidence -> **keeps** VERIFIED_DELETED class,
  *      flagged [ExistingMediaRelationship.IDENTICAL_ACTIVE_COPY_EXISTS] with
  *      ELIGIBLE_REDUNDANT restoration. Genuine deletion evidence is never
  *      erased because a copy survives in the gallery, and such items are
  *      excluded from "newly recovered" counts by consumers.
  *    - otherwise -> EXISTING_MEDIA (excluded; it is the gallery photo seen
- *      through another path).
+ *      through another path). Phase 7 (§16/§18): an asserted
+ *      VERIFIED_DELETED recovery *class* alone is never deletion
+ *      evidence — only the E1/E2 tier (itself source-bound by the
+ *      publication gate) preserves deleted status. Evidence is never
+ *      transferred between distinct artifacts, however identical
+ *      their bytes.
  *  - Invalid candidates are labelled INVALID_OR_IRRELEVANT.
  *  - Everything else keeps its source-asserted class/evidence untouched.
  *    (Sources assert evidence; this classifier never *upgrades* evidence —
@@ -119,8 +124,7 @@ class ConservativeCandidateClassifier : CandidateClassifier {
         if (!identicalToActive) return candidate
 
         val hasDeletionEvidence = candidate.evidenceTier == EvidenceTier.E1_MEDIA_STORE_TRASHED ||
-            candidate.evidenceTier == EvidenceTier.E2_OEM_BIN ||
-            candidate.recoveryClass == RecoveryClass.VERIFIED_DELETED
+            candidate.evidenceTier == EvidenceTier.E2_OEM_BIN
         return if (hasDeletionEvidence) {
             candidate.copy(
                 recoveryClass = RecoveryClass.VERIFIED_DELETED,

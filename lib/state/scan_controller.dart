@@ -174,6 +174,12 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   final Set<String> _candidateIds = <String>{};
 
+  /// Position of each retained candidate (Phase 7 upsert index):
+  /// evidence updates replace the row in place — batch redeliveries and
+  /// stronger-evidence updates never duplicate rows, lose selection
+  /// (selection is id-keyed), or reorder the list.
+  final Map<String, int> _candidateIndex = <String, int>{};
+
   final Map<String, SourceProgress> _progressBySource =
       <String, SourceProgress>{};
   Map<String, SourceProgress> get progressBySource =>
@@ -521,6 +527,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _categoryFilter = null;
     _candidates.clear();
     _candidateIds.clear();
+    _candidateIndex.clear();
     _progressBySource.clear();
     _outcomesBySource.clear();
     _selectedCandidateIds.clear();
@@ -857,7 +864,16 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     if (!_isCurrentSession(event.sessionId)) return;
     var changed = false;
     for (final candidate in event.candidates) {
-      if (_candidateIds.add(candidate.candidateId)) {
+      final existingIndex = _candidateIndex[candidate.candidateId];
+      if (existingIndex != null) {
+        // Phase 7: same retained identity re-delivered (transport
+        // replay or a stronger-evidence update from the native
+        // reconciler). Replace in place: no duplicate row, selection
+        // and order preserved.
+        _candidates[existingIndex] = candidate;
+        changed = true;
+      } else if (_candidateIds.add(candidate.candidateId)) {
+        _candidateIndex[candidate.candidateId] = _candidates.length;
         _candidates.add(candidate);
         changed = true;
       }

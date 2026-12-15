@@ -90,6 +90,9 @@ class WalkCounters(val sourceId: String) {
     // Phase 5A document/archive accounting.
     var encryptedFiles: Int = 0
     var unsupportedFormats: Int = 0
+    /** Shared-container files whose category was resolved by the
+     * sibling media lane after the sniffed lane rejected (§13). */
+    var categoryLaneFallbacks: Int = 0
 
     /** True when a hard budget stopped the walk early. */
     var budgetTruncated: Boolean = false
@@ -336,17 +339,43 @@ class WalkFileProcessor(
             }
 
             FileCategory.VIDEO, FileCategory.AUDIO -> {
-                val validator = if (category == FileCategory.VIDEO) {
-                    videoValidator
-                } else {
-                    audioValidator
+                suspend fun validateWith(
+                    which: FileCategory,
+                ): app.photorecovery.photo_recovery.engine.validation.ContentValidationResult? {
+                    val v = if (which == FileCategory.VIDEO) {
+                        videoValidator
+                    } else {
+                        audioValidator
+                    }
+                    return try {
+                        v?.validate(item.locatorUri)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
                 }
-                val result = try {
-                    validator?.validate(item.locatorUri)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null
+                var result = validateWith(category)
+                // Shared-container category resolution (§13): BMFF/EBML
+                // VIDEO-vs-AUDIO is decided by parsed tracks, never by
+                // sniffed brand. When the sniffed lane rejects a shared
+                // container, the sibling lane gets exactly one chance;
+                // the category follows the VALIDATING lane. Fail-closed:
+                // if neither lane validates, the file is rejected.
+                if ((result == null || !result.isValid) &&
+                    lane.sharedMediaContainer
+                ) {
+                    val sibling = if (category == FileCategory.VIDEO) {
+                        FileCategory.AUDIO
+                    } else {
+                        FileCategory.VIDEO
+                    }
+                    val siblingResult = validateWith(sibling)
+                    if (siblingResult != null && siblingResult.isValid) {
+                        result = siblingResult
+                        category = sibling
+                        counters.categoryLaneFallbacks++
+                    }
                 }
                 if (result == null || !result.isValid) {
                     if (result?.status == ValidationStatus.UNSUPPORTED_FORMAT) {
@@ -526,11 +555,16 @@ class WalkFileProcessor(
                 thumbnailTiedToActive = tiedToActive,
                 irrelevant = irrelevant,
                 domain = domain,
-                // §3 compound backup evidence: the BACKUP_SHARED
+                // §3/§17 compound backup evidence: the BACKUP_SHARED
                 // exception applies only when the active index provably
-                // covers this file's whole volume.
+                // covers this file's whole volume AND a verified hash
+                // proves these bytes are not an active copy.
                 activeIndexComplete =
                     index.complete && item.volumeId in index.coveredVolumeIds,
+                hashVerifiedNotActive =
+                    sha != null &&
+                        hashState == HashVerificationState.VERIFIED &&
+                        !hashMatchesActive,
             )
         ) {
             WalkPublication.ExcludeActive -> counters.activeMediaExcluded++
@@ -674,7 +708,13 @@ class WalkFileProcessor(
                             SniffedLane(FileCategory.PHOTO)
 
                         else -> WalkMediaSniffer.categoryOf(head)
-                            ?.let { SniffedLane(it) }
+                            ?.let {
+                                SniffedLane(
+                                    category = it,
+                                    sharedMediaContainer =
+                                        WalkMediaSniffer.isSharedMediaContainer(head),
+                                )
+                            }
                             ?: WalkMediaSniffer.documentLane(head)
                     }
                 }

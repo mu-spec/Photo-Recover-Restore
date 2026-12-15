@@ -98,7 +98,12 @@ class RecoveryCoordinator(
     /** Runs once per scan before any source starts (Phase 3: invalidates
      * the shared active-media index so each scan re-derives it). */
     private val onScanStarting: () -> Unit = {},
+    /** Phase 7 centralized identity reconciliation. Injected in tests;
+     * production owns one instance bound to the candidate store. */
+    candidateReconciler: CandidateReconciler? = null,
 ) {
+    private val reconciler: CandidateReconciler =
+        candidateReconciler ?: CandidateReconciler(candidateStore)
 
     @Volatile
     var eventListener: ScanEventListener? = null
@@ -113,6 +118,7 @@ class RecoveryCoordinator(
                 sessionManager.activeSessionId() ?: "unknown",
             )
         candidateStore.retainOnly(session.sessionId)
+        reconciler.beginSession(session.sessionId)
         diagnosticsBySession.keys.filter { it != session.sessionId }
             .forEach { diagnosticsBySession.remove(it) }
         val controller = CancellationController()
@@ -154,12 +160,27 @@ class RecoveryCoordinator(
             System.currentTimeMillis() - stored.startedAtEpochMs,
         )
         val restoreSnapshot = restoreCounters?.snapshot()
+        val recon = reconciler.snapshot()
+        val (groupCount, retainedCopies) = contentGroupMetrics(sessionId)
+        val retainedCount = candidateStore.count(sessionId)
         return stored.copy(
             elapsedMs = elapsedMs,
-            totalCandidates = candidateStore.count(sessionId),
-            publishedCandidates = candidateStore.count(sessionId),
+            totalCandidates = retainedCount,
+            publishedCandidates = retainedCount,
+            uniquePublishedCandidates = retainedCount,
             restorationVerifiedCount = restoreSnapshot?.verifiedCount ?: 0,
             restorationFailedCount = restoreSnapshot?.failedCount ?: 0,
+            rawDiscoveries = recon.rawDiscoveries,
+            validatedDiscoveries = recon.validatedDiscoveries,
+            repeatedPhysicalDiscoveriesSuppressed =
+                recon.repeatedPhysicalDiscoveriesSuppressed,
+            exactContentGroupCount = groupCount,
+            identicalContentRetainedCopies = retainedCopies,
+            categoryConflictsRejected = recon.categoryConflictsRejected,
+            sourceDomainConflicts = recon.sourceDomainConflicts,
+            unresolvedIdentityRelationships =
+                recon.unresolvedIdentityRelationships,
+            candidateUpdates = recon.candidateUpdates,
         )
     }
 
@@ -382,6 +403,7 @@ class RecoveryCoordinator(
         return try {
             val outcome = source.scan(context) { rawCandidate ->
                 controller.checkActive()
+                reconciler.recordRawDiscovery()
                 val validation = validator.validate(
                     rawCandidate,
                     ValidationContext(session.sessionId),
@@ -407,19 +429,40 @@ class RecoveryCoordinator(
                 // against the sources' own pre-emission lane counters).
                 when (val verdict = PublicationGate.evaluate(classified, gateContext)) {
                     is PublicationVerdict.Accepted -> {
-                        candidateStore.add(verdict.candidate)
-                        emitted.incrementAndGet()
-                        val shouldFlush = synchronized(batchLock) {
-                            pendingBatch += verdict.candidate
-                            pendingBatch.size >= batchSize
+                        // Phase 7: gate acceptance authorizes the claim;
+                        // the reconciler owns identity — proven physical
+                        // repeats are suppressed here (never batched,
+                        // never counted as emitted), stronger-evidence
+                        // rediscoveries update the retained row in place.
+                        val toDeliver = when (
+                            val outcome = reconciler.reconcile(verdict.candidate)
+                        ) {
+                            is ReconciliationOutcome.Inserted -> outcome.candidate
+                            is ReconciliationOutcome.Updated -> outcome.candidate
+                            ReconciliationOutcome.SuppressedDuplicate -> null
                         }
-                        if (shouldFlush) flushBatch()
+                        if (toDeliver != null) {
+                            emitted.incrementAndGet()
+                            val shouldFlush = synchronized(batchLock) {
+                                pendingBatch += toDeliver
+                                pendingBatch.size >= batchSize
+                            }
+                            if (shouldFlush) flushBatch()
+                        }
                     }
                     is PublicationVerdict.Rejected -> {
                         gateRejections.incrementAndGet()
                         when (verdict.reason) {
-                            PublicationRejection.INSUFFICIENT_PROVENANCE ->
+                            PublicationRejection.INSUFFICIENT_PROVENANCE -> {
                                 insufficientProvenanceRejections.incrementAndGet()
+                                // Category isolation (§14): an
+                                // insufficient-provenance refusal caused
+                                // by category outside scan scope is
+                                // accounted separately and precisely.
+                                if (classified.category !in permittedCategories) {
+                                    reconciler.recordCategoryConflict()
+                                }
+                            }
                             PublicationRejection.STALE_CANDIDATE ->
                                 staleCandidateRejections.incrementAndGet()
                             else -> Unit
@@ -475,6 +518,29 @@ class RecoveryCoordinator(
                 )
             }
             .sortedBy { it.category.ordinal }
+
+    /**
+     * Store-derived exact-content metrics: (groups with 2+ retained
+     * members, retained candidates beyond the first in each verified
+     * group). Single pass over retained rows; grouping never reduces
+     * the unique retained total.
+     */
+    private fun contentGroupMetrics(sessionId: String): Pair<Int, Int> {
+        val counts = HashMap<String, Int>()
+        for (candidate in candidateStore.candidates(sessionId)) {
+            val groupId = candidate.exactDuplicateGroupId ?: continue
+            counts[groupId] = (counts[groupId] ?: 0) + 1
+        }
+        var groups = 0
+        var extraCopies = 0
+        for (size in counts.values) {
+            if (size >= 2) {
+                groups++
+                extraCopies += size - 1
+            }
+        }
+        return groups to extraCopies
+    }
 
     /** T-34 hash-state accounting from the retained store (Phase 4A):
      * deferred items were published without an in-scan hash and are
@@ -617,7 +683,25 @@ class RecoveryCoordinator(
                 orderedOutcomes.sumOf { it.backupArtifactsValidated },
             removableVolumeFilesInspected =
                 orderedOutcomes.sumOf { it.removableVolumeFilesInspected },
-            publishedCandidates = orderedOutcomes.sumOf { it.candidatesEmitted },
+            // Authoritative retained count (Phase 7): the store is the
+            // truth — source-emitted sums include evidence updates and
+            // would drift from the retained rows.
+            publishedCandidates = candidateStore.count(session.sessionId),
+            uniquePublishedCandidates = candidateStore.count(session.sessionId),
+            rawDiscoveries = reconciler.snapshot().rawDiscoveries,
+            validatedDiscoveries = reconciler.snapshot().validatedDiscoveries,
+            repeatedPhysicalDiscoveriesSuppressed =
+                reconciler.snapshot().repeatedPhysicalDiscoveriesSuppressed,
+            exactContentGroupCount =
+                contentGroupMetrics(session.sessionId).first,
+            identicalContentRetainedCopies =
+                contentGroupMetrics(session.sessionId).second,
+            categoryConflictsRejected =
+                reconciler.snapshot().categoryConflictsRejected,
+            sourceDomainConflicts = reconciler.snapshot().sourceDomainConflicts,
+            unresolvedIdentityRelationships =
+                reconciler.snapshot().unresolvedIdentityRelationships,
+            candidateUpdates = reconciler.snapshot().candidateUpdates,
             categoryCounts = categoryCountsFor(session.sessionId),
             deferredHashCount = deferredHashCountFor(session.sessionId),
             verifiedHashCount = verifiedHashCountFor(session.sessionId),
@@ -697,6 +781,21 @@ class RecoveryCoordinator(
                     insufficientProvenanceRejections =
                         diagnostics.insufficientProvenanceRejections,
                     staleCandidateRejections = diagnostics.staleCandidateRejections,
+                    rawDiscoveries = diagnostics.rawDiscoveries,
+                    validatedDiscoveries = diagnostics.validatedDiscoveries,
+                    uniquePublishedCandidates =
+                        diagnostics.uniquePublishedCandidates,
+                    repeatedPhysicalDiscoveriesSuppressed =
+                        diagnostics.repeatedPhysicalDiscoveriesSuppressed,
+                    exactContentGroupCount = diagnostics.exactContentGroupCount,
+                    identicalContentRetainedCopies =
+                        diagnostics.identicalContentRetainedCopies,
+                    categoryConflictsRejected =
+                        diagnostics.categoryConflictsRejected,
+                    sourceDomainConflicts = diagnostics.sourceDomainConflicts,
+                    unresolvedIdentityRelationships =
+                        diagnostics.unresolvedIdentityRelationships,
+                    candidateUpdates = diagnostics.candidateUpdates,
                 ),
             )
         }

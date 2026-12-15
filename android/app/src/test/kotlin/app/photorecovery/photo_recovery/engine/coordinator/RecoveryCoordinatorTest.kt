@@ -284,6 +284,9 @@ class RecoveryCoordinatorTest {
             TestFixtures.candidate(
                 candidateId = "cand-$i",
                 discoveredAtEpochMs = i * 1000L,
+                // Phase 7: distinct items carry distinct row locators —
+                // the reconciler suppresses proven repeats of one row.
+                locatorUri = "content://media/external/images/media/$i",
             )
         }
 

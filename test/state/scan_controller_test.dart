@@ -277,6 +277,41 @@ void main() {
       controller.dispose();
     });
 
+    test('evidence update replaces row in place and preserves selection', () async {
+      // Phase 7 (§20/§22): a stronger-evidence rediscovery arrives with
+      // the SAME candidate id — the row updates in place, selection
+      // survives, order and counts stay exact.
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      final v1 = domainCandidate(
+        candidateId: 'cand-1',
+        restorationEligibility: domain.RestorationEligibility.ineligible,
+      );
+      final c2 = domainCandidate(candidateId: 'cand-2');
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [v1, c2]),
+      );
+      controller.toggleSelection('cand-1');
+      final v2 = domainCandidate(
+        candidateId: 'cand-1',
+        restorationEligibility: domain.RestorationEligibility.eligible,
+        evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+        recoveryClass: domain.RecoveryClass.verifiedDeleted,
+      );
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [v2]),
+      );
+      expect(controller.candidates.map((c) => c.candidateId),
+          ['cand-1', 'cand-2']);
+      expect(controller.candidates.first.restorationEligibility,
+          domain.RestorationEligibility.eligible);
+      expect(controller.candidates.first.evidenceTier,
+          domain.EvidenceTier.e1MediaStoreTrashed);
+      expect(controller.isSelected('cand-1'), isTrue);
+      expect(controller.candidateCountFor(domain.FileCategory.photo), 2);
+      controller.dispose();
+    });
+
     test('progress and source-finished events are recorded per source', () async {
       final controller = ScanController(host: _FakeHost());
       await controller.startScan();

@@ -473,6 +473,19 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
         insufficientProvenanceRejections = insufficientProvenanceRejections.toLong(),
         staleCandidateRejections = staleCandidateRejections.toLong(),
         unsupportedFormatCount = unsupportedFormatCount.toLong(),
+        rawDiscoveries = rawDiscoveries.toLong(),
+        validatedDiscoveries = validatedDiscoveries.toLong(),
+        uniquePublishedCandidates = uniquePublishedCandidates.toLong(),
+        repeatedPhysicalDiscoveriesSuppressed =
+            repeatedPhysicalDiscoveriesSuppressed.toLong(),
+        exactContentGroupCount = exactContentGroupCount.toLong(),
+        identicalContentRetainedCopies =
+            identicalContentRetainedCopies.toLong(),
+        categoryConflictsRejected = categoryConflictsRejected.toLong(),
+        sourceDomainConflicts = sourceDomainConflicts.toLong(),
+        unresolvedIdentityRelationships =
+            unresolvedIdentityRelationships.toLong(),
+        candidateUpdates = candidateUpdates.toLong(),
 
 )
 
@@ -525,6 +538,19 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
         insufficientProvenanceRejections = insufficientProvenanceRejections.toLong(),
         staleCandidateRejections = staleCandidateRejections.toLong(),
         unsupportedFormatCount = unsupportedFormatCount.toLong(),
+        rawDiscoveries = rawDiscoveries.toLong(),
+        validatedDiscoveries = validatedDiscoveries.toLong(),
+        uniquePublishedCandidates = uniquePublishedCandidates.toLong(),
+        repeatedPhysicalDiscoveriesSuppressed =
+            repeatedPhysicalDiscoveriesSuppressed.toLong(),
+        exactContentGroupCount = exactContentGroupCount.toLong(),
+        identicalContentRetainedCopies =
+            identicalContentRetainedCopies.toLong(),
+        categoryConflictsRejected = categoryConflictsRejected.toLong(),
+        sourceDomainConflicts = sourceDomainConflicts.toLong(),
+        unresolvedIdentityRelationships =
+            unresolvedIdentityRelationships.toLong(),
+        candidateUpdates = candidateUpdates.toLong(),
 
 )
 

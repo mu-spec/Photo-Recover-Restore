@@ -699,23 +699,27 @@ class RecoveryCandidate {
   final bool encrypted;
 }
 
-/// Presentation-only grouping of distinct candidates by identical content
-/// hash (FR-21). Returns only groups of 2+ members sharing a non-null
-/// SHA-256, keyed by that hash, in first-seen order. Grouping never
-/// merges identities: every member keeps its own candidateId, evidence
-/// and restorability, and consumers must count distinct items — not
-/// groups — as recovered/restorable totals.
+/// Presentation-only grouping of distinct candidates by verified
+/// identical content (FR-21, Phase 7 §8). The key is the native
+/// canonical exact-content group id (complete SHA-256 + measured
+/// length, assigned only for VERIFIED hashes): candidates with
+/// deferred, unverified, missing or size-only evidence carry no group
+/// id and are never grouped. Returns only groups of 2+ members in
+/// first-seen order. Grouping never merges identities: every member
+/// keeps its own candidateId, evidence and restorability, and
+/// consumers must count distinct items — not groups — as
+/// recovered/restorable totals.
 Map<String, List<RecoveryCandidate>> groupIdenticalContent(
   Iterable<RecoveryCandidate> candidates,
 ) {
-  final byHash = <String, List<RecoveryCandidate>>{};
+  final byGroup = <String, List<RecoveryCandidate>>{};
   for (final candidate in candidates) {
-    final hash = candidate.sha256;
-    if (hash == null || hash.isEmpty) continue;
-    byHash.putIfAbsent(hash, () => <RecoveryCandidate>[]).add(candidate);
+    final groupId = candidate.exactDuplicateGroupId;
+    if (groupId == null || groupId.isEmpty) continue;
+    byGroup.putIfAbsent(groupId, () => <RecoveryCandidate>[]).add(candidate);
   }
-  byHash.removeWhere((_, members) => members.length < 2);
-  return byHash;
+  byGroup.removeWhere((_, members) => members.length < 2);
+  return byGroup;
 }
 
 class SourceOutcome {
@@ -962,6 +966,17 @@ class Diagnostics {
     this.publicationGateRejections = 0,
     this.insufficientProvenanceRejections = 0,
     this.staleCandidateRejections = 0,
+    // Phase 7 (v10) identity/reconciliation accounting.
+    this.rawDiscoveries = 0,
+    this.validatedDiscoveries = 0,
+    this.uniquePublishedCandidates = 0,
+    this.repeatedPhysicalDiscoveriesSuppressed = 0,
+    this.exactContentGroupCount = 0,
+    this.identicalContentRetainedCopies = 0,
+    this.categoryConflictsRejected = 0,
+    this.sourceDomainConflicts = 0,
+    this.unresolvedIdentityRelationships = 0,
+    this.candidateUpdates = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -1014,6 +1029,18 @@ class Diagnostics {
         insufficientProvenanceRejections:
             dto.insufficientProvenanceRejections,
         staleCandidateRejections: dto.staleCandidateRejections,
+        rawDiscoveries: dto.rawDiscoveries,
+        validatedDiscoveries: dto.validatedDiscoveries,
+        uniquePublishedCandidates: dto.uniquePublishedCandidates,
+        repeatedPhysicalDiscoveriesSuppressed:
+            dto.repeatedPhysicalDiscoveriesSuppressed,
+        exactContentGroupCount: dto.exactContentGroupCount,
+        identicalContentRetainedCopies: dto.identicalContentRetainedCopies,
+        categoryConflictsRejected: dto.categoryConflictsRejected,
+        sourceDomainConflicts: dto.sourceDomainConflicts,
+        unresolvedIdentityRelationships:
+            dto.unresolvedIdentityRelationships,
+        candidateUpdates: dto.candidateUpdates,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1125,6 +1152,37 @@ class Diagnostics {
 
   /// Gate rejections for stale identity (session/hash mismatch).
   final int staleCandidateRejections;
+
+  /// Phase 7 (contract v10) identity/reconciliation accounting.
+  /// Every candidate emission reaching the coordinator (pre-gate).
+  final int rawDiscoveries;
+
+  /// Candidates the publication gate accepted (pre-reconciliation).
+  final int validatedDiscoveries;
+
+  /// Authoritative distinct retained candidates (store size).
+  final int uniquePublishedCandidates;
+
+  /// Proven physical repeats suppressed by the reconciler.
+  final int repeatedPhysicalDiscoveriesSuppressed;
+
+  /// Distinct verified exact-content groups with 2+ retained members.
+  final int exactContentGroupCount;
+
+  /// Retained candidates beyond the first in each verified group.
+  final int identicalContentRetainedCopies;
+
+  /// Gate refusals for category outside the scan scope.
+  final int categoryConflictsRejected;
+
+  /// Same-artifact reconciliations with differing domain assertions.
+  final int sourceDomainConflicts;
+
+  /// Retained candidates without provable physical identity.
+  final int unresolvedIdentityRelationships;
+
+  /// Retained rows replaced in place by stronger-evidence rediscovery.
+  final int candidateUpdates;
 
   /// Per-category counts (terminal only; empty while running).
   final List<CategoryCount> categoryCounts;
@@ -1385,6 +1443,17 @@ class ScanTerminatedEvent extends RecoveryEvent {
     this.publicationGateRejections = 0,
     this.insufficientProvenanceRejections = 0,
     this.staleCandidateRejections = 0,
+    // Phase 7 (v10) identity/reconciliation accounting.
+    this.rawDiscoveries = 0,
+    this.validatedDiscoveries = 0,
+    this.uniquePublishedCandidates = 0,
+    this.repeatedPhysicalDiscoveriesSuppressed = 0,
+    this.exactContentGroupCount = 0,
+    this.identicalContentRetainedCopies = 0,
+    this.categoryConflictsRejected = 0,
+    this.sourceDomainConflicts = 0,
+    this.unresolvedIdentityRelationships = 0,
+    this.candidateUpdates = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -1434,6 +1503,18 @@ class ScanTerminatedEvent extends RecoveryEvent {
         insufficientProvenanceRejections:
             dto.insufficientProvenanceRejections,
         staleCandidateRejections: dto.staleCandidateRejections,
+        rawDiscoveries: dto.rawDiscoveries,
+        validatedDiscoveries: dto.validatedDiscoveries,
+        uniquePublishedCandidates: dto.uniquePublishedCandidates,
+        repeatedPhysicalDiscoveriesSuppressed:
+            dto.repeatedPhysicalDiscoveriesSuppressed,
+        exactContentGroupCount: dto.exactContentGroupCount,
+        identicalContentRetainedCopies: dto.identicalContentRetainedCopies,
+        categoryConflictsRejected: dto.categoryConflictsRejected,
+        sourceDomainConflicts: dto.sourceDomainConflicts,
+        unresolvedIdentityRelationships:
+            dto.unresolvedIdentityRelationships,
+        candidateUpdates: dto.candidateUpdates,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1537,6 +1618,37 @@ class ScanTerminatedEvent extends RecoveryEvent {
 
   /// Gate rejections for stale identity (session/hash mismatch).
   final int staleCandidateRejections;
+
+  /// Phase 7 (contract v10) identity/reconciliation accounting.
+  /// Every candidate emission reaching the coordinator (pre-gate).
+  final int rawDiscoveries;
+
+  /// Candidates the publication gate accepted (pre-reconciliation).
+  final int validatedDiscoveries;
+
+  /// Authoritative distinct retained candidates (store size).
+  final int uniquePublishedCandidates;
+
+  /// Proven physical repeats suppressed by the reconciler.
+  final int repeatedPhysicalDiscoveriesSuppressed;
+
+  /// Distinct verified exact-content groups with 2+ retained members.
+  final int exactContentGroupCount;
+
+  /// Retained candidates beyond the first in each verified group.
+  final int identicalContentRetainedCopies;
+
+  /// Gate refusals for category outside the scan scope.
+  final int categoryConflictsRejected;
+
+  /// Same-artifact reconciliations with differing domain assertions.
+  final int sourceDomainConflicts;
+
+  /// Retained candidates without provable physical identity.
+  final int unresolvedIdentityRelationships;
+
+  /// Retained rows replaced in place by stronger-evidence rediscovery.
+  final int candidateUpdates;
 
   /// Per-category counts at termination (mirrors Diagnostics).
   final List<CategoryCount> categoryCounts;
