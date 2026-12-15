@@ -85,6 +85,16 @@ class _FakeHost implements RecoveryHost {
     return openExternalFileResult;
   }
 
+  int cancelRestorationCalls = 0;
+
+  @override
+  Future<bool> shareRestoredFile(String locator) async => true;
+
+  @override
+  void cancelRestoration() {
+    cancelRestorationCalls++;
+  }
+
   Future<bool> playAudio(String sessionId, String candidateId) async {
     lastPlaySessionId = sessionId;
     lastPlayCandidateId = candidateId;

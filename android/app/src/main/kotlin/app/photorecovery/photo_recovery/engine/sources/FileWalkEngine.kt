@@ -32,6 +32,7 @@ import app.photorecovery.photo_recovery.engine.validation.ContentValidator
 import app.photorecovery.photo_recovery.engine.validation.ImageHeaderParser
 import app.photorecovery.photo_recovery.engine.validation.ResolverCandidateContentValidator
 import app.photorecovery.photo_recovery.engine.volumes.StableVolumeIds
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -145,31 +146,79 @@ class WalkCounters(val sourceId: String) {
 }
 
 /** One discovered file, normalised across legacy and SAF planes. */
-/** Phase 8 (§23) sibling-manifest cache keyed by canonical parent path. */
+/** Phase 8 (§23+§5) validated-manifest cache keyed by parent+name+size. */
 private val backupStructureCache =
     java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
 /**
- * True only when the candidate's own directory (legitimately readable
- * during the walk) contains a recognized backup index/manifest sibling
- * (see [WalkDomainClassifier.isRecognizedBackupManifest]). Cached per
- * directory; fail-closed on any unreadable state.
+ * Positive backup-artifact provenance (§5): a manifest-named sibling is
+ * not enough — its bounded content must actually record THIS candidate
+ * (name entry, size-consistent). Fail-closed on unreadable/oversized/
+ * binary/unrelated manifests. At most 3 manifest candidates inspected.
  */
 private fun hasBackupManifestSibling(item: WalkItem): Boolean {
     val path = item.canonicalPathForIndex ?: return false
     val parent = java.io.File(path).parentFile ?: return false
-    val key = parent.absolutePath
+    val candidateSize = item.declaredSizeBytes.takeIf { it > 0L }
+    val key = parent.absolutePath + "|" + item.displayName + "|" + candidateSize
     backupStructureCache[key]?.let { return it }
     val proven = try {
-        parent.listFiles()?.any { sibling ->
-            sibling.isFile &&
-                WalkDomainClassifier.isRecognizedBackupManifest(sibling.name)
-        } == true
+        val manifests = parent.listFiles()
+            ?.filter { sibling ->
+                sibling.isFile &&
+                    WalkDomainClassifier.isRecognizedBackupManifest(sibling.name)
+            }
+            .orEmpty()
+            .take(3)
+        manifests.any { manifest ->
+            val lines = readBoundedManifestLines(manifest) ?: return@any false
+            BackupManifestValidator.isProvenManifest(
+                lines,
+                item.displayName,
+                candidateSize,
+            )
+        }
     } catch (e: Exception) {
         false
     }
     backupStructureCache[key] = proven
     return proven
+}
+
+/** Reads at most [BackupManifestValidator.MAX_MANIFEST_BYTES]; null when
+ * unreadable, empty, oversized-beyond-bound with no complete content,
+ * or binary (contains NUL). */
+private fun readBoundedManifestLines(
+    file: java.io.File,
+): List<String>? {
+    val maxBytes = BackupManifestValidator.MAX_MANIFEST_BYTES
+    val bytes = try {
+        file.inputStream().use { input ->
+            val buffer = ByteArrayOutputStream()
+            val chunk = ByteArray(64 * 1024)
+            var remaining = maxBytes + 1
+            while (remaining > 0) {
+                val read = input.read(chunk, 0, minOf(chunk.size, remaining))
+                if (read < 0) break
+                buffer.write(chunk, 0, read)
+                remaining -= read
+            }
+            buffer.toByteArray()
+        }
+    } catch (e: Exception) {
+        return null
+    }
+    if (bytes.isEmpty() || bytes.size > maxBytes) return null
+    if (bytes.any { it == 0.toByte() }) return null
+    return try {
+        String(bytes, Charsets.UTF_8)
+            .lineSequence()
+            .take(BackupManifestValidator.MAX_MANIFEST_LINES + 1)
+            .toList()
+            .takeIf { it.size <= BackupManifestValidator.MAX_MANIFEST_LINES }
+    } catch (e: Exception) {
+        null
+    }
 }
 
 data class WalkItem(

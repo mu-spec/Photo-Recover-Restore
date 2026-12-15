@@ -43,6 +43,10 @@ abstract interface class RecoveryHost {
   /// Phase 8 (§26): opens a restored file locator in the user's viewer
   /// app. True only when a viewer genuinely launched.
   Future<bool> openExternalFile(String locator);
+  /// Share a validated restored file (§6, same authorization).
+  Future<bool> shareRestoredFile(String locator);
+  /// Cancel the in-flight restoration, if any (§7).
+  void cancelRestoration();
   /// Stops any in-flight candidate playback.
   void stopAudioPlayback();
   Future<SafRequestOutcome> requestSafTreeAccess();
@@ -300,6 +304,21 @@ class RecoveryService implements RecoveryHost {
         'openExternalFile',
         () => _hostApi.openExternalFile(locator),
       );
+
+  @override
+  Future<bool> shareRestoredFile(String locator) => _guard(
+        'shareRestoredFile',
+        () => _hostApi.shareRestoredFile(locator),
+      );
+
+  @override
+  void cancelRestoration() {
+    try {
+      _hostApi.cancelRestoration();
+    } catch (e) {
+      throw _translate(e, 'cancelRestoration');
+    }
+  }
 
   @override
   void stopAudioPlayback() {

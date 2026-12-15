@@ -24,6 +24,11 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 interface RestorationService {
     suspend fun restore(request: RestoreRequest): RestoreReport
+
+    /** Validated open/share authorization for a restored destination
+     * (§6). Null unless [locator] exactly matches a successful
+     * restoration outcome or COMPLETED journal record. */
+    fun accessRecord(locator: String): RestoredAccess? = null
 }
 
 data class RestoreRequest(

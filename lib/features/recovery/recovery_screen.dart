@@ -832,7 +832,18 @@ class RecoveryScreen extends StatelessWidget {
           ),
         if (c.restoreInFlight) ...[
           const SizedBox(height: AppSpacing.blockGap),
-          const LinearProgressIndicator(minHeight: 2),
+          Row(
+            children: [
+              const Expanded(child: LinearProgressIndicator(minHeight: 2)),
+              // Phase 8 corrections (§7): reachable cancellation — the
+              // coordinator cancels in-flight work and cleans up owned
+              // outputs; finalized successes are preserved.
+              TextButton(
+                onPressed: c.cancelRestore,
+                child: const Text('Cancel restore'),
+              ),
+            ],
+          ),
         ],
         if (c.lastRestoreReport != null && !c.restoreInFlight) ...[
           const SizedBox(height: AppSpacing.blockGap),
@@ -1335,6 +1346,23 @@ class RecoveryScreen extends StatelessWidget {
                     }
                   },
                   child: const Text('Open'),
+                ),
+              if (outcome.destinationUri?.startsWith('content://') ??
+                  false)
+                TextButton(
+                  onPressed: () async {
+                    final shared = await c.shareRestoredFile(
+                      outcome.destinationUri!,
+                    );
+                    if (!shared && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Sharing isn’t available'),
+                        ),
+                      );
+                    }
+                  },
+                  child: const Text('Share'),
                 ),
             ],
           ),

@@ -95,35 +95,72 @@ class RecoveryHostApiImpl(
     }
 
     override suspend fun openExternalFile(locator: String): Boolean {
-        // Phase 8 (§26): user-initiated open of a restored file in the
-        // user's viewer app. Content URIs only (scoped-storage
-        // destinations and original-location media); legacy plain
-        // paths return false honestly — the file still lives in the
-        // public File Recovery folder for the Files app. Never
-        // auto-executes; the read grant is scoped to this one intent
-        // and no filesystem paths of other apps are exposed.
-        if (!locator.startsWith("content://")) return false
-        val activity = engine.activityProvider() ?: return false
+        // Phase 8 corrections (§6): the bridge is NOT an unrestricted
+        // file-opening proxy. The locator must exactly match a
+        // successful restoration outcome (coordinator ledger) or a
+        // COMPLETED journal record; arbitrary, stale, failed or
+        // merely similar locators are rejected. Content URIs only,
+        // validated MIME, single-intent temporary read grant, never
+        // automatic execution.
+        val access = engine.restorationService.accessRecord(locator)
+            ?: return false
         val uri = try {
             Uri.parse(locator)
         } catch (e: Exception) {
             return false
         }
-        val mime = try {
-            activity.contentResolver.getType(uri)
-        } catch (e: Exception) {
-            null
-        }
+        val mime = access.mimeType
+            ?: try {
+                activityContentResolver().getType(uri)
+            } catch (e: Exception) {
+                null
+            }
+            ?: "*/*"
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime ?: "*/*")
+            setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        return launchIntent(intent)
+    }
+
+    override suspend fun shareRestoredFile(locator: String): Boolean {
+        // Same authorization as open (§6), ACTION_SEND with a temporary
+        // per-intent read grant and a user-chosen target via chooser.
+        val access = engine.restorationService.accessRecord(locator)
+            ?: return false
+        val uri = try {
+            Uri.parse(locator)
+        } catch (e: Exception) {
+            return false
+        }
+        val mime = access.mimeType
+            ?: try {
+                activityContentResolver().getType(uri)
+            } catch (e: Exception) {
+                null
+            }
+            ?: "*/*"
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return launchIntent(
+            Intent.createChooser(intent, "Share recovered file"),
+        )
+    }
+
+    private fun activityContentResolver() =
+        engine.activityProvider()?.contentResolver
+            ?: throw IllegalStateException("no_activity")
+
+    private suspend fun launchIntent(intent: Intent): Boolean {
+        val activity = engine.activityProvider() ?: return false
         return withContext(Dispatchers.Main.immediate) {
             try {
                 activity.startActivity(intent)
                 true
             } catch (e: Exception) {
-                // No viewer can handle this type: report honestly.
                 false
             }
         }
@@ -217,13 +254,40 @@ class RecoveryHostApiImpl(
     }
 
     override suspend fun restoreCandidates(request: RestoreRequestDto): RestoreReportDto {
-        val report = engine.restorationService.restore(
-            RestoreRequest(
-                sessionId = request.sessionId,
-                candidateIds = request.candidateIds,
-            ),
-        )
-        return report.toDto()
+        // Launched in the engine scope so cancelRestoration() can cancel
+        // coordinator work mid-flight (§7). The coordinator converts
+        // cancellation into per-item CANCELLED outcomes and returns a
+        // report; only if cancellation prevents that return do we
+        // synthesize an all-cancelled report here.
+        val deferred = engine.launchRestore {
+            engine.restorationService.restore(
+                RestoreRequest(
+                    sessionId = request.sessionId,
+                    candidateIds = request.candidateIds,
+                ),
+            )
+        }
+        return try {
+            deferred.await().toDto()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            app.photorecovery.photo_recovery.engine.restore.RestoreReport(
+                items = request.candidateIds.distinct().map { candidateId ->
+                    app.photorecovery.photo_recovery.engine.restore.RestoreItemResult(
+                        candidateId = candidateId,
+                        status = app.photorecovery.photo_recovery.engine.model
+                            .RestorationStatus.CANCELLED,
+                        failureReason = app.photorecovery.photo_recovery.engine.model
+                            .FailureReason.USER_CANCELLED,
+                        stage = app.photorecovery.photo_recovery.engine.model
+                            .RestorationStage.CANCELLED,
+                    )
+                },
+            ).toDto()
+        }
+    }
+
+    override fun cancelRestoration() {
+        engine.cancelRestoration()
     }
 
     companion object {

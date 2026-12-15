@@ -1,0 +1,609 @@
+package app.photorecovery.photo_recovery.engine.restore
+
+import java.io.File
+
+/**
+ * Durable, bounded restoration transaction journal (Phase 8 corrections
+ * §1). One record per restoration transaction is written BEFORE any
+ * destination content is created, then advanced through
+ * PREPARED → WRITING → VERIFIED → PUBLISHED → COMPLETED (or a terminal
+ * failure state). After process death, startup reconciliation uses the
+ * journal to distinguish incomplete owned outputs (safe to delete) from
+ * verified/committed outputs (never deleted merely because a journal
+ * update was interrupted).
+ *
+ * Ownership is established narrowly and reliably:
+ *  - the journal record itself (candidate + transaction identity), and
+ *  - the deterministic staging name derived from the transaction id,
+ *    recorded BEFORE the destination is created — closing the window
+ *    between destination allocation and the allocation journal update.
+ * Reconciliation only ever touches locators named by journal records or
+ * the deterministic staging locator for a journaled transaction. No
+ * directory sweeps, no broad pending-item cleanup.
+ *
+ * Storage is a bounded append/rewrite JSON-lines file in app-private
+ * storage. Terminal records are evicted beyond a retention bound;
+ * non-terminal records (including cleanup-failed records awaiting a
+ * later retry) are always retained.
+ */
+enum class TxnState {
+    PREPARED,
+    WRITING,
+    VERIFIED,
+    PUBLISHED,
+    COMPLETED,
+    FAILED,
+    CANCELLED,
+    CLEANED,
+    ABANDONED,
+}
+
+data class JournalRecord(
+    val txnId: String,
+    val sessionId: String,
+    val candidateId: String,
+    val method: String,
+    val state: TxnState,
+    /** Deterministic staging display/file name (from txnId), journaled
+     * before creation so allocation is recoverable after a crash. */
+    val stagingName: String,
+    val finalDisplayName: String,
+    val mimeType: String? = null,
+    val destinationLocator: String? = null,
+    val expectedLength: Long? = null,
+    val verifiedLength: Long? = null,
+    val verifiedSha256: String? = null,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
+    /** A previous cleanup attempt failed; reconciliation must retry. */
+    val cleanupFailed: Boolean = false,
+) {
+    val isTerminal: Boolean get() = state in TERMINAL_STATES
+
+    fun advanced(newState: TxnState, nowMs: Long): JournalRecord =
+        copy(state = newState, updatedAtMs = nowMs)
+
+    companion object {
+        val TERMINAL_STATES = setOf(
+            TxnState.COMPLETED,
+            TxnState.FAILED,
+            TxnState.CANCELLED,
+            TxnState.CLEANED,
+            TxnState.ABANDONED,
+        )
+    }
+}
+
+interface RestoreJournalStorage {
+    fun readLines(): List<String>
+    fun writeLines(lines: List<String>)
+}
+
+/** App-private file storage with atomic rewrite (tmp + rename). */
+class FileRestoreJournalStorage(
+    private val journalFile: File,
+) : RestoreJournalStorage {
+
+    override fun readLines(): List<String> = try {
+        if (journalFile.isFile) {
+            journalFile.readLines()
+        } else {
+            emptyList()
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    override fun writeLines(lines: List<String>) {
+        try {
+            val parent = journalFile.parentFile
+            if (parent != null && !parent.exists()) parent.mkdirs()
+            val tmp = File(parent, journalFile.name + ".tmp")
+            tmp.writeText(lines.joinToString(separator = "\n", postfix = "\n"))
+            if (!tmp.renameTo(journalFile)) {
+                // Fallback: direct write (still bounded content).
+                journalFile.writeText(lines.joinToString(separator = "\n", postfix = "\n"))
+                tmp.delete()
+            }
+        } catch (e: Exception) {
+            // Journal persistence is best-effort under storage failure:
+            // in-memory records remain authoritative for this process and
+            // reconciliation simply finds fewer records after restart.
+            // Restoration itself must not crash because the journal disk
+            // is unavailable.
+        }
+    }
+}
+
+class InMemoryRestoreJournalStorage : RestoreJournalStorage {
+    private val lines = mutableListOf<String>()
+
+    @Synchronized
+    override fun readLines(): List<String> = lines.toList()
+
+    @Synchronized
+    override fun writeLines(newLines: List<String>) {
+        lines.clear()
+        lines.addAll(newLines)
+    }
+}
+
+class RestoreTransactionJournal(
+    private val storage: RestoreJournalStorage,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val maxRecords: Int = MAX_RECORDS,
+    private val retainedTerminal: Int = RETAINED_TERMINAL,
+) {
+    private val lock = Any()
+    private val records = linkedMapOf<String, JournalRecord>()
+
+    init {
+        synchronized(lock) {
+            for (line in storage.readLines()) {
+                decodeRecord(line)?.let { records[it.txnId] = it }
+            }
+            compactLocked()
+        }
+    }
+
+    fun records(): List<JournalRecord> = synchronized(lock) { records.values.toList() }
+
+    fun record(txnId: String): JournalRecord? =
+        synchronized(lock) { records[txnId] }
+
+    /** Written BEFORE destination creation (§1). */
+    fun prepared(record: JournalRecord) {
+        synchronized(lock) {
+            val now = clock()
+            records[record.txnId] = record.copy(
+                state = TxnState.PREPARED,
+                createdAtMs = if (record.createdAtMs > 0L) record.createdAtMs else now,
+                updatedAtMs = now,
+            )
+            persistLocked()
+        }
+    }
+
+    /** Destination allocated (staging locator known). */
+    fun allocated(txnId: String, destinationLocator: String) {
+        transition(txnId) {
+            it.copy(
+                state = TxnState.WRITING,
+                destinationLocator = destinationLocator,
+            )
+        }
+    }
+
+    /** Bytes verified on the destination re-read, before publication. */
+    fun verified(txnId: String, sha256: String, length: Long) {
+        transition(txnId) {
+            it.copy(
+                state = TxnState.VERIFIED,
+                verifiedSha256 = sha256,
+                verifiedLength = length,
+            )
+        }
+    }
+
+    /** Publication confirmed by the provider/filesystem. */
+    fun published(txnId: String, finalLocator: String) {
+        transition(txnId) {
+            it.copy(
+                state = TxnState.PUBLISHED,
+                destinationLocator = finalLocator,
+            )
+        }
+    }
+
+    fun completed(txnId: String) {
+        transition(txnId) { it.copy(state = TxnState.COMPLETED) }
+    }
+
+    fun failed(txnId: String, cleanupFailed: Boolean = false) {
+        transition(txnId) {
+            it.copy(
+                state = if (cleanupFailed) TxnState.WRITING else TxnState.FAILED,
+                cleanupFailed = cleanupFailed,
+            )
+        }
+    }
+
+    fun cancelled(txnId: String, cleanupFailed: Boolean = false) {
+        transition(txnId) {
+            it.copy(
+                state = if (cleanupFailed) TxnState.WRITING else TxnState.CANCELLED,
+                cleanupFailed = cleanupFailed,
+            )
+        }
+    }
+
+    /** Reconciler persistence hook. */
+    fun replaceAll(updated: List<JournalRecord>) {
+        synchronized(lock) {
+            records.clear()
+            for (record in updated) records[record.txnId] = record
+            persistLocked()
+        }
+    }
+
+    private fun transition(txnId: String, mutate: (JournalRecord) -> JournalRecord) {
+        synchronized(lock) {
+            val current = records[txnId] ?: return
+            records[txnId] = mutate(current).copy(updatedAtMs = clock())
+            persistLocked()
+        }
+    }
+
+    private fun persistLocked() {
+        compactLocked()
+        storage.writeLines(records.values.map { encodeRecord(it) })
+    }
+
+    /**
+     * Retention bound: non-terminal records always kept; terminal
+     * records kept newest-first up to [retainedTerminal]; total capped
+     * at [maxRecords] (terminal eviction first).
+     */
+    private fun compactLocked() {
+        if (records.size <= maxRecords) return
+        val byAgeDesc = records.values.sortedByDescending { it.updatedAtMs }
+        val keep = linkedSetOf<String>()
+        var terminalKept = 0
+        for (record in byAgeDesc) {
+            if (keep.size >= maxRecords) break
+            if (record.isTerminal) {
+                if (terminalKept >= retainedTerminal) continue
+                terminalKept++
+            }
+            keep += record.txnId
+        }
+        records.keys.retainAll(keep)
+    }
+
+    companion object {
+        const val MAX_RECORDS = 1000
+        const val RETAINED_TERMINAL = 200
+
+        fun inMemory(): RestoreTransactionJournal =
+            RestoreTransactionJournal(InMemoryRestoreJournalStorage())
+
+        fun fileBacked(file: File): RestoreTransactionJournal =
+            RestoreTransactionJournal(FileRestoreJournalStorage(file))
+    }
+}
+
+/**
+ * Narrow owned-destination operations for reconciliation. Implementations
+ * must only ever act on the exact locator given (journal-owned staging
+ * or allocated destinations) — never on directory listings.
+ */
+interface OwnedDestinationInspector {
+    /**
+     * Finds a MediaStore staging item by its deterministic staging name
+     * (owner-package + pending + exact display name), or the legacy
+     * staging file for that name. Null when it does not exist.
+     */
+    fun findStaging(stagingName: String): String?
+
+    fun exists(locator: String): Boolean
+
+    /** (length, sha256Hex) of the locator's bytes; null when unreadable. */
+    fun hashAndSize(locator: String): Pair<Long, String>?
+
+    /** Publishes a verified staging destination under its final name. */
+    fun publish(locator: String, finalDisplayName: String): String?
+
+    /** Deletes exactly this owned locator. */
+    fun delete(locator: String): Boolean
+}
+
+data class ReconcileReport(
+    val completedAfterInterruption: Int = 0,
+    val cleanedIncomplete: Int = 0,
+    val abandoned: Int = 0,
+    val retainedForRetry: Int = 0,
+)
+
+/**
+ * Startup reconciliation of interrupted transactions (§1).
+ *
+ * Decision table per non-terminal record:
+ *  - PREPARED: destination may exist only via the deterministic staging
+ *    name. Found ⇒ incomplete (never verified) ⇒ delete owned staging.
+ *    Not found ⇒ ABANDONED (nothing was created, or already gone).
+ *  - WRITING: allocated destination (or staging) exists ⇒ delete owned
+ *    incomplete output. Missing ⇒ ABANDONED.
+ *  - VERIFIED: destination re-hashed; match with journaled hash/length
+ *    ⇒ publish + COMPLETED (a valid recovered file is NEVER deleted).
+ *    Mismatch/unreadable ⇒ delete owned output.
+ *  - PUBLISHED: exists (and hash matches when recorded) ⇒ COMPLETED
+ *    (preserve). Hash mismatch ⇒ delete. Missing ⇒ ABANDONED.
+ *  - Deletion/publication failure (revoked permission, unmounted
+ *    volume) ⇒ record retained non-terminal with cleanupFailed set for
+ *    a later reconciliation pass — never crash, never guess.
+ * Originals and unrelated files are unreachable here: every locator
+ * acted on comes from a journal record created before writing began.
+ */
+object TransactionReconciler {
+
+    fun reconcile(
+        journal: RestoreTransactionJournal,
+        inspector: OwnedDestinationInspector,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ReconcileReport {
+        var completed = 0
+        var cleaned = 0
+        var abandoned = 0
+        var retained = 0
+        val updated = mutableListOf<JournalRecord>()
+
+        for (record in journal.records()) {
+            if (record.isTerminal) {
+                updated += record
+                continue
+            }
+            var next: JournalRecord = record
+            try {
+                val destination = record.destinationLocator
+                    ?: inspector.findStaging(record.stagingName)
+                next = when (record.state) {
+                    TxnState.PREPARED, TxnState.WRITING -> when {
+                        destination == null ->
+                            record.advanced(TxnState.ABANDONED, nowMs)
+                        inspector.delete(destination) -> {
+                            cleaned++
+                            record.advanced(TxnState.CLEANED, nowMs)
+                        }
+                        else -> {
+                            retained++
+                            record.copy(
+                                cleanupFailed = true,
+                                updatedAtMs = nowMs,
+                            )
+                        }
+                    }
+                    TxnState.VERIFIED -> when {
+                        destination == null -> {
+                            abandoned++
+                            record.advanced(TxnState.ABANDONED, nowMs)
+                        }
+                        matchesJournaledHash(record, inspector, destination) -> {
+                            val published = inspector.publish(
+                                destination,
+                                record.finalDisplayName,
+                            )
+                            if (published != null) {
+                                completed++
+                                record.copy(
+                                    state = TxnState.COMPLETED,
+                                    destinationLocator = published,
+                                    updatedAtMs = nowMs,
+                                )
+                            } else {
+                                retained++
+                                record.copy(
+                                    cleanupFailed = true,
+                                    updatedAtMs = nowMs,
+                                )
+                            }
+                        }
+                        else -> if (inspector.delete(destination)) {
+                            cleaned++
+                            record.advanced(TxnState.CLEANED, nowMs)
+                        } else {
+                            retained++
+                            record.copy(
+                                cleanupFailed = true,
+                                updatedAtMs = nowMs,
+                            )
+                        }
+                    }
+                    TxnState.PUBLISHED -> when {
+                        destination == null -> {
+                            abandoned++
+                            record.advanced(TxnState.ABANDONED, nowMs)
+                        }
+                        !hasJournaledHash(record) ||
+                            matchesJournaledHash(record, inspector, destination) -> {
+                            completed++
+                            record.copy(
+                                state = TxnState.COMPLETED,
+                                updatedAtMs = nowMs,
+                            )
+                        }
+                        else -> if (inspector.delete(destination)) {
+                            cleaned++
+                            record.advanced(TxnState.CLEANED, nowMs)
+                        } else {
+                            retained++
+                            record.copy(
+                                cleanupFailed = true,
+                                updatedAtMs = nowMs,
+                            )
+                        }
+                    }
+                    else -> record // terminal states handled above
+                }
+            } catch (e: Exception) {
+                // Revoked/unavailable storage: retain for later retry.
+                retained++
+                next = record.copy(cleanupFailed = true, updatedAtMs = nowMs)
+            }
+            updated += next
+        }
+        journal.replaceAll(updated)
+        return ReconcileReport(
+            completedAfterInterruption = completed,
+            cleanedIncomplete = cleaned,
+            abandoned = abandoned,
+            retainedForRetry = retained,
+        )
+    }
+
+    private fun hasJournaledHash(record: JournalRecord): Boolean =
+        record.verifiedSha256 != null && record.verifiedLength != null
+
+    private fun matchesJournaledHash(
+        record: JournalRecord,
+        inspector: OwnedDestinationInspector,
+        destination: String,
+    ): Boolean {
+        if (!hasJournaledHash(record)) return false
+        val actual = inspector.hashAndSize(destination) ?: return false
+        return actual.first == record.verifiedLength &&
+            actual.second.equals(record.verifiedSha256, ignoreCase = true)
+    }
+}
+
+/** Validated access facts for opening/sharing a restored file (§6). */
+data class RestoredAccess(val mimeType: String?)
+
+/**
+ * Pure resolution of open/share authorization: the locator must exactly
+ * match a successful restoration outcome (coordinator ledger) or a
+ * COMPLETED journal record. Arbitrary, stale, failed or merely
+ * similar locators resolve to null and must be rejected by callers.
+ */
+object RestoredAccessResolver {
+
+    fun resolve(
+        locator: String,
+        ledgerMimeByDestination: Map<String, String?>,
+        journalRecords: List<JournalRecord>,
+    ): RestoredAccess? {
+        if (!locator.startsWith("content://")) return null
+        ledgerMimeByDestination[locator]?.let { return RestoredAccess(it) }
+        val completed = journalRecords.lastOrNull { record ->
+            record.state == TxnState.COMPLETED &&
+                record.destinationLocator == locator
+        } ?: return null
+        return RestoredAccess(completed.mimeType)
+    }
+}
+
+// ---------------------------------------------------------------------
+// Minimal flat JSON-lines codec (own-format only; no org.json dependency
+// so the journal logic stays JVM-testable without Android stubs).
+// ---------------------------------------------------------------------
+
+internal fun encodeRecord(record: JournalRecord): String {
+    fun s(value: String?): String =
+        if (value == null) "null" else "\"" + escapeJson(value) + "\""
+    fun n(value: Long?): String = value?.toString() ?: "null"
+    return buildString {
+        append('{')
+        append("\"txnId\":"); append(s(record.txnId))
+        append(",\"sessionId\":"); append(s(record.sessionId))
+        append(",\"candidateId\":"); append(s(record.candidateId))
+        append(",\"method\":"); append(s(record.method))
+        append(",\"state\":"); append(s(record.state.name))
+        append(",\"stagingName\":"); append(s(record.stagingName))
+        append(",\"finalDisplayName\":"); append(s(record.finalDisplayName))
+        append(",\"mimeType\":"); append(s(record.mimeType))
+        append(",\"destinationLocator\":"); append(s(record.destinationLocator))
+        append(",\"expectedLength\":"); append(n(record.expectedLength))
+        append(",\"verifiedLength\":"); append(n(record.verifiedLength))
+        append(",\"verifiedSha256\":"); append(s(record.verifiedSha256))
+        append(",\"createdAtMs\":"); append(record.createdAtMs)
+        append(",\"updatedAtMs\":"); append(record.updatedAtMs)
+        append(",\"cleanupFailed\":"); append(record.cleanupFailed)
+        append('}')
+    }
+}
+
+internal fun decodeRecord(line: String): JournalRecord? {
+    val txnId = stringField(line, "txnId") ?: return null
+    val state = stringField(line, "state")?.let {
+        runCatching { TxnState.valueOf(it) }.getOrNull()
+    } ?: return null
+    return JournalRecord(
+        txnId = txnId,
+        sessionId = stringField(line, "sessionId") ?: "",
+        candidateId = stringField(line, "candidateId") ?: "",
+        method = stringField(line, "method") ?: "",
+        state = state,
+        stagingName = stringField(line, "stagingName") ?: "",
+        finalDisplayName = stringField(line, "finalDisplayName") ?: "",
+        mimeType = stringField(line, "mimeType"),
+        destinationLocator = stringField(line, "destinationLocator"),
+        expectedLength = longField(line, "expectedLength"),
+        verifiedLength = longField(line, "verifiedLength"),
+        verifiedSha256 = stringField(line, "verifiedSha256"),
+        createdAtMs = longField(line, "createdAtMs") ?: 0L,
+        updatedAtMs = longField(line, "updatedAtMs") ?: 0L,
+        cleanupFailed = booleanField(line, "cleanupFailed") ?: false,
+    )
+}
+
+private fun escapeJson(value: String): String = buildString {
+    for (ch in value) {
+        when (ch) {
+            '"' -> append("\\\"")
+            '\\' -> append("\\\\")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+        }
+    }
+}
+
+private fun stringField(line: String, key: String): String? {
+    val marker = "\"$key\":"
+    val start = line.indexOf(marker)
+    if (start < 0) return null
+    var i = start + marker.length
+    if (i >= line.length) return null
+    if (line.startsWith("null", i)) return null
+    if (line[i] != '"') return null
+    i++
+    val out = StringBuilder()
+    while (i < line.length) {
+        val ch = line[i]
+        when {
+            ch == '\\' && i + 1 < line.length -> {
+                when (val esc = line[i + 1]) {
+                    'n' -> out.append('\n')
+                    'r' -> out.append('\r')
+                    't' -> out.append('\t')
+                    'u' -> {
+                        val hex = line.substring(i + 2, minOf(i + 6, line.length))
+                        val code = hex.toIntOrNull(16)
+                        if (code != null) out.append(code.toChar())
+                        i += 2
+                    }
+                    else -> out.append(esc)
+                }
+                i += 2
+            }
+            ch == '"' -> return out.toString()
+            else -> {
+                out.append(ch)
+                i++
+            }
+        }
+    }
+    return null
+}
+
+private fun longField(line: String, key: String): Long? {
+    val marker = "\"$key\":"
+    val start = line.indexOf(marker)
+    if (start < 0) return null
+    val rest = line.substring(start + marker.length)
+    if (rest.startsWith("null")) return null
+    val token = rest.takeWhile { it == '-' || it.isDigit() }
+    return token.toLongOrNull()
+}
+
+private fun booleanField(line: String, key: String): Boolean? {
+    val marker = "\"$key\":"
+    val start = line.indexOf(marker)
+    if (start < 0) return null
+    val rest = line.substring(start + marker.length)
+    return when {
+        rest.startsWith("true") -> true
+        rest.startsWith("false") -> false
+        else -> null
+    }
+}

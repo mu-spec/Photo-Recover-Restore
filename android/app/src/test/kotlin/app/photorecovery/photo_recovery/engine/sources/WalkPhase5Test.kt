@@ -345,7 +345,10 @@ class WalkPhase5Test {
         val file = tempFile("IMG_2023.jpg", jpegBytes())
         // Phase 8 (§23): positive backup-artifact provenance — a
         // recognized backup index sibling in the same directory.
-        File(file.parentFile, "backup_index.json").writeText("{}")
+        File(file.parentFile, "backup_index.json").writeText(
+            "IMG_2023.jpg\t" + file.length() + "\n" +
+                "IMG_2022.jpg\t123\nnotes.txt\t10\n",
+        )
         val harness = Harness()
         harness.process(
             harness.processor(photo = FakePhotoValidator(mapOf(file.absolutePath to validPhoto(file.length())))),
@@ -364,7 +367,10 @@ class WalkPhase5Test {
     fun removableVolumeInspectionIsCounted() {
         val file = tempFile("IMG_SD.jpg", jpegBytes())
         // Phase 8 (§23): backup index sibling proves artifact provenance.
-        File(file.parentFile, "backup_index.json").writeText("{}")
+        File(file.parentFile, "backup_index.json").writeText(
+            "IMG_2023.jpg\t" + file.length() + "\n" +
+                "IMG_2022.jpg\t123\nnotes.txt\t10\n",
+        )
         val harness = Harness()
         harness.process(
             harness.processor(photo = FakePhotoValidator(mapOf(file.absolutePath to validPhoto(file.length())))),

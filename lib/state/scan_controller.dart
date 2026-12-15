@@ -799,6 +799,14 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   Future<bool> openRestoredFile(String locator) =>
       _host.openExternalFile(locator);
 
+  /// Shares a validated restored file with a user-chosen app (§6).
+  Future<bool> shareRestoredFile(String locator) =>
+      _host.shareRestoredFile(locator);
+
+  /// Cancels the in-flight restoration (§7). Finalized successes are
+  /// preserved; committed system operations keep actual outcomes.
+  void cancelRestore() => _host.cancelRestoration();
+
   /// Restores currently listed eligible (not already restored) candidates.
   Future<void> restoreListedCandidates() => restoreCandidateIds(
         _candidates

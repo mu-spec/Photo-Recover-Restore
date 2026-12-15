@@ -3066,6 +3066,18 @@ interface RecoveryHostApi {
    * auto-executes and never exposes filesystem paths of other apps.
    */
   suspend fun openExternalFile(locator: String): Boolean
+  /**
+   * Phase 8 corrections (§6): user-initiated share of a validated
+   * restored file (same authorization as openExternalFile). True only
+   * when the share sheet genuinely launched.
+   */
+  suspend fun shareRestoredFile(locator: String): Boolean
+  /**
+   * Phase 8 corrections (§7): cancels the in-flight restoration, if
+   * any. Committed operations keep their actual outcomes; in-flight
+   * owned outputs are cleaned up by the coordinator.
+   */
+  fun cancelRestoration()
   fun getStorageVolumes(): List<VolumeInfoDto>
   /**
    * Launches the system SAF tree picker. Suspends until the user picks a
@@ -3207,6 +3219,41 @@ interface RecoveryHostApi {
               }
               reply.reply(wrapped)
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.photo_recovery.RecoveryHostApi.shareRestoredFile$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val locatorArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.shareRestoredFile(locatorArg))
+              } catch (exception: Throwable) {
+                RecoveryApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.photo_recovery.RecoveryHostApi.cancelRestoration$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.cancelRestoration()
+              listOf(null)
+            } catch (exception: Throwable) {
+              RecoveryApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

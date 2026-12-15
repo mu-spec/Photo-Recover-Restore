@@ -41,6 +41,7 @@ class VerifiedCopyRestorationTest {
     private class FakeWriter(
         var freeBytes: Long? = null,
         var corruptOnStore: Boolean = false,
+        var publishFails: Boolean = false,
     ) : RestoreDestinationWriter {
         val stored = linkedMapOf<String, ByteArray>()
         val specs = mutableListOf<DestinationSpec>()
@@ -68,8 +69,9 @@ class VerifiedCopyRestorationTest {
                         }
                     }
 
-                override fun publish() {
+                override fun publish(): String? {
                     publishedCount++
+                    return if (publishFails) null else uri
                 }
 
                 override fun delete(): Boolean = stored.remove(uri) != null
@@ -88,12 +90,16 @@ class VerifiedCopyRestorationTest {
         opener: FakeOpener,
         writer: FakeWriter,
         destOpener: FakeOpener = opener,
+        probe: SourceFreshnessProbe? = null,
+        journal: RestoreTransactionJournal = RestoreTransactionJournal.inMemory(),
     ) = VerifiedCopyRestorer(
         sourceOpener = opener,
         destinationOpener = destOpener,
         destinationWriter = writer,
         contentValidators = { null },
         ioDispatcher = Dispatchers.Unconfined,
+        journal = journal,
+        freshnessProbe = probe,
     )
 
     private fun survivingCopy(
@@ -366,8 +372,91 @@ class VerifiedCopyRestorationTest {
             RestoreFileNaming.relativePathFor(FileCategory.VIDEO),
         )
         assertEquals(
-            "Documents/File Recovery/Archives",
+            "Download/File Recovery",
+            RestoreFileNaming.relativePathFor(FileCategory.DOCUMENT),
+        )
+        assertEquals(
+            "Download/File Recovery/Archives",
             RestoreFileNaming.relativePathFor(FileCategory.ARCHIVE),
         )
+    }
+
+    // --- Phase 8 corrections (§3/§4) ------------------------------------
+
+    private class SequenceProbe(
+        vararg snapshots: SourceSnapshot?,
+    ) : SourceFreshnessProbe {
+        private val queue = ArrayDeque(snapshots.toList())
+        override fun snapshot(locator: String): SourceSnapshot? =
+            if (queue.isEmpty()) null else queue.removeFirst()
+    }
+
+    @Test
+    fun deferredSourceDriftDuringCopyFailsAsSourceChanged() = runTest {
+        val bytes = "deferred-drift".toByteArray()
+        val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
+        val writer = FakeWriter()
+        val probe = SequenceProbe(
+            SourceSnapshot(bytes.size.toLong(), 100L),
+            SourceSnapshot(bytes.size.toLong(), 200L),
+        )
+        val result = restorer(opener, writer, probe = probe).restore(
+            survivingCopy(bytes, sha = null),
+            RestorationHandlerKind.SURVIVING_COPY,
+        )
+        assertEquals(RestorationStatus.FAILED, result.status)
+        assertEquals(FailureReason.SOURCE_CHANGED, result.failureReason)
+        assertTrue(writer.stored.isEmpty())
+    }
+
+    @Test
+    fun deferredWithoutAnyAnchorFailsSafely() = runTest {
+        val bytes = "no-anchor".toByteArray()
+        val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
+        val writer = FakeWriter()
+        val result = restorer(opener, writer).restore(
+            survivingCopy(bytes, sha = null, size = null),
+            RestorationHandlerKind.SURVIVING_COPY,
+        )
+        assertEquals(RestorationStatus.FAILED, result.status)
+        assertEquals(
+            FailureReason.RESTORATION_UNAVAILABLE,
+            result.failureReason,
+        )
+        assertEquals(0, writer.createCalls)
+    }
+
+    @Test
+    fun failedPublicationAfterVerificationFailsAndCleansUp() = runTest {
+        val bytes = "publish-fails".toByteArray()
+        val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
+        val writer = FakeWriter(publishFails = true)
+        val result = restorer(opener, writer).restore(
+            survivingCopy(bytes),
+            RestorationHandlerKind.SURVIVING_COPY,
+        )
+        assertEquals(RestorationStatus.FAILED, result.status)
+        assertEquals(
+            FailureReason.DESTINATION_UNAVAILABLE,
+            result.failureReason,
+        )
+        assertTrue("owned output must be cleaned", writer.stored.isEmpty())
+    }
+
+    @Test
+    fun journalRecordsVerifiedBeforePublicationAndCompletesAfter() = runTest {
+        val bytes = "journaled".toByteArray()
+        val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
+        val writer = FakeWriter()
+        val journal = RestoreTransactionJournal.inMemory()
+        val result = restorer(opener, writer, journal = journal).restore(
+            survivingCopy(bytes),
+            RestorationHandlerKind.SURVIVING_COPY,
+        )
+        assertEquals(RestorationStatus.RESTORED, result.status)
+        val record = journal.records().single()
+        assertEquals(TxnState.COMPLETED, record.state)
+        assertEquals(shaOf(bytes), record.verifiedSha256)
+        assertEquals(result.destinationUri, record.destinationLocator)
     }
 }

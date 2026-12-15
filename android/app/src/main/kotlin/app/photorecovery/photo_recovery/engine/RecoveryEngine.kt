@@ -12,8 +12,12 @@ import app.photorecovery.photo_recovery.engine.playback.CandidateAudioPlayer
 import app.photorecovery.photo_recovery.engine.preview.AndroidCandidatePreviewGenerator
 import app.photorecovery.photo_recovery.engine.restore.ActivityTrashConsentLauncher
 import app.photorecovery.photo_recovery.engine.restore.AndroidTrashedStateReader
+import app.photorecovery.photo_recovery.engine.restore.AndroidOwnedDestinationInspector
+import app.photorecovery.photo_recovery.engine.restore.AndroidSourceFreshnessProbe
 import app.photorecovery.photo_recovery.engine.restore.MediaStoreRestoreDestinationWriter
 import app.photorecovery.photo_recovery.engine.restore.MediaStoreTrashRestorationService
+import app.photorecovery.photo_recovery.engine.restore.RestoreTransactionJournal
+import app.photorecovery.photo_recovery.engine.restore.TransactionReconciler
 import app.photorecovery.photo_recovery.engine.restore.UniversalRestorationCoordinator
 import app.photorecovery.photo_recovery.engine.restore.RestoreOutcomeCounters
 import app.photorecovery.photo_recovery.engine.sources.MediaStoreTrashSource
@@ -43,6 +47,9 @@ import app.photorecovery.photo_recovery.engine.validation.hashFully
 import app.photorecovery.photo_recovery.engine.validation.mediaContentOpener
 import app.photorecovery.photo_recovery.engine.volumes.AndroidStorageVolumeProvider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
@@ -305,6 +312,11 @@ class RecoveryEngine(
      * handler, and verified copies/embedded extraction run through the
      * same safeguards and accounting.
      */
+    /** Durable restoration transaction journal (Phase 8 corrections §1). */
+    val restoreTransactionJournal = RestoreTransactionJournal.fileBacked(
+        java.io.File(appContext.filesDir, "restore_journal.jsonl"),
+    )
+
     val restorationService = UniversalRestorationCoordinator(
         candidateStore = candidateStore,
         trashService = trashRestorationService,
@@ -315,7 +327,47 @@ class RecoveryEngine(
             validatorRegistry.validatorFor(category)
         },
         counters = restoreCounters,
+        transactionJournal = restoreTransactionJournal,
+        freshnessProbe = AndroidSourceFreshnessProbe(appContext),
+        trashedStateReader = AndroidTrashedStateReader(appContext.contentResolver),
     )
+
+    /** Engine-owned scope for cancellable restoration work (§7). */
+    private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var restorationDeferred: Deferred<app.photorecovery.photo_recovery.engine.restore.RestoreReport>? =
+        null
+
+    /** Launches a restoration the bridge can cancel via [cancelRestoration]. */
+    fun launchRestore(
+        block: suspend () -> app.photorecovery.photo_recovery.engine.restore.RestoreReport,
+    ): Deferred<app.photorecovery.photo_recovery.engine.restore.RestoreReport> {
+        val deferred = restoreScope.async { block() }
+        restorationDeferred = deferred
+        return deferred
+    }
+
+    /** Cancels the in-flight restoration, if any (§7). Committed system
+     * operations are never rolled back; their actual state is reported. */
+    fun cancelRestoration() {
+        restorationDeferred?.cancel()
+    }
+
+    init {
+        // Startup reconciliation (§1): bounded, fail-retaining, never
+        // crashes engine creation; runs off the main thread.
+        restoreScope.launch {
+            try {
+                TransactionReconciler.reconcile(
+                    restoreTransactionJournal,
+                    AndroidOwnedDestinationInspector(appContext, mediaStreamOpener),
+                )
+            } catch (e: Exception) {
+                // Records remain journaled non-terminal for the next pass.
+            }
+        }
+    }
 
     /** Genuine candidate previews (app-private cache JPEGs). */
     val previewGenerator = AndroidCandidatePreviewGenerator(appContext)

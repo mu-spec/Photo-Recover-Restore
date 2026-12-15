@@ -90,8 +90,8 @@ validator/handler stay honestly unsupported.
 | Category | Formats | Trash un-trash (A) | Copy handler (B/C/E) | Embedded (D) | Status |
 |---|---|---|---|---|---|
 | Photos | JPEG, PNG, WebP, GIF, HEIF/HEIC, AVIF | ✅ API 30+ | ✅ | ✅ (carved incl. EXIF thumbs) | Implemented |
-| Videos | MP4, MOV, MKV, AVI, WebM, 3GP | ✅ API 30+ | ✅ | ✅ (carved segments) | Implemented |
-| Audio | MP3, WAV, AAC, M4A, FLAC, Ogg, AMR, AWB | ✅ API 30+ | ✅ | ✅ (carved segments) | Implemented |
+| Videos | MP4, MOV, MKV, AVI, WebM, 3GP | ✅ API 30+ | ✅ | ❌ no video carving source exists | Implemented (trash/copy); embedded **unsupported** |
+| Audio | MP3, WAV, AAC, M4A, FLAC, Ogg, AMR, AWB | ✅ API 30+ | ✅ | ❌ no audio carving source exists | Implemented (trash/copy); embedded **unsupported** |
 | Documents | PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, CSV, RTF, ODT, ODS, ODP | ❌ (never claimed) | ✅ incl. Files-trash copy-recovery | n/a (no document carving) | Implemented (copy) |
 | Archives | ZIP / ZIP64 | ❌ (never claimed) | ✅ incl. Files-trash copy-recovery | n/a | Implemented (copy) |
 | Archives | RAR, 7Z | ❌ | ❌ handler refuses (`hasValidatedFormat` excludes RAR/SEVEN_ZIP) | ❌ | **Unsupported — honest** |
@@ -100,6 +100,15 @@ validator/handler stay honestly unsupported.
 
 MediaStore trash below API 30 has no genuine handler ⇒ ineligible
 (registry returns null; coordinator reports `RESTORATION_UNAVAILABLE`).
+Embedded carving is genuine **image** carving only
+(`binary_artifact_carving_images`: JPEG/PNG/WebP/GIF/HEIF/AVIF segments
+and EXIF thumbnails); earlier wording implying carved video/audio
+segments was incorrect and is superseded by the corrections addendum
+below. The walk-plane BMFF/EBML lane fallback validates *surviving*
+video/audio files — it is not carving. `E2_OEM_BIN` evidence has no
+implemented establishing source and remains unavailable (the gate
+rejects E2 claims); the handler registry's E2 shape is inert until a
+genuine authorized source exists.
 
 ## 9. Destinations
 
@@ -321,3 +330,105 @@ Modified: `Enums.kt`, `RestorationContracts.kt`, `PublicationGate.kt`,
 `DtoMapper.kt`, `RecoveryBridge.kt`, `WalkLogic.kt`, `FileWalkEngine.kt`,
 `CapabilitySnapshot.kt` (contract 10→11), `pigeons/recovery_api.dart` +
 regenerated bindings, Dart models/controller/screen/diagnostics/tests.
+
+
+---
+
+# Addendum — Phase 8 Final Restoration Integrity and Safety Corrections
+
+Supersedes the §8 embedded video/audio claims above and closes the
+permanent-limitation items 1–10 of the conditional acceptance. Bridge
+remains contract v11 (additive host methods only; DTO shapes unchanged).
+
+## C1. Durable transaction journal + startup reconciliation (§1)
+
+`RestoreTransactionJournal` (app-private JSON-lines, atomic rewrite,
+bounded 1000 records / 200 terminal retained, non-terminal always kept)
+records txn/candidate/method/destination/staging/state/lengths/hash
+BEFORE destination creation. Destinations are created under a
+deterministic per-transaction staging name journaled in advance, so the
+allocation-crash window is covered. Legacy writes stage in
+`<File Recovery>/.staging/` and publish by `createNewFile` claim +
+atomic move — partials never appear under final names. `TransactionReconciler`
+runs at engine startup: PREPARED/WRITING owned outputs are deleted,
+VERIFIED outputs are re-hashed and published (never deleted when valid),
+PUBLISHED outputs are preserved/completed, failures retain records for
+later retry. Only journal-owned locators are ever acted on.
+
+## C2. Atomic in-flight reservation (§2)
+
+Coordinator claims each candidate id (`putIfAbsent`) BEFORE any work;
+simultaneous duplicates await the existing reservation outcome outside
+any lock and never create a second output. Different ids and identical
+hashes remain independent. Reservations always complete/release
+(success, failure, cancellation); the ledger governs later repeats.
+
+## C3. Deferred-hash freshness (§3)
+
+Scan-hash equality remains mandatory when a discovery hash exists.
+Deferred candidates now require an independent anchor: pre-copy content
+validation (when a validator exists), stat-only freshness probe
+snapshots before/after streaming (drift ⇒ SOURCE_CHANGED), expected
+length, and the complete streamed SHA-256 matched against the re-read
+destination. No scan-time equality is claimed without a discovery hash;
+anchor-less deferred candidates fail safely. No extra full reads added
+(probe is stat/query-only).
+
+## C4. Destination compatibility + confirmed publication (§4)
+
+Collections/paths corrected per category (Photos→Pictures, Videos→
+Movies, Audio→Music in-region buckets; Documents/Archives→Downloads
+`Download/File Recovery[/Archives]` on API 29+ because the Downloads
+collection accepts only Download/… paths; legacy uses public Documents).
+Pending staging, independent verification, collision-safe claims and
+actual final locator are preserved; `publish()` must return a confirmed
+final locator or the item fails DESTINATION_UNAVAILABLE with owned
+cleanup. Publication success is journaled before COMPLETED is reported.
+
+## C5. Backup provenance (§5)
+
+Filename-only manifest checks replaced by bounded inspection
+(`BackupManifestValidator`, ≤1 MiB/≤5000 lines): the manifest must
+record the candidate by exact delimited name, size-consistent where
+sizes are recorded, proven by exact name+size entry or an index-like
+manifest (≥3 file entries). Empty/arbitrary/binary/unrelated/prose
+manifests fail closed; ordinary-file exclusion unchanged.
+
+## C6. Secure open/share (§6)
+
+`openExternalFile` now rejects anything that does not exactly match a
+successful restoration (ledger) or COMPLETED journal record — the
+bridge is not an open proxy. Validated MIME, single-intent temporary
+read grants, user-initiated only. Added `shareRestoredFile` (same
+authorization, ACTION_SEND chooser). Legacy plain paths keep the honest
+Files-app fallback (no broad FileProvider exposure).
+
+## C7. Reachable cancellation (§7)
+
+Engine-hosted restore job + bridge `cancelRestoration()` + in-app
+Cancel action. Cancellation cleans owned in-flight outputs, preserves
+finalized successes, and — for un-trash — re-reads IS_TRASHED to report
+the ACTUAL final state (restored-in-place vs still-trashed) without
+claiming rollback of irreversible system operations.
+
+## C8. Coverage corrections (§8)
+
+Embedded support is images only (see corrected §8). E2_OEM_BIN remains
+unavailable — no implemented source establishes it.
+
+## C9. Regression coverage (§9)
+
+Added: `RestoreTransactionJournalTest` (codec, interrupted-state matrix,
+cleanup/preserve/retain, access resolution), `BackupManifestValidatorTest`,
+coordinator simultaneous-duplicate + cancellation-preservation tests,
+engine deferred-drift / no-anchor / publish-failure / journal-ordering
+tests. All prepared under workflow v1.4 — none executed.
+
+## C10. Residual limitations (honest)
+
+Legacy in-app Open/Share unavailable by design (Files-app fallback);
+pending MediaStore staging items from a killed process are reconciled
+at next engine startup (bounded window); journal file-write failures
+degrade to in-memory authority for that process; backup manifests in
+formats outside the bounded line/JSON-entry shapes fail closed
+(excluded, never inflated).

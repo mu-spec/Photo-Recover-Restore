@@ -15,6 +15,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
- * Verified byte-copy restoration (Phase 8, §5–§8, §10–§17).
+ * Verified byte-copy restoration (Phase 8 + final corrections §1/§3/§4).
  *
  * One pipeline serves surviving-file copies, SAF copies, cache/thumbnail
  * copies, Files-trash copy-recovery and embedded byte-range extraction:
@@ -31,27 +32,28 @@ import kotlinx.coroutines.withContext
  *  PREPARING -> VERIFYING_SOURCE -> COPYING -> VERIFYING_DESTINATION ->
  *  PUBLISHING -> COMPLETED (or FAILED / CANCELLED).
  *
- * Integrity is exact and independent:
- *  - the source is streamed once (twice only for embedded ranges, whose
- *    pre-extraction re-verification the spec requires) while its SHA-256
- *    and length are measured — whole files are never loaded into memory;
- *  - when the candidate carries a verified scan-time hash, the streamed
- *    source hash must equal-or-fail (SOURCE_CHANGED) — same-name /
- *    different-bytes candidates fail truthfully, never silently copy;
- *  - the destination is then RE-READ from its published locator and
- *    hashed independently; only matching source/destination hashes and
- *    lengths (plus a category-validator re-check when one exists) may
- *    reach COMPLETED. A pre-write buffer hash is never reported as
- *    destination verification.
+ * Transaction safety: a journal record is written BEFORE the destination
+ * is created, under a deterministic staging name derived from the
+ * transaction id. Startup reconciliation can therefore always tell an
+ * owned incomplete output (delete) from a verified/committed one
+ * (publish/preserve). Legacy destinations stage under `.staging/` and
+ * are published by claim + atomic move — partial files never appear
+ * under final recovered names.
  *
- * Deferred hashing (T-34): candidates without a scan-time hash are
- * anchored by the restoration-time source stream hash; the result
- * distinguishes that restoration-time identity from any earlier
- * verified discovery hash (reported VERIFIED only when the destination
- * re-read matches the source stream actually copied).
+ * Source freshness (§3): candidates with a verified discovery hash must
+ * match it exactly. Deferred-hash candidates are anchored by the
+ * combination of (a) pre-copy content validation when a validator
+ * exists, (b) a stat-only freshness probe snapshot taken before and
+ * after streaming (size/mtime drift ⇒ SOURCE_CHANGED), (c) expected
+ * length equality, and (d) the complete streamed SHA-256, which is then
+ * matched against an independently re-read destination. A deferred
+ * result is NEVER claimed as scan-time byte equality — no discovery
+ * hash existed to compare against. When no anchor at all is available
+ * for a deferred candidate, restoration fails safely.
  *
- * Failures and cancellation delete ONLY the destination this operation
- * created (owned output). Sources are never modified or deleted.
+ * Integrity: the destination is re-read and hashed independently; only
+ * matching hashes/lengths plus confirmed publication may reach
+ * COMPLETED. Failures/cancellation delete only the owned destination.
  */
 class VerifiedCopyRestorer(
     private val sourceOpener: ContentOpener,
@@ -62,6 +64,9 @@ class VerifiedCopyRestorer(
     private val onStage: (candidateId: String, stage: RestorationStage) -> Unit =
         { _, _ -> },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val journal: RestoreTransactionJournal =
+        RestoreTransactionJournal.inMemory(),
+    private val freshnessProbe: SourceFreshnessProbe? = null,
 ) {
 
     suspend fun restore(
@@ -86,64 +91,127 @@ class VerifiedCopyRestorer(
             return failed(candidate, method, FailureReason.STALE_CANDIDATE)
         }
 
-        var handle: DestinationHandle? = null
+        val txnId = UUID.randomUUID().toString()
         val extension = RestoreFileNaming.extensionFor(candidate)
+        val finalName = RestoreFileNaming.displayNameFor(candidate, extension)
+        // Deterministic staging identity journaled before creation: the
+        // crash window between allocation and its journal update is
+        // covered because reconciliation can find this exact name.
+        val stagingName = "frtxn-" + txnId.take(13) + "-" + finalName
         val spec = DestinationSpec(
-            displayName = RestoreFileNaming.displayNameFor(candidate, extension),
+            displayName = finalName,
+            stagingName = stagingName,
             mimeType = candidate.mimeType,
             relativePath = RestoreFileNaming.relativePathFor(candidate.category),
+            category = candidate.category,
+        )
+        val expectedBytes = candidate.sizeBytes ?: candidate.containerLength
+
+        // Journal BEFORE any destination creation (§1).
+        journal.prepared(
+            JournalRecord(
+                txnId = txnId,
+                sessionId = candidate.sessionId,
+                candidateId = candidate.candidateId,
+                method = method.name,
+                state = TxnState.PREPARED,
+                stagingName = stagingName,
+                finalDisplayName = finalName,
+                mimeType = candidate.mimeType,
+                expectedLength = expectedBytes,
+            ),
         )
 
+        var handle: DestinationHandle? = null
         try {
-            // ---- PREPARING: space pre-check (free-space estimates are
-            // advisory only; write failures below stay authoritative). ----
+            // ---- PREPARING: space pre-check (advisory; write errors are
+            // authoritative). ----
             onStage(candidate.candidateId, RestorationStage.PREPARING)
-            val expectedBytes = candidate.sizeBytes ?: candidate.containerLength
             val freeBytes = try {
                 destinationWriter.freeBytesFor(candidate.category)
             } catch (e: Exception) {
                 null
             }
             if (freeBytes != null && expectedBytes != null && freeBytes < expectedBytes) {
+                journal.failed(txnId)
                 return failed(candidate, method, FailureReason.INSUFFICIENT_SPACE)
             }
 
-            // ---- VERIFYING_SOURCE / COPYING ----
+            // ---- VERIFYING_SOURCE ----
             onStage(candidate.candidateId, RestorationStage.VERIFYING_SOURCE)
-            var sourceSha: String? = null
-            var sourceLength = 0L
-
+            var probePre: SourceSnapshot? = null
             if (embedded) {
-                // Re-verify the exact range BEFORE writing anything: host
-                // must still yield the validated bytes at the validated
-                // offset with the validated SHA-256 (§7). Any drift fails
-                // safely with no output created.
+                // Re-verify the exact range BEFORE writing anything.
                 val offset = requireNotNull(candidate.containerOffset)
                 val length = requireNotNull(candidate.containerLength)
                 val pre = hashRange(sourceLocator, offset, length)
-                    ?: return failed(
-                        candidate, method, FailureReason.SOURCE_CHANGED,
+                    ?: return failJournaled(
+                        txnId, candidate, method, FailureReason.SOURCE_CHANGED,
                         HashVerificationState.MISMATCH,
                     )
                 val expectedSha = candidate.sha256
                 if (expectedSha != null && pre.sha256Hex != expectedSha) {
-                    return failed(
-                        candidate, method, FailureReason.SOURCE_CHANGED,
+                    return failJournaled(
+                        txnId, candidate, method, FailureReason.SOURCE_CHANGED,
                         HashVerificationState.MISMATCH,
                     )
                 }
-                sourceSha = pre.sha256Hex
-                sourceLength = pre.total
+            } else {
+                probePre = freshnessProbe?.let { probe ->
+                    try {
+                        probe.snapshot(sourceLocator)
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                if (candidate.sha256 == null) {
+                    // Deferred-hash anchoring (§3): content validation of
+                    // the live source when a validator exists; at least
+                    // one independent anchor (size / probe / validator)
+                    // is required — never anchor on the copy stream alone.
+                    val sourceValidator = contentValidators(candidate.category)
+                    if (sourceValidator != null) {
+                        val validation = try {
+                            sourceValidator.validate(sourceLocator)
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (validation == null || !validation.isValid) {
+                            val reason = validation?.failureReason?.takeIf {
+                                it != FailureReason.NONE
+                            } ?: FailureReason.SOURCE_CHANGED
+                            return failJournaled(
+                                txnId, candidate, method, reason,
+                                HashVerificationState.NOT_AVAILABLE,
+                            )
+                        }
+                    }
+                    val hasAnchor = candidate.sizeBytes != null ||
+                        probePre != null || sourceValidator != null
+                    if (!hasAnchor) {
+                        return failJournaled(
+                            txnId, candidate, method,
+                            FailureReason.RESTORATION_UNAVAILABLE,
+                            HashVerificationState.NOT_AVAILABLE,
+                        )
+                    }
+                }
             }
 
+            // ---- COPYING ----
             onStage(candidate.candidateId, RestorationStage.COPYING)
             handle = try {
                 destinationWriter.create(spec)
             } catch (e: SecurityException) {
-                return failed(candidate, method, FailureReason.PERMISSION_DENIED)
+                return failJournaled(txnId, candidate, method, FailureReason.PERMISSION_DENIED)
             } catch (e: IOException) {
-                return failed(candidate, method, FailureReason.DESTINATION_UNAVAILABLE)
-            } ?: return failed(candidate, method, FailureReason.DESTINATION_UNAVAILABLE)
+                return failJournaled(
+                    txnId, candidate, method, FailureReason.DESTINATION_UNAVAILABLE,
+                )
+            } ?: return failJournaled(
+                txnId, candidate, method, FailureReason.DESTINATION_UNAVAILABLE,
+            )
+            journal.allocated(txnId, handle.uri)
 
             val written = streamSourceToDestination(
                 candidate = candidate,
@@ -151,24 +219,43 @@ class VerifiedCopyRestorer(
                 sourceLocator = sourceLocator,
                 output = handle.openOutput(),
             )
-            sourceSha = written.sha256Hex
-            sourceLength = written.total
 
-            // Source identity checks against scan-time evidence.
+            // Source identity checks against scan-time evidence + probe.
             if (expectedBytes != null && written.total != expectedBytes) {
-                cleanup(handle); handle = null
-                return failed(
-                    candidate, method, FailureReason.SOURCE_CHANGED,
-                    HashVerificationState.MISMATCH, bytes = written.total,
-                )
+                return failWithCleanup(
+                    txnId, handle, candidate, method, FailureReason.SOURCE_CHANGED,
+                    HashVerificationState.MISMATCH, written.total,
+                ).also { handle = null }
             }
             val scanSha = candidate.sha256
             if (scanSha != null && written.sha256Hex != scanSha) {
-                cleanup(handle); handle = null
-                return failed(
-                    candidate, method, FailureReason.SOURCE_CHANGED,
-                    HashVerificationState.MISMATCH, bytes = written.total,
-                )
+                return failWithCleanup(
+                    txnId, handle, candidate, method, FailureReason.SOURCE_CHANGED,
+                    HashVerificationState.MISMATCH, written.total,
+                ).also { handle = null }
+            }
+            if (probePre != null && !embedded) {
+                val probePost = freshnessProbe?.let { probe ->
+                    try {
+                        probe.snapshot(sourceLocator)
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                val drifted = (probePre.sizeBytes != null &&
+                    probePost?.sizeBytes != null &&
+                    probePost.sizeBytes != probePre.sizeBytes) ||
+                    (probePre.modifiedMs != null &&
+                        probePost?.modifiedMs != null &&
+                        probePost.modifiedMs != probePre.modifiedMs) ||
+                    (probePre.sizeBytes != null && written.total != probePre.sizeBytes)
+                if (drifted) {
+                    return failWithCleanup(
+                        txnId, handle, candidate, method,
+                        FailureReason.SOURCE_CHANGED,
+                        HashVerificationState.MISMATCH, written.total,
+                    ).also { handle = null }
+                }
             }
 
             // ---- VERIFYING_DESTINATION: independent re-read. ----
@@ -183,11 +270,11 @@ class VerifiedCopyRestorer(
             if (destHash == null || destHash.total != written.total ||
                 destHash.sha256Hex != written.sha256Hex
             ) {
-                cleanup(handle); handle = null
-                return failed(
-                    candidate, method, FailureReason.INTEGRITY_VERIFICATION_FAILED,
-                    HashVerificationState.MISMATCH, bytes = written.total,
-                )
+                return failWithCleanup(
+                    txnId, handle, candidate, method,
+                    FailureReason.INTEGRITY_VERIFICATION_FAILED,
+                    HashVerificationState.MISMATCH, written.total,
+                ).also { handle = null }
             }
             val validator = contentValidators(candidate.category)
             if (validator != null) {
@@ -197,48 +284,69 @@ class VerifiedCopyRestorer(
                     null
                 }
                 if (destValidation == null || !destValidation.isValid) {
-                    cleanup(handle); handle = null
-                    return failed(
-                        candidate, method, FailureReason.INTEGRITY_VERIFICATION_FAILED,
-                        HashVerificationState.NOT_AVAILABLE, bytes = written.total,
-                    )
+                    return failWithCleanup(
+                        txnId, handle, candidate, method,
+                        FailureReason.INTEGRITY_VERIFICATION_FAILED,
+                        HashVerificationState.NOT_AVAILABLE, written.total,
+                    ).also { handle = null }
                 }
             }
+            journal.verified(txnId, written.sha256Hex, written.total)
 
-            // ---- PUBLISHING -> COMPLETED ----
+            // ---- PUBLISHING: confirmation required before COMPLETED. ----
             onStage(candidate.candidateId, RestorationStage.PUBLISHING)
-            handle.publish()
+            val finalUri = handle.publish()
+            if (finalUri == null) {
+                return failWithCleanup(
+                    txnId, handle, candidate, method,
+                    FailureReason.DESTINATION_UNAVAILABLE,
+                    HashVerificationState.VERIFIED, written.total,
+                ).also { handle = null }
+            }
+            journal.published(txnId, finalUri)
+            val accessible = try {
+                destinationOpener.open(finalUri)?.use { true } == true
+            } catch (e: Exception) {
+                false
+            }
+            if (!accessible) {
+                return failWithCleanup(
+                    txnId, handle, candidate, method,
+                    FailureReason.DESTINATION_UNAVAILABLE,
+                    HashVerificationState.VERIFIED, written.total,
+                ).also { handle = null }
+            }
+            journal.completed(txnId)
 
             onStage(candidate.candidateId, RestorationStage.COMPLETED)
             return RestoreItemResult(
                 candidateId = candidate.candidateId,
                 status = RestorationStatus.RESTORED,
                 failureReason = FailureReason.NONE,
-                destinationUri = handle.uri,
+                destinationUri = finalUri,
                 hashVerificationState = HashVerificationState.VERIFIED,
                 restorationMethod = method,
                 stage = RestorationStage.COMPLETED,
                 bytesTransferred = written.total,
             )
         } catch (e: CancellationException) {
-            handle?.let { cleanup(it) }
+            val cleanupFailed = handle?.let { !cleanup(it) } ?: false
+            journal.cancelled(txnId, cleanupFailed = cleanupFailed)
             onStage(candidate.candidateId, RestorationStage.CANCELLED)
             throw e
         } catch (e: SecurityException) {
-            handle?.let { cleanup(it) }
+            val cleanupFailed = handle?.let { !cleanup(it) } ?: false
+            journal.failed(txnId, cleanupFailed = cleanupFailed)
             return failed(candidate, method, FailureReason.PERMISSION_DENIED)
         } catch (e: IOException) {
-            handle?.let { cleanup(it) }
+            val cleanupFailed = handle?.let { !cleanup(it) } ?: false
+            journal.failed(txnId, cleanupFailed = cleanupFailed)
             return failed(candidate, method, FailureReason.IO_ERROR)
         }
     }
 
     private data class Streamed(val sha256Hex: String, val total: Long)
 
-    /**
-     * Streams the source (whole artifact, or exactly the embedded range)
-     * to [output] while hashing. Bounded buffer; never holds the file.
-     */
     private suspend fun streamSourceToDestination(
         candidate: RecoveryCandidate,
         embedded: Boolean,
@@ -277,14 +385,11 @@ class VerifiedCopyRestorer(
             }
         }
         if (embedded && remaining > 0L) {
-            // Host shrank under us: the validated range no longer exists.
             throw IOException("embedded_range_truncated")
         }
         return Streamed(digest.digest().toHex(), total)
     }
 
-    /** Hashes exactly [length] bytes at [offset]; null when the host
-     * cannot supply the full validated range. */
     private suspend fun hashRange(
         locator: String,
         offset: Long,
@@ -333,7 +438,6 @@ class VerifiedCopyRestorer(
         return Streamed(digest.digest().toHex(), total)
     }
 
-    /** Skips exactly [count] bytes, falling back to read-and-discard. */
     private fun skipFully(stream: InputStream, count: Long): Boolean {
         var remaining = count
         val scratch = ByteArray(8192)
@@ -350,12 +454,41 @@ class VerifiedCopyRestorer(
         return true
     }
 
-    private fun cleanup(handle: DestinationHandle) {
-        try {
-            if (!handle.delete()) onCleanupFailure()
+    /** Deletes the owned destination; true when deletion succeeded. */
+    private fun cleanup(handle: DestinationHandle): Boolean {
+        val deleted = try {
+            handle.delete()
         } catch (e: Exception) {
-            onCleanupFailure()
+            false
         }
+        if (!deleted) onCleanupFailure()
+        return deleted
+    }
+
+    private fun failJournaled(
+        txnId: String,
+        candidate: RecoveryCandidate,
+        method: RestorationMethod,
+        reason: FailureReason,
+        hashState: HashVerificationState = HashVerificationState.UNVERIFIED,
+        bytes: Long = 0L,
+    ): RestoreItemResult {
+        journal.failed(txnId)
+        return failed(candidate, method, reason, hashState, bytes)
+    }
+
+    private fun failWithCleanup(
+        txnId: String,
+        handle: DestinationHandle,
+        candidate: RecoveryCandidate,
+        method: RestorationMethod,
+        reason: FailureReason,
+        hashState: HashVerificationState,
+        bytes: Long,
+    ): RestoreItemResult {
+        val cleaned = cleanup(handle)
+        journal.failed(txnId, cleanupFailed = !cleaned)
+        return failed(candidate, method, reason, hashState, bytes)
     }
 
     private fun failed(
@@ -385,20 +518,28 @@ class VerifiedCopyRestorer(
     }
 }
 
-/** Where verified copies are written (Phase 8, §9). */
+/** Where verified copies are written (Phase 8 + corrections §1/§4). */
 data class DestinationSpec(
+    /** Final collision-safe display name (applied at publication). */
     val displayName: String,
+    /** Deterministic per-transaction staging name (journaled first). */
+    val stagingName: String,
     val mimeType: String?,
     val relativePath: String,
+    val category: FileCategory,
 )
 
 /** One created-but-not-yet-published destination owned by a restore. */
 interface DestinationHandle {
-    /** Locator the destination opener can re-read (content URI or path). */
+    /** Locator the destination opener can re-read (staging locator). */
     val uri: String
     fun openOutput(): OutputStream
-    /** Clears pending state / finalizes visibility after verification. */
-    fun publish()
+    /**
+     * Publishes under the final name and confirms success with the
+     * provider/filesystem. Returns the FINAL locator, or null when
+     * publication did not succeed (caller must clean up + fail).
+     */
+    fun publish(): String?
     /** Deletes ONLY this owned output. Returns false when it could not. */
     fun delete(): Boolean
 }
@@ -406,13 +547,13 @@ interface DestinationHandle {
 /**
  * Creates collision-safe destinations. Creation itself is the atomic
  * claim (provider insert / createNewFile) — implementations must never
- * rely on a prior existence check alone (§10).
+ * rely on a prior existence check alone.
  */
 interface RestoreDestinationWriter {
     /** Best-effort free bytes for the category's volume; null = unknown. */
     fun freeBytesFor(category: FileCategory): Long?
 
-    /** Creates a pending destination, or null when unavailable. */
+    /** Creates a pending/staged destination, or null when unavailable. */
     @Throws(IOException::class, SecurityException::class)
     fun create(spec: DestinationSpec): DestinationHandle?
 }
@@ -497,14 +638,12 @@ object RestoreFileNaming {
         ImageFormat.UNKNOWN -> null
     }
 
-    fun relativePathFor(category: FileCategory): String = when (category) {
-        FileCategory.PHOTO -> "Pictures/File Recovery"
-        FileCategory.VIDEO -> "Movies/File Recovery"
-        FileCategory.AUDIO -> "Music/File Recovery"
-        FileCategory.DOCUMENT -> "Documents/File Recovery"
-        FileCategory.ARCHIVE -> "Documents/File Recovery/Archives"
-        FileCategory.OTHER -> "Documents/File Recovery"
-    }
+    /**
+     * MediaStore RELATIVE_PATH actually accepted by the owning
+     * collection (see RestoreDestinationPlan for the honest mapping).
+     */
+    fun relativePathFor(category: FileCategory): String =
+        RestoreDestinationPlan.isMediaStoreRelativePath(category)
 
     fun displayNameFor(candidate: RecoveryCandidate, extension: String): String {
         val trustworthyBase = candidate.displayName

@@ -58,7 +58,7 @@ class UniversalRestorationCoordinatorTest {
                         }
                     }
 
-                override fun publish() = Unit
+                override fun publish(): String? = uri
                 override fun delete(): Boolean = stored.remove(uri) != null
             }
         }

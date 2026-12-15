@@ -849,6 +849,17 @@ abstract class RecoveryHostApi {
   @async
   bool openExternalFile(String locator);
 
+  /// Phase 8 corrections (§6): user-initiated share of a validated
+  /// restored file (same authorization as openExternalFile). True only
+  /// when the share sheet genuinely launched.
+  @async
+  bool shareRestoredFile(String locator);
+
+  /// Phase 8 corrections (§7): cancels the in-flight restoration, if
+  /// any. Committed operations keep their actual outcomes; in-flight
+  /// owned outputs are cleaned up by the coordinator.
+  void cancelRestoration();
+
   List<VolumeInfoDto> getStorageVolumes();
 
   /// Launches the system SAF tree picker. Suspends until the user picks a
