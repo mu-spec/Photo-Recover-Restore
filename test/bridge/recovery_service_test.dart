@@ -87,6 +87,36 @@ class _FakeBridgeApi extends bridge.RecoveryHostApi {
       hasMore: false,
     );
   }
+
+  bridge.PermissionResultDto mediaAccessResult = bridge.PermissionResultDto(
+    photoAccess: bridge.PhotoAccessState.FULL_ACCESS,
+    videoAccess: bridge.MediaAccessState.FULL_ACCESS,
+    audioAccess: bridge.MediaAccessState.FULL_ACCESS,
+    fullAccessGranted: true,
+  );
+  List<bridge.ScanScope>? lastMediaScopes;
+  bool playAudioResult = true;
+  String? lastPlayCandidateId;
+  int stopAudioCalls = 0;
+
+  @override
+  Future<bridge.PermissionResultDto> requestMediaAccess(
+    List<bridge.ScanScope> scopes,
+  ) async {
+    lastMediaScopes = scopes;
+    return mediaAccessResult;
+  }
+
+  @override
+  Future<bool> playAudio(String sessionId, String candidateId) async {
+    lastPlayCandidateId = candidateId;
+    return playAudioResult;
+  }
+
+  @override
+  Future<void> stopAudioPlayback() async {
+    stopAudioCalls++;
+  }
 }
 
 class _RecordingSink implements RecoveryEventSink {
@@ -109,6 +139,12 @@ class _RecordingSink implements RecoveryEventSink {
   @override
   void onScanTerminated(domain.ScanTerminatedEvent event) =>
       terminated.add(event);
+
+  final List<String> audioFinished = [];
+
+  @override
+  void onAudioPlaybackFinished(String reasonCode) =>
+      audioFinished.add(reasonCode);
 }
 
 /// Simulates a native -> Dart Pigeon event on the real channel/codec.
@@ -151,6 +187,8 @@ Future<void> _injectTerminated(String sessionId) async {
       embeddedThumbnailsValidated: 0,
       activeComparisonBudgetExhausted: 0,
       budgetLimitEvents: 0,
+      deferredHashCount: 0,
+      verifiedHashCount: 0,
     ),
   ]);
   await messenger.handlePlatformMessage(
@@ -351,6 +389,56 @@ void main() {
       await pumpEventQueue();
       expect(sink.terminated, isEmpty);
       expect(service.activeSessionId, isNull);
+    });
+
+    test('requestMediaAccess maps scopes to the bridge', () async {
+      final api = _FakeBridgeApi();
+      final service = RecoveryService(hostApi: api);
+
+      final result = await service.requestMediaAccess(const [
+        domain.ScanScope.video,
+        domain.ScanScope.audio,
+      ]);
+
+      expect(api.lastMediaScopes, [
+        bridge.ScanScope.video,
+        bridge.ScanScope.audio,
+      ]);
+      expect(result.videoAccess, domain.MediaAccessState.fullAccess);
+      expect(result.audioAccess, domain.MediaAccessState.fullAccess);
+    });
+
+    test('playAudio delegates and returns the native result', () async {
+      final api = _FakeBridgeApi();
+      final service = RecoveryService(hostApi: api);
+
+      expect(await service.playAudio('s1', 'cand-1'), isTrue);
+      expect(api.lastPlayCandidateId, 'cand-1');
+
+      api.playAudioResult = false;
+      expect(await service.playAudio('s1', 'cand-2'), isFalse);
+
+      service.stopAudioPlayback();
+      expect(api.stopAudioCalls, 1);
+    });
+
+    test('audio finished event reaches the sink', () async {
+      final api = _FakeBridgeApi();
+      final sink = _RecordingSink();
+      final service = RecoveryService(hostApi: api, sink: sink);
+
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final encoded = bridge.RecoveryEventApi.pigeonChannelCodec
+          .encodeMessage(['completed']);
+      await messenger.handlePlatformMessage(
+        'dev.flutter.pigeon.photo_recovery.RecoveryEventApi.onAudioPlaybackFinished',
+        encoded,
+        (_) {},
+      );
+      await pumpEventQueue();
+
+      expect(sink.audioFinished, ['completed']);
     });
 
   });

@@ -18,6 +18,24 @@ enum class PhotoAccessState {
 }
 
 /**
+ * Per-category media access state for video/audio (Phase 4A). Mirrors
+ * [PhotoAccessState]'s matrix but is evaluated independently per category:
+ *  - API 34+: full (`READ_MEDIA_VIDEO`/`READ_MEDIA_AUDIO`) > selected
+ *    (video only: `READ_MEDIA_VISUAL_USER_SELECTED`; audio has no selected
+ *    mode) > denied
+ *  - API 33: full > denied
+ *  - API 24–32: legacy full (`READ_EXTERNAL_STORAGE`, shared) > denied
+ * A grant for one category never implies access to another.
+ */
+enum class MediaAccessState {
+    LEGACY_FULL_ACCESS,
+    FULL_ACCESS,
+    SELECTED_ACCESS,
+    DENIED,
+    UNSUPPORTED,
+}
+
+/**
  * Availability of a recovery source / access plane. Distinct from scan
  * execution status: a source can be AVAILABLE yet fail during a scan.
  */
@@ -66,9 +84,9 @@ enum class SourceDomain {
     UNKNOWN_SOURCE,
 }
 
-/** Multi-file recovery categories (Phase 3A generalisation). Photo is the
- * only category with an implemented engine in this build; the others are
- * prepared identities so contracts/scopes are category-aware now. */
+/** Multi-file recovery categories (Phase 3A generalisation). Photo, video
+ * and audio engines are implemented (Phase 4A); documents/archives remain
+ * prepared identities until Phase 5A. */
 enum class FileCategory {
     PHOTO,
     VIDEO,
@@ -102,6 +120,8 @@ enum class FileFormat {
     M4A,
     FLAC,
     OGG,
+    AMR,
+    AWB,
     PDF,
     DOC,
     DOCX,
@@ -127,12 +147,18 @@ enum class ScanScope {
     OTHER,
 }
 
-/** Whether the candidate's SHA-256 was verified against its real bytes in-scan. */
+/**
+ * Whether the candidate's SHA-256 was verified against its real bytes.
+ * [DEFERRED] (Phase 4A, T-34 lazy hashing): in-scan hashing was skipped by
+ * policy for large media; the full hash is computed and verified at
+ * restore time. A deferred hash is never presented as verified.
+ */
 enum class HashVerificationState {
     UNVERIFIED,
     VERIFIED,
     MISMATCH,
     NOT_AVAILABLE,
+    DEFERRED,
 }
 
 /** The five locked recovery classes (PRD FR-08). */
@@ -172,6 +198,13 @@ enum class ExistingMediaRelationship {
     NONE,
     IDENTICAL_ACTIVE_COPY_EXISTS,
     IS_ACTIVE_MEDIA,
+
+    /**
+     * The active-copy comparison could not run (deferred hash, exhausted
+     * comparison budget, or unreadable active rows). Unknown stays
+     * unknown — never silently reported as "no active copy" (Phase 4A).
+     */
+    UNKNOWN,
 }
 
 enum class ValidationStatus {

@@ -11,6 +11,7 @@ import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.FileFormat
 import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.ImageFormat
+import app.photorecovery.photo_recovery.engine.model.MediaAccessState
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
 import app.photorecovery.photo_recovery.engine.model.PhotoAccessState
 import app.photorecovery.photo_recovery.engine.model.QualityClass
@@ -128,6 +129,8 @@ object TestFixtures {
     fun snapshot(
         sdkInt: Int = 34,
         photoAccess: PhotoAccessState = PhotoAccessState.FULL_ACCESS,
+        videoAccess: MediaAccessState = MediaAccessState.DENIED,
+        audioAccess: MediaAccessState = MediaAccessState.DENIED,
         mediaStoreTrashSupported: Boolean = true,
         allFilesAccessGranted: Boolean = false,
         sources: List<SourceCapability> = listOf(sourceCapability()),
@@ -135,6 +138,8 @@ object TestFixtures {
     ): CapabilitySnapshot = CapabilitySnapshot(
         sdkInt = sdkInt,
         photoAccess = photoAccess,
+        videoAccess = videoAccess,
+        audioAccess = audioAccess,
         mediaStoreTrashSupported = mediaStoreTrashSupported,
         allFilesAccessGranted = allFilesAccessGranted,
         sources = sources,

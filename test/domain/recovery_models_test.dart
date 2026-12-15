@@ -254,6 +254,7 @@ void main() {
               embeddedThumbnailsValidated: 2,
               activeComparisonBudgetExhausted: 3,
               budgetLimitEvents: 1,
+              deferredHashCount: 0,
             ),
           ],
           failureReason: bridge.FailureReason.sourceFailed,
@@ -286,6 +287,8 @@ void main() {
           embeddedThumbnailsValidated: 2,
           activeComparisonBudgetExhausted: 3,
           budgetLimitEvents: 1,
+          deferredHashCount: 0,
+          verifiedHashCount: 0,
         ),
       );
       expect(event.state, domain.ScanTerminalState.failed);

@@ -1,9 +1,10 @@
 package app.photorecovery.photo_recovery.engine.model
 
-/** Bridge/model contract version (v5 in Phase 4: carving counters +
- * scan continuation flag). Bump only with a schema change (see
+/** Bridge/model contract version (v6 in Phase 4A: per-category media
+ * access states, video/audio trash engines, lazy-hash states, audio
+ * playback). Bump only with a schema change (see
  * pigeons/recovery_api.dart). */
-const val RECOVERY_CONTRACT_VERSION: Int = 5
+const val RECOVERY_CONTRACT_VERSION: Int = 6
 
 /**
  * Immutable snapshot of *authorised* access at a moment in time.
@@ -18,6 +19,11 @@ data class CapabilitySnapshot(
     val contractVersion: Int = RECOVERY_CONTRACT_VERSION,
     val sdkInt: Int,
     val photoAccess: PhotoAccessState,
+    /** Independent video access state (Phase 4A). Defaults keep older
+     * constructions valid; the resolver always sets the live state. */
+    val videoAccess: MediaAccessState = MediaAccessState.DENIED,
+    /** Independent audio access state (Phase 4A). */
+    val audioAccess: MediaAccessState = MediaAccessState.DENIED,
     /** True when this OS level exposes the MediaStore trash API (API 30+). Behaviour is probed in Phase 2 validation. */
     val mediaStoreTrashSupported: Boolean,
     /** Baseline build: always false (MANAGE_EXTERNAL_STORAGE is not declared). */

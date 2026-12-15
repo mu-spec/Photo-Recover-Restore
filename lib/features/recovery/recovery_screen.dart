@@ -1,6 +1,8 @@
-// Primary customer experience: photographic hero, compact device-access
-// status, one prominent Recover Photos action, honest scan lifecycle, and
-// found-photo candidates.
+// Primary customer experience: photographic hero, compact per-category
+// device-access status (photos / videos / audio independently), one
+// prominent Recover All Files action plus one entry per implemented
+// category, honest scan lifecycle, category-filterable results, and
+// found-file candidates. Audio playback is user-initiated only.
 //
 // Advanced controls (folder-scoped SAF grants, manual refresh, storage
 // details) live in Settings; engineering detail (API levels, volume ids,
@@ -73,8 +75,8 @@ class RecoveryScreen extends StatelessWidget {
           ),
           children: [
             AppHeader(
-              title: 'Photo Recovery',
-              subtitle: 'Recover your deleted photos',
+              title: 'All File Recovery',
+              subtitle: 'Recover deleted photos, videos and audio',
               onSettings: onOpenSettings,
             ),
             const SizedBox(height: 16),
@@ -99,8 +101,8 @@ class RecoveryScreen extends StatelessWidget {
                 icon: Icons.photo_library_outlined,
                 title: 'No scan yet',
                 message:
-                    'Recoverable photos will appear here, '
-                    'labelled exactly as found.',
+                    'Recoverable photos, videos and audio will appear '
+                    'here, labelled exactly as found.',
               ),
             ],
             if (c.phase == ScanPhase.terminated && c.terminal != null) ...[
@@ -113,7 +115,7 @@ class RecoveryScreen extends StatelessWidget {
             ],
             const SizedBox(height: 14),
             const Text(
-              'Offline only · Your photos never leave this device',
+              'Offline only · Your files never leave this device',
               style: AppText.caption,
               textAlign: TextAlign.center,
             ),
@@ -149,58 +151,80 @@ class RecoveryScreen extends StatelessWidget {
   // -- device access --------------------------------------------------------------
 
   Widget _accessSection(ScanController c) {
-    final access = _accessPresentation(c.photoAccess, c.capabilities != null);
-    final showAllow = c.photoAccess == PhotoAccessState.denied ||
-        c.photoAccess == PhotoAccessState.selectedAccess;
+    final loaded = c.capabilities != null;
+    final photo = _accessPresentation(c.photoAccess, loaded);
+    final video = _mediaAccessPresentation(
+      c.videoAccess,
+      loaded,
+      checkingTitle: 'Checking video access…',
+      deniedTitle: 'Video access denied',
+      deniedMeaning: 'Recovery can’t search videos until access is allowed.',
+      selectedTitle: 'Selected videos only',
+      selectedMeaning: 'Only the videos you chose can be searched.',
+      fullTitle: 'Video access enabled',
+      fullMeaning:
+          'Full video library access is on. '
+          'Ready to search accessible videos.',
+      legacyMeaning: 'Ready to search accessible videos.',
+      unsupportedTitle: 'Video access unavailable',
+      unsupportedMeaning:
+          'Video access isn’t available on this Android version.',
+    );
+    final audio = _mediaAccessPresentation(
+      c.audioAccess,
+      loaded,
+      checkingTitle: 'Checking audio access…',
+      deniedTitle: 'Audio access denied',
+      deniedMeaning: 'Recovery can’t search audio until access is allowed.',
+      selectedTitle: 'Selected audio only',
+      selectedMeaning: 'Only the audio you chose can be searched.',
+      fullTitle: 'Audio access enabled',
+      fullMeaning:
+          'Full audio library access is on. '
+          'Ready to search accessible audio.',
+      legacyMeaning: 'Ready to search accessible audio.',
+      unsupportedTitle: 'Audio access unavailable',
+      unsupportedMeaning:
+          'Audio access isn’t available on this Android version.',
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader('Photo access'),
+        const SectionHeader('Device access'),
         const SizedBox(height: AppSpacing.tightGap),
         SurfacePanel(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceRaised,
-                      borderRadius: AppRadius.smallBorder,
-                    ),
-                    child: Icon(access.icon, size: 19, color: access.color),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(access.title, style: AppText.body),
-                        const SizedBox(height: 1),
-                        Text(access.meaning, style: AppText.secondary),
-                      ],
-                    ),
-                  ),
-                ],
+              _accessRow(
+                presentation: photo,
+                onAllow: (c.photoAccess == PhotoAccessState.denied ||
+                        c.photoAccess == PhotoAccessState.selectedAccess)
+                    ? () =>
+                        c.requestAccessForScopes(const [ScanScope.photo])
+                    : null,
+                allowLabel: 'Allow photo access',
               ),
-              // Only the in-context permission request belongs here;
-              // folder grants, refresh and storage details live in
-              // Settings / Engineering Diagnostics.
-              if (showAllow) ...[
-                const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: SecondaryButton(
-                    label: 'Allow photo access',
-                    icon: Icons.lock_open_outlined,
-                    onPressed: c.requestPhotoAccess,
-                  ),
-                ),
-              ],
+              const SizedBox(height: 12),
+              _accessRow(
+                presentation: video,
+                onAllow: (c.videoAccess == MediaAccessState.denied ||
+                        c.videoAccess == MediaAccessState.selectedAccess)
+                    ? () =>
+                        c.requestAccessForScopes(const [ScanScope.video])
+                    : null,
+                allowLabel: 'Allow video access',
+              ),
+              const SizedBox(height: 12),
+              _accessRow(
+                presentation: audio,
+                onAllow: c.audioAccess == MediaAccessState.denied
+                    ? () =>
+                        c.requestAccessForScopes(const [ScanScope.audio])
+                    : null,
+                allowLabel: 'Allow audio access',
+              ),
             ],
           ),
         ),
@@ -208,50 +232,114 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
+  Widget _accessRow({
+    required ({String title, String meaning, Color color, IconData icon})
+        presentation,
+    required VoidCallback? onAllow,
+    required String allowLabel,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceRaised,
+                borderRadius: AppRadius.smallBorder,
+              ),
+              child: Icon(
+                presentation.icon,
+                size: 19,
+                color: presentation.color,
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(presentation.title, style: AppText.body),
+                  const SizedBox(height: 1),
+                  Text(presentation.meaning, style: AppText.secondary),
+                ],
+              ),
+            ),
+          ],
+        ),
+        // Only the in-context permission request belongs here; folder
+        // grants, refresh and storage details live in Settings /
+        // Engineering Diagnostics. Each category asks independently.
+        if (onAllow != null) ...[
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SecondaryButton(
+              label: allowLabel,
+              icon: Icons.lock_open_outlined,
+              onPressed: onAllow,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   ({String title, String meaning, Color color, IconData icon})
-      _accessPresentation(PhotoAccessState? state, bool loaded) {
+      _mediaAccessPresentation(
+    MediaAccessState? state,
+    bool loaded, {
+    required String checkingTitle,
+    required String deniedTitle,
+    required String deniedMeaning,
+    required String selectedTitle,
+    required String selectedMeaning,
+    required String fullTitle,
+    required String fullMeaning,
+    required String legacyMeaning,
+    required String unsupportedTitle,
+    required String unsupportedMeaning,
+  }) {
     if (!loaded || state == null) {
       return (
-        title: 'Checking photo access…',
+        title: checkingTitle,
         meaning: 'Reading the permissions granted to this app.',
         color: AppColors.neutral,
         icon: Icons.shield_outlined,
       );
     }
     return switch (state) {
-      // Customer wording only — Android-specific terminology (legacy
-      // grants, API levels) stays inside Engineering Diagnostics. States
-      // describe photo access as granted, never as unrestricted device
-      // storage access.
-      PhotoAccessState.fullAccess => (
-          title: 'Photo access enabled',
-          meaning:
-              'Full photo library access is on. '
-              'Ready to search accessible photos.',
+      MediaAccessState.fullAccess => (
+          title: fullTitle,
+          meaning: fullMeaning,
           color: AppColors.success,
           icon: Icons.shield_outlined,
         ),
-      PhotoAccessState.legacyFullAccess => (
-          title: 'Photo access enabled',
-          meaning: 'Ready to search accessible photos.',
+      MediaAccessState.legacyFullAccess => (
+          title: fullTitle,
+          meaning: legacyMeaning,
           color: AppColors.success,
           icon: Icons.shield_outlined,
         ),
-      PhotoAccessState.selectedAccess => (
-          title: 'Selected photos only',
-          meaning: 'Only the photos you chose can be searched.',
+      MediaAccessState.selectedAccess => (
+          title: selectedTitle,
+          meaning: selectedMeaning,
           color: AppColors.warning,
-          icon: Icons.photo_outlined,
+          icon: Icons.video_library_outlined,
         ),
-      PhotoAccessState.denied => (
-          title: 'Photo access denied',
-          meaning: 'Recovery can’t search photos until access is allowed.',
+      MediaAccessState.denied => (
+          title: deniedTitle,
+          meaning: deniedMeaning,
           color: AppColors.error,
           icon: Icons.lock_outlined,
         ),
-      PhotoAccessState.unsupported => (
-          title: 'Photo access unavailable',
-          meaning: 'Photo access isn’t available on this Android version.',
+      MediaAccessState.unsupported => (
+          title: unsupportedTitle,
+          meaning: unsupportedMeaning,
           color: AppColors.neutral,
           icon: Icons.info_outline,
         ),
@@ -266,10 +354,34 @@ class RecoveryScreen extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         PrimaryButton(
-          label: 'Recover Photos',
+          label: 'Recover All Files',
           icon: Icons.search_outlined,
           busy: c.phase == ScanPhase.starting,
-          onPressed: scanning ? null : () => c.startScan(),
+          onPressed: scanning ? null : () => _startCategoryScan(c, ScanScope.all),
+        ),
+        const SizedBox(height: 12),
+        _categoryEntry(
+          c,
+          icon: Icons.photo_library_outlined,
+          label: 'Photos',
+          scope: ScanScope.photo,
+          category: FileCategory.photo,
+        ),
+        const SizedBox(height: 8),
+        _categoryEntry(
+          c,
+          icon: Icons.video_library_outlined,
+          label: 'Videos',
+          scope: ScanScope.video,
+          category: FileCategory.video,
+        ),
+        const SizedBox(height: 8),
+        _categoryEntry(
+          c,
+          icon: Icons.audiotrack_outlined,
+          label: 'Audio',
+          scope: ScanScope.audio,
+          category: FileCategory.audio,
         ),
         if (!scanning && _incompleteCoverage(c)) ...[
           const SizedBox(height: 10),
@@ -342,6 +454,104 @@ class RecoveryScreen extends StatelessWidget {
         ],
       ],
     );
+  }
+
+  /// In-context permission request for the scope's planes, then the
+  /// scoped scan. Permission state is always re-read from the OS by the
+  /// native side; a denied category simply authorises no source and the
+  /// terminal panel says so honestly.
+  Future<void> _startCategoryScan(ScanController c, ScanScope scope) async {
+    if (c.isScanning) return;
+    await c.requestAccessForScopes([scope]);
+    if (c.isScanning) return;
+    await c.startScan(scope: scope);
+  }
+
+  /// One category scan entry (Photos / Videos / Audio). Tappable rows
+  /// with an honest access subtitle from the capability snapshot.
+  /// Documents/Other deliberately have no entry: no engine exists for
+  /// them in this build, and a dead button would be a false promise.
+  Widget _categoryEntry(
+    ScanController c, {
+    required IconData icon,
+    required String label,
+    required ScanScope scope,
+    required FileCategory category,
+  }) {
+    final scanning = c.isScanning;
+    return Semantics(
+      button: true,
+      enabled: !scanning,
+      label: 'Recover $label',
+      child: SurfacePanel(
+        padding: EdgeInsets.zero,
+        child: ClipRRect(
+          borderRadius: AppRadius.largeBorder,
+          child: InkWell(
+            onTap: scanning ? null : () => _startCategoryScan(c, scope),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 56),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceRaised,
+                      borderRadius: AppRadius.smallBorder,
+                    ),
+                    child: Icon(icon, size: 20, color: AppColors.accent),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(label, style: AppText.body),
+                        const SizedBox(height: 1),
+                        Text(
+                          _categoryStatusText(c, category),
+                          style: AppText.secondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right,
+                    size: 20,
+                    color: AppColors.textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _categoryStatusText(ScanController c, FileCategory category) {
+    final caps = c.capabilities;
+    if (caps == null) return 'Checking access…';
+    CategoryAccess? entry;
+    for (final candidate in caps.categoryAccess) {
+      if (candidate.category == category) {
+        entry = candidate;
+        break;
+      }
+    }
+    if (entry == null) return 'Tap to search';
+    return switch (entry.status) {
+      CapabilityStatus.available => 'Access on — ready to search',
+      CapabilityStatus.limited => 'Selected media only',
+      CapabilityStatus.denied => 'Access needed — tap to allow',
+      CapabilityStatus.unsupported => 'Not available on this device',
+      CapabilityStatus.inaccessible => 'Unavailable right now',
+      CapabilityStatus.unmounted => 'Storage unavailable',
+    };
   }
 
   String _phaseLine(ScanController c) => switch (c.phase) {
@@ -432,8 +642,8 @@ class RecoveryScreen extends StatelessWidget {
                   const Text('System trash isn’t available here', style: AppText.body),
                   const SizedBox(height: 2),
                   const Text(
-                    'This Android version has no system photo trash to '
-                    'restore from. Deleted photos in the trash can be '
+                    'This Android version has no system trash to '
+                    'restore from. Deleted photos, videos and audio in the trash can be '
                     'recovered on Android 11 and newer. Surviving-copy '
                     'and thumbnail search needs legacy storage access '
                     '(Android 12 or older) or a folder granted in '
@@ -462,18 +672,18 @@ class RecoveryScreen extends StatelessWidget {
           'Search complete',
           terminal.totalCandidates == 0
               ? (terminal.sources.any((s) => _walkSourceIds.contains(s.sourceId))
-                  ? 'No deleted photos were found in the system trash, and '
+                  ? 'No deleted files were found in the system trash, and '
                       'no surviving or thumbnail copies were found in '
                       'accessible storage.'
-                  : 'No deleted photos were found in the system trash.')
-              : '${terminal.totalCandidates} ${_photoWord(terminal.totalCandidates)} found. '
+                  : 'No deleted files were found in the system trash.')
+              : '${terminal.totalCandidates} ${_fileWord(terminal.totalCandidates)} found. '
                   'Review the labelled results below.',
           Icons.check_circle_outline,
         ),
       ScanTerminalState.partial => (
           'Finished — with gaps',
           'Some areas couldn’t be searched. '
-              '${terminal.totalCandidates} ${_photoWord(terminal.totalCandidates)} found; '
+              '${terminal.totalCandidates} ${_fileWord(terminal.totalCandidates)} found; '
               'details are in Engineering diagnostics.',
           Icons.info_outline,
         ),
@@ -522,27 +732,33 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
-  String _photoWord(int count) => count == 1 ? 'photo' : 'photos';
+  String _fileWord(int count) => count == 1 ? 'file' : 'files';
 
   // -- candidates ----------------------------------------------------------------------
 
   Widget _candidatesSection(BuildContext context, ScanController c) {
-    final restorableCount = c.restorableCandidates.length;
+    final restorableIds =
+        c.restorableCandidates.map((x) => x.candidateId).toSet();
+    final visible = c.visibleCandidates;
+    final visibleRestorable = visible
+        .where((x) => restorableIds.contains(x.candidateId))
+        .toList();
     final selectedCount = c.selectedRestorable.length;
     final report = c.lastRestoreReport;
-    final restoreCount = selectedCount > 0 ? selectedCount : restorableCount;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
-          'Found photos',
+          'Found files',
           trailing: StatusPill(
             label: '${c.candidates.length} found',
             color: AppColors.accent,
             maxWidth: 140,
           ),
         ),
-        if (restorableCount > 0 && !c.isScanning) ...[
+        const SizedBox(height: AppSpacing.tightGap),
+        _categoryFilterChips(c),
+        if (visibleRestorable.isNotEmpty && !c.isScanning) ...[
           const SizedBox(height: AppSpacing.tightGap),
           Wrap(
             spacing: 12,
@@ -552,7 +768,7 @@ class RecoveryScreen extends StatelessWidget {
               TextActionButton(
                 label: 'Select all',
                 icon: Icons.check_circle_outline,
-                onPressed: c.selectAllRestorable,
+                onPressed: c.selectAllVisibleRestorable,
               ),
               if (selectedCount > 0)
                 Text(
@@ -563,25 +779,32 @@ class RecoveryScreen extends StatelessWidget {
           ),
         ],
         const SizedBox(height: AppSpacing.tightGap),
-        SurfacePanel(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              for (var i = 0; i < c.candidates.length; i++) ...[
-                if (i > 0) hairlineDivider,
-                _candidateRow(context, c, c.candidates[i]),
+        if (visible.isEmpty)
+          Text(
+            'No ${_categoryPlural(c.categoryFilter)} in these results.',
+            style: AppText.secondary,
+          )
+        else
+          SurfacePanel(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (var i = 0; i < visible.length; i++) ...[
+                  if (i > 0) hairlineDivider,
+                  _candidateRow(context, c, visible[i]),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        if (restoreCount > 0 && !c.isScanning) ...[
+        if (visibleRestorable.isNotEmpty && !c.isScanning) ...[
           const SizedBox(height: AppSpacing.blockGap),
           SecondaryButton(
             label: c.restoreInFlight
                 ? 'Restoring…'
                 : selectedCount > 0
-                    ? 'Restore $selectedCount ${_photoWord(selectedCount)} selected'
-                    : 'Restore $restorableCount ${_photoWord(restorableCount)}',
+                    ? 'Restore $selectedCount selected'
+                    : 'Restore ${visibleRestorable.length} '
+                        '${_fileWord(visibleRestorable.length)}',
             icon: Icons.restore_outlined,
             onPressed: c.restoreInFlight
                 ? null
@@ -593,7 +816,11 @@ class RecoveryScreen extends StatelessWidget {
                             .toList(),
                       );
                     } else {
-                      c.restoreListedCandidates();
+                      c.restoreCandidateIds(
+                        visibleRestorable
+                            .map((x) => x.candidateId)
+                            .toList(),
+                      );
                     }
                   },
           ),
@@ -610,6 +837,73 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
+  /// Category filter chips (Phase 4A): All plus every category actually
+  /// present in the retained results, with honest counts. Filtering is
+  /// presentation-only — counts and selection stay global underneath.
+  Widget _categoryFilterChips(ScanController c) {
+    final chips = <Widget>[
+      _filterChip(c, label: 'All', value: null, count: c.candidates.length),
+    ];
+    const categories = <(FileCategory, String)>[
+      (FileCategory.photo, 'Photos'),
+      (FileCategory.video, 'Videos'),
+      (FileCategory.audio, 'Audio'),
+    ];
+    for (final (category, label) in categories) {
+      final count = c.candidateCountFor(category);
+      if (count > 0) {
+        chips.add(_filterChip(c, label: label, value: category, count: count));
+      }
+    }
+    return Wrap(spacing: 8, runSpacing: 8, children: chips);
+  }
+
+  Widget _filterChip(
+    ScanController c, {
+    required String label,
+    required FileCategory? value,
+    required int count,
+  }) {
+    final selected = c.categoryFilter == value;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Show $label results',
+      child: InkWell(
+        borderRadius: AppRadius.pillBorder,
+        onTap: () => c.setCategoryFilter(value),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? AppColors.primary : AppColors.surfaceRaised,
+            borderRadius: AppRadius.pillBorder,
+            border: Border.all(
+              color: selected ? AppColors.primary : AppColors.border,
+            ),
+          ),
+          child: Text(
+            '$label · $count',
+            style: selected
+                ? AppText.button.copyWith(color: AppColors.onPrimary)
+                : AppText.bodySmall,
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _categoryPlural(FileCategory? category) => switch (category) {
+        FileCategory.photo => 'photos',
+        FileCategory.video => 'videos',
+        FileCategory.audio => 'audio files',
+        FileCategory.document => 'documents',
+        FileCategory.archive => 'archives',
+        FileCategory.other => 'other files',
+        null => 'files',
+      };
+
   Widget _candidateRow(
     BuildContext context,
     ScanController c,
@@ -620,7 +914,10 @@ class RecoveryScreen extends StatelessWidget {
       _domainLabel(candidate.domain),
       if (candidate.locatorKind == LocatorKind.embeddedInContainer)
         'Embedded',
-      _formatLabel(candidate.format),
+      _typeLabel(candidate),
+      if (candidate.category != FileCategory.photo &&
+          candidate.durationMs != null)
+        _durationLabel(candidate.durationMs!),
       if (candidate.sizeBytes != null) _sizeLabel(candidate.sizeBytes!),
       if (candidate.widthPx != null)
         '${candidate.widthPx}×${candidate.heightPx}',
@@ -630,6 +927,7 @@ class RecoveryScreen extends StatelessWidget {
     final restorable = c.restorableCandidates
         .any((x) => x.candidateId == candidate.candidateId);
     final displayTitle = candidate.displayName ?? candidate.candidateId;
+    final isAudio = candidate.category == FileCategory.audio;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       child: Row(
@@ -649,8 +947,28 @@ class RecoveryScreen extends StatelessWidget {
                     ExistingMediaRelationship.identicalActiveCopyExists) ...[
                   const SizedBox(height: 2),
                   Text(
-                    'A copy is still in your gallery',
+                    isAudio
+                        ? 'A copy is still in your library'
+                        : 'A copy is still in your gallery',
                     style: AppText.caption.copyWith(color: AppColors.accent),
+                  ),
+                ],
+                if (candidate.existingMediaRelationship ==
+                    ExistingMediaRelationship.unknown) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Copy check unavailable for this file',
+                    style: AppText.caption,
+                  ),
+                ],
+                if (candidate.hashVerificationState ==
+                    HashVerificationState.deferred) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Large file — hash is verified at restore',
+                    style: AppText.caption.copyWith(
+                      color: AppColors.gold.withValues(alpha: 0.85),
+                    ),
                   ),
                 ],
                 if (candidate.trashExpiresAtEpochMs != null) ...[
@@ -664,7 +982,7 @@ class RecoveryScreen extends StatelessWidget {
                 ],
                 if (restoreOutcome != null) ...[
                   const SizedBox(height: 3),
-                  _restoreOutcomeLine(restoreOutcome),
+                  _restoreOutcomeLine(restoreOutcome, candidate),
                 ],
               ],
             ),
@@ -695,17 +1013,47 @@ class RecoveryScreen extends StatelessWidget {
   }
 
   /// Genuine preview: the candidate's own bytes, bounded by the native
-  /// generator. Loading and unavailable states are honest tiles — never a
-  /// stock or decorative substitute image.
+  /// generator (photo decode / sampled video frame). Loading and
+  /// unavailable states are honest tiles — never a stock or decorative
+  /// substitute image. Audio has no still preview: an icon tile opens
+  /// the details sheet, where playback is user-initiated.
   Widget _previewThumb(
     BuildContext context,
     ScanController c,
     RecoveryCandidate candidate,
   ) {
     final displayTitle = candidate.displayName ?? candidate.candidateId;
+    if (candidate.category == FileCategory.audio) {
+      return Semantics(
+        button: true,
+        label: 'View audio details: $displayTitle',
+        child: InkWell(
+          borderRadius: AppRadius.smallBorder,
+          onTap: () => _showCandidateDetails(context, c, candidate),
+          child: Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppColors.surfaceRaised,
+              borderRadius: AppRadius.smallBorder,
+            ),
+            child: const Center(
+              child: Icon(
+                Icons.audiotrack_outlined,
+                size: 24,
+                color: AppColors.accent,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final kindWord = _kindWord(candidate.category);
+    final showDurationBadge = candidate.category == FileCategory.video &&
+        candidate.durationMs != null;
     return Semantics(
       button: true,
-      label: 'View photo details: $displayTitle',
+      label: 'View $kindWord details: $displayTitle',
       child: InkWell(
         borderRadius: AppRadius.smallBorder,
         onTap: () => _showCandidateDetails(context, c, candidate),
@@ -725,13 +1073,41 @@ class RecoveryScreen extends StatelessWidget {
                 if (preview != null &&
                     preview.available &&
                     preview.filePath != null) {
-                  return Image.file(
-                    File(preview.filePath!),
-                    width: 56,
-                    height: 56,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) =>
-                        _unavailablePreviewIcon(),
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.file(
+                        File(preview.filePath!),
+                        width: 56,
+                        height: 56,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            _unavailablePreviewIcon(),
+                      ),
+                      if (showDurationBadge)
+                        Positioned(
+                          right: 4,
+                          bottom: 4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              _durationLabel(candidate.durationMs!),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   );
                 }
                 if (snapshot.connectionState == ConnectionState.waiting &&
@@ -802,10 +1178,10 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
-  Widget _restoreOutcomeLine(RestoreItemResult outcome) {
+  Widget _restoreOutcomeLine(RestoreItemResult outcome, RecoveryCandidate? candidate) {
     final (text, color, icon) = switch (outcome.status) {
       RestorationStatus.restored => (
-          'Restored to your gallery',
+          _restoredWords(candidate),
           AppColors.success,
           Icons.check_circle_outline,
         ),
@@ -842,11 +1218,11 @@ class RecoveryScreen extends StatelessWidget {
         FailureReason.permissionDenied => 'permission needed',
         FailureReason.volumeUnmounted => 'storage unavailable',
         FailureReason.sourceFailed => 'recovery error',
-        FailureReason.invalidImage => 'photo couldn’t be read',
-        FailureReason.decodeFailed => 'photo couldn’t be read',
+        FailureReason.invalidImage => 'file couldn’t be read',
+        FailureReason.decodeFailed => 'file couldn’t be read',
         FailureReason.ioError => 'storage error',
         FailureReason.staleCandidate => 'no longer in the trash',
-        FailureReason.hashMismatch => 'photo changed',
+        FailureReason.hashMismatch => 'file changed',
         FailureReason.userCancelled => 'cancelled',
         FailureReason.restorationUnavailable => 'restore unavailable',
         FailureReason.unknown => 'unknown reason',
@@ -864,15 +1240,137 @@ class RecoveryScreen extends StatelessWidget {
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
+  String _kindWord(FileCategory category) => switch (category) {
+        FileCategory.photo => 'photo',
+        FileCategory.video => 'video',
+        FileCategory.audio => 'audio',
+        FileCategory.document => 'document',
+        FileCategory.archive => 'archive',
+        FileCategory.other => 'file',
+      };
+
+  String _durationLabel(int durationMs) {
+    final totalSeconds = durationMs ~/ 1000;
+    final minutes = totalSeconds ~/ 60;
+    final seconds = totalSeconds % 60;
+    return minutes > 0
+        ? '$minutes:${seconds.toString().padLeft(2, '0')}'
+        : '0:${seconds.toString().padLeft(2, '0')}';
+  }
+
+  String _restoredWords(RecoveryCandidate? candidate) =>
+      switch (candidate?.category) {
+        FileCategory.video => 'Restored to your videos',
+        FileCategory.audio => 'Restored to your music',
+        _ => 'Restored to your gallery',
+      };
+
+  /// Display type: photos use the measured image format; video/audio use
+  /// the validated container/codec identity — never filename guesses.
+  String _typeLabel(RecoveryCandidate candidate) {
+    if (candidate.category == FileCategory.photo) {
+      return _formatLabel(candidate.format);
+    }
+    return switch (candidate.fileFormat) {
+      FileFormat.mp4 => 'MP4 video',
+      FileFormat.mov => 'MOV video',
+      FileFormat.mkv => 'MKV video',
+      FileFormat.avi => 'AVI video',
+      FileFormat.webm => 'WebM video',
+      FileFormat.threeGp => '3GP video',
+      FileFormat.mp3 => 'MP3 audio',
+      FileFormat.wav => 'WAV audio',
+      FileFormat.aac => 'AAC audio',
+      FileFormat.m4a => 'M4A audio',
+      FileFormat.flac => 'FLAC audio',
+      FileFormat.ogg => 'Ogg audio',
+      FileFormat.amr => 'AMR audio',
+      FileFormat.awb => 'AWB audio',
+      _ => _kindWord(candidate.category),
+    };
+  }
+
+  /// User-initiated audio playback hero (Phase 4A). Audio has no still
+  /// preview; Play starts the candidate's own bytes natively and Stop
+  /// is explicit. Nothing ever autoplays.
+  Widget _audioHero(
+    BuildContext context,
+    ScanController c,
+    RecoveryCandidate candidate,
+  ) {
+    final playing = c.isPlayingCandidate(candidate.candidateId);
+    final displayTitle = candidate.displayName ?? candidate.candidateId;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 148),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceRaised,
+        borderRadius: AppRadius.largeBorder,
+        border: Border.all(color: AppColors.border),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            playing ? Icons.graphic_eq : Icons.audiotrack_outlined,
+            size: 40,
+            color: AppColors.accent,
+          ),
+          const SizedBox(height: 10),
+          SecondaryButton(
+            label: playing ? 'Stop playback' : 'Play audio',
+            icon: playing ? Icons.stop_outlined : Icons.play_arrow_outlined,
+            onPressed: () async {
+              if (playing) {
+                c.stopAudioPlayback();
+                return;
+              }
+              final started = await c.playAudioFor(candidate.candidateId);
+              if (!started && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('This audio couldn’t be played.'),
+                  ),
+                );
+              }
+            },
+          ),
+          if (candidate.durationMs != null && candidate.durationMs! > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Duration ${_durationLabel(candidate.durationMs!)}',
+              style: AppText.caption,
+            ),
+          ],
+          Semantics(
+            label: 'Audio preview for $displayTitle',
+            child: const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showCandidateDetails(
     BuildContext context,
     ScanController c,
     RecoveryCandidate candidate,
   ) {
     final restoreOutcome = c.restoreResultFor(candidate.candidateId);
-    showModalBottomSheet<void>(
+    final isRestored = restoreOutcome?.status == RestorationStatus.restored;
+    final restorable = c.restorableCandidates
+        .any((x) => x.candidateId == candidate.candidateId);
+    final displayTitle = candidate.displayName ?? candidate.candidateId;
+    final isAudio = candidate.category == FileCategory.audio;
+    final hashLabel = candidate.sha256 == null
+        ? 'Unavailable'
+        : candidate.hashVerificationState == HashVerificationState.deferred
+            ? 'Deferred — verified at restore'
+            : '${candidate.sha256!.substring(0, 12)}…';
+    final sheet = showModalBottomSheet<void>(
       context: context,
       backgroundColor: AppColors.surface,
+      isScrollControlled: true,
       builder: (sheetContext) {
         return SafeArea(
           child: Padding(
@@ -882,54 +1380,106 @@ class RecoveryScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  candidate.displayName ?? 'Photo details',
+                  displayTitle,
                   style: AppText.title,
                 ),
                 const SizedBox(height: 12),
-                Semantics(
-                  label: 'Preview of ${candidate.displayName ?? candidate.candidateId}',
-                  child: ClipRRect(
-                    borderRadius: AppRadius.mediumBorder,
-                    child: FutureBuilder<CandidatePreview>(
-                      future: c.previewFor(candidate.candidateId),
-                      builder: (context, snapshot) {
-                        final preview = snapshot.data;
-                        if (preview != null &&
-                            preview.available &&
-                            preview.filePath != null) {
-                          return Image.file(
-                            File(preview.filePath!),
-                            fit: BoxFit.contain,
-                            errorBuilder: (context, error, stackTrace) =>
-                                _detailsUnavailable(),
-                          );
-                        }
-                        return _detailsUnavailable();
-                      },
+                if (isAudio)
+                  _audioHero(sheetContext, c, candidate)
+                else
+                  Semantics(
+                    label:
+                        'Preview of ${candidate.displayName ?? candidate.candidateId}',
+                    child: ClipRRect(
+                      borderRadius: AppRadius.mediumBorder,
+                      child: FutureBuilder<CandidatePreview>(
+                        future: c.previewFor(candidate.candidateId),
+                        builder: (context, snapshot) {
+                          final preview = snapshot.data;
+                          if (preview != null &&
+                              preview.available &&
+                              preview.filePath != null) {
+                            return Image.file(
+                              File(preview.filePath!),
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  _detailsUnavailable(candidate),
+                            );
+                          }
+                          if (snapshot.connectionState ==
+                                  ConnectionState.waiting &&
+                              preview == null) {
+                            return Container(
+                              height: 160,
+                              color: AppColors.surfaceRaised,
+                              alignment: Alignment.center,
+                              child: const SizedBox(
+                                width: 26,
+                                height: 26,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                ),
+                              ),
+                            );
+                          }
+                          return _detailsUnavailable(candidate);
+                        },
+                      ),
                     ),
                   ),
-                ),
                 const SizedBox(height: 14),
                 Wrap(
                   spacing: 16,
                   runSpacing: 6,
                   children: [
-                    _fact('Type', _formatLabel(candidate.format)),
+                    _fact('Type', _typeLabel(candidate)),
+                    _fact(
+                      'Category',
+                      switch (candidate.category) {
+                        FileCategory.photo => 'Photo',
+                        FileCategory.video => 'Video',
+                        FileCategory.audio => 'Audio',
+                        FileCategory.document => 'Document',
+                        FileCategory.archive => 'Archive',
+                        FileCategory.other => 'Other',
+                      },
+                    ),
                     _fact('Where', _domainLabel(candidate.domain)),
                     if (candidate.locatorKind ==
                         LocatorKind.embeddedInContainer)
                       _fact('Recovered from', 'Inside another file'),
                     if (candidate.sizeBytes != null)
                       _fact('Size', _sizeLabel(candidate.sizeBytes!)),
+                    if ((candidate.category == FileCategory.video ||
+                            candidate.category == FileCategory.audio) &&
+                        candidate.durationMs != null)
+                      _fact('Duration', _durationLabel(candidate.durationMs!)),
                     if (candidate.widthPx != null)
                       _fact(
                         'Dimensions',
                         '${candidate.widthPx}×${candidate.heightPx}',
                       ),
+                    _fact('Hash', hashLabel),
+                    _fact(
+                      'Active copy',
+                      switch (candidate.existingMediaRelationship) {
+                        ExistingMediaRelationship
+                            .identicalActiveCopyExists => 'Still exists',
+                        ExistingMediaRelationship.isActiveMedia =>
+                          'Is the active file',
+                        ExistingMediaRelationship.none => 'No identical copy',
+                        ExistingMediaRelationship.unknown => 'Unknown',
+                      },
+                    ),
                     if (candidate.trashExpiresAtEpochMs != null)
                       _fact(
                         'In trash until',
                         _expiryLabel(candidate.trashExpiresAtEpochMs!),
+                      ),
+                    if (candidate.capturedAtEpochMs != null)
+                      _fact(
+                        'Date taken',
+                        _expiryLabel(candidate.capturedAtEpochMs!),
                       ),
                   ],
                 ),
@@ -939,18 +1489,73 @@ class RecoveryScreen extends StatelessWidget {
                   style: AppText.secondary,
                 ),
                 if (candidate.existingMediaRelationship ==
+                    ExistingMediaRelationship.unknown) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    isAudio
+                        ? 'We couldn’t confirm whether a copy is still in '
+                            'your library. Restoration is still available; '
+                            'the exact file is kept separate unless a '
+                            'matching copy is proven at restore time.'
+                        : 'We couldn’t confirm whether a copy is still in '
+                            'your gallery. Restoration is still available; '
+                            'the exact file is kept separate unless a '
+                            'matching copy is proven at restore time.',
+                    style: AppText.secondary,
+                  ),
+                ],
+                if (candidate.hashVerificationState ==
+                    HashVerificationState.deferred) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'This is a large file, so its exact fingerprint '
+                    'hasn’t been fully read yet. It will be verified '
+                    'before and after restoration — it is never silently '
+                    'merged with another file.',
+                    style: AppText.secondary,
+                  ),
+                ],
+                if (candidate.existingMediaRelationship ==
                     ExistingMediaRelationship.identicalActiveCopyExists) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'An identical copy is still in your gallery.',
+                    isAudio
+                        ? 'An identical copy is still in your library.'
+                        : 'An identical copy is still in your gallery.',
                     style: AppText.secondary,
                   ),
                 ],
                 if (restoreOutcome != null) ...[
                   const SizedBox(height: 10),
-                  _restoreOutcomeLine(restoreOutcome),
+                  _restoreOutcomeLine(restoreOutcome, candidate),
                 ],
                 const SizedBox(height: 14),
+                if (isRestored)
+                  SecondaryButton(
+                    label: _restoredWords(candidate),
+                    icon: Icons.check_circle_outline,
+                    onPressed: null,
+                  )
+                else if (candidate.restorationEligibility ==
+                    RestorationEligibility.ineligible)
+                  SecondaryButton(
+                    label: 'Not restorable from this copy',
+                    icon: Icons.block_outlined,
+                    onPressed: null,
+                  )
+                else if (restorable)
+                  PrimaryButton(
+                    label: 'Restore this file',
+                    icon: Icons.restore_outlined,
+                    busy: c.isScanning || c.restoreInFlight,
+                    onPressed: () async {
+                      // Close first so sheet-context actions never
+                      // outlive the sheet.
+                      Navigator.of(sheetContext).pop();
+                      await c.restoreCandidateIds([candidate.candidateId]);
+                    },
+                  ),
+                const SizedBox(height: 10),
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextActionButton(
@@ -965,23 +1570,46 @@ class RecoveryScreen extends StatelessWidget {
         );
       },
     );
+    // Closing the sheet stops any playback started from it — audio
+    // never continues unseen after the user leaves.
+    sheet.whenComplete(() {
+      if (c.isPlayingCandidate(candidate.candidateId)) {
+        c.stopAudioPlayback();
+      }
+    });
   }
 
-  Widget _detailsUnavailable() {
+  Widget _detailsUnavailable(RecoveryCandidate candidate) {
+    final kindWord = _kindWord(candidate.category);
+    final (icon, body) = switch (candidate.category) {
+      FileCategory.video => (
+          Icons.videocam_off_outlined,
+          'A preview frame couldn’t be read for this video. '
+              'The file itself is preserved and restorable.',
+        ),
+      _ => (
+          Icons.broken_image_outlined,
+          'The $kindWord couldn’t be read for preview. '
+              'The file itself is preserved and restorable.',
+        ),
+    };
     return Container(
       height: 160,
       color: AppColors.surfaceRaised,
       alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.broken_image_outlined,
-            size: 30,
-            color: AppColors.textMuted,
-          ),
+          Icon(icon, size: 30, color: AppColors.textMuted),
           const SizedBox(height: 8),
-          Text('Preview unavailable', style: AppText.secondary),
+          Text('Preview unavailable', style: AppText.body),
+          const SizedBox(height: 4),
+          Text(
+            body,
+            style: AppText.secondary,
+            textAlign: TextAlign.center,
+          ),
         ],
       ),
     );
@@ -1012,7 +1640,8 @@ class RecoveryScreen extends StatelessWidget {
                 QualityClass.thumbnailSize
             ? ('Thumbnail copy', AppColors.warning)
             : ('Cache copy', AppColors.warning),
-        RecoveryClass.existingMedia => ('Existing photo', AppColors.neutral),
+        RecoveryClass.existingMedia =>
+          ('Existing ${_kindWord(candidate.category)}', AppColors.neutral),
         RecoveryClass.invalidOrIrrelevant => ('Invalid', AppColors.error),
       };
 
@@ -1030,27 +1659,28 @@ class RecoveryScreen extends StatelessWidget {
   /// confirmed-deletion wording; E3/E4 walk discoveries state plainly
   /// that deletion was NOT confirmed — a hidden name, a `.nomedia` file
   /// or a missing gallery entry is not proof a photo was deleted.
-  String _evidenceDescription(RecoveryCandidate candidate) =>
-      switch (candidate.evidenceTier) {
-        EvidenceTier.e1MediaStoreTrashed =>
-          'Confirmed in the system trash. '
-              'Restoring puts this exact photo back where it was.',
-        EvidenceTier.e2OemBin =>
-          'Found in a system recovery bin. '
-              'Restoring puts this exact photo back where it was.',
-        EvidenceTier.e3SurvivingCopy =>
-          'A surviving copy of an image found in storage. It was not '
-              'confirmed as deleted — it may be a remaining copy of a '
-              'photo.',
-        EvidenceTier.e4ThumbnailQuality =>
-          candidate.qualityClass == QualityClass.thumbnailSize
-              ? 'A smaller thumbnail copy found in a cache or thumbnail '
-                  'store. This is a reduced-size copy, not the original '
-                  'photo.'
-              : 'A copy found in a cache or thumbnail store, shown at '
-                  'its measured size.',
-        EvidenceTier.none => 'Found in storage. Deletion was not confirmed.',
-      };
+  String _evidenceDescription(RecoveryCandidate candidate) {
+    final kind = _kindWord(candidate.category);
+    return switch (candidate.evidenceTier) {
+      EvidenceTier.e1MediaStoreTrashed =>
+        'Confirmed in the system trash. '
+            'Restoring puts this exact $kind back where it was.',
+      EvidenceTier.e2OemBin =>
+        'Found in a system recovery bin. '
+            'Restoring puts this exact $kind back where it was.',
+      EvidenceTier.e3SurvivingCopy =>
+        'A surviving copy of a $kind found in storage. It was not '
+            'confirmed as deleted — it may be a remaining copy.',
+      EvidenceTier.e4ThumbnailQuality =>
+        candidate.qualityClass == QualityClass.thumbnailSize
+            ? 'A smaller thumbnail copy found in a cache or thumbnail '
+                'store. This is a reduced-size copy, not the original '
+                '$kind.'
+            : 'A copy found in a cache or thumbnail store, shown at '
+                'its measured size.',
+      EvidenceTier.none => 'Found in storage. Deletion was not confirmed.',
+    };
+  }
 
   /// True when the last terminal explicitly reports budget-truncated
   /// coverage (Phase 4): a continuation scan can resume those walks.

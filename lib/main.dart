@@ -72,7 +72,7 @@ class _PhotoRecoveryAppState extends State<PhotoRecoveryApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Photo Recovery',
+      title: 'All File Recovery',
       theme: buildAppTheme(),
       home: RecoveryScreen(
         controller: _controller,

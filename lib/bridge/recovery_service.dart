@@ -33,6 +33,15 @@ class RecoveryBridgeException implements Exception {
 abstract interface class RecoveryHost {
   Future<CapabilitySnapshot> getCapabilities();
   Future<PermissionResult> requestPhotoAccess();
+  /// Category-scoped permission request (Phase 4A): photo/video/audio
+  /// planes are requested independently in one in-context dialog.
+  Future<PermissionResult> requestMediaAccess(List<ScanScope> scopes);
+  /// Genuine user-initiated playback of one audio candidate. True only
+  /// when playback actually started; finish events arrive via
+  /// [RecoveryEventSink.onAudioPlaybackFinished].
+  Future<bool> playAudio(String sessionId, String candidateId);
+  /// Stops any in-flight candidate playback.
+  void stopAudioPlayback();
   Future<SafRequestOutcome> requestSafTreeAccess();
   Future<List<SafGrant>> getSafGrants();
   Future<List<VolumeInfo>> getStorageVolumes();
@@ -66,6 +75,9 @@ abstract interface class RecoveryEventSink {
   void onCandidateBatch(CandidateBatchEvent event);
   void onSourceFinished(SourceFinishedEvent event);
   void onScanTerminated(ScanTerminatedEvent event);
+
+  /// Audio playback finished (completed / stopped / unavailable / error).
+  void onAudioPlaybackFinished(String reasonCode);
 }
 
 /// Default [RecoveryHost] backed by the generated Pigeon API.
@@ -115,6 +127,7 @@ class RecoveryService implements RecoveryHost {
             _dispatchFinished(SourceFinishedEvent.fromDto(dto)),
         onTerminated: (dto) =>
             _dispatchTerminated(ScanTerminatedEvent.fromDto(dto)),
+        onAudioFinished: _dispatchAudioFinished,
       ),
     );
   }
@@ -198,6 +211,12 @@ class RecoveryService implements RecoveryHost {
     }
   }
 
+  void _dispatchAudioFinished(String reasonCode) {
+    // Single native player: no session correlation needed. The sink
+    // (controller) clears its playing state on any finish reason.
+    sink?.onAudioPlaybackFinished(reasonCode);
+  }
+
   // -- error translation ------------------------------------------------------
 
   RecoveryBridgeException _translate(Object error, String operation) {
@@ -255,6 +274,32 @@ class RecoveryService implements RecoveryHost {
           await _hostApi.requestPhotoAccess(),
         ),
       );
+
+  @override
+  Future<PermissionResult> requestMediaAccess(List<ScanScope> scopes) =>
+      _guard(
+        'requestMediaAccess',
+        () async => PermissionResult.fromDto(
+          await _hostApi.requestMediaAccess(
+            scopes.map((s) => s.toBridge()).toList(),
+          ),
+        ),
+      );
+
+  @override
+  Future<bool> playAudio(String sessionId, String candidateId) => _guard(
+        'playAudio',
+        () => _hostApi.playAudio(sessionId, candidateId),
+      );
+
+  @override
+  void stopAudioPlayback() {
+    try {
+      _hostApi.stopAudioPlayback();
+    } catch (e) {
+      throw _translate(e, 'stopAudioPlayback');
+    }
+  }
 
   @override
   Future<SafRequestOutcome> requestSafTreeAccess() => _guard(
@@ -405,12 +450,14 @@ class _RecoveryEventCallbackAdapter implements bridge.RecoveryEventApi {
     required this.onBatch,
     required this.onFinished,
     required this.onTerminated,
+    required this.onAudioFinished,
   });
 
   final void Function(bridge.ScanProgressDto) onProgress;
   final void Function(bridge.CandidateBatchDto) onBatch;
   final void Function(bridge.SourceOutcomeDto) onFinished;
   final void Function(bridge.ScanTerminatedDto) onTerminated;
+  final void Function(String) onAudioFinished;
 
   @override
   void onScanProgress(bridge.ScanProgressDto dto) => onProgress(dto);
@@ -423,4 +470,8 @@ class _RecoveryEventCallbackAdapter implements bridge.RecoveryEventApi {
 
   @override
   void onScanTerminated(bridge.ScanTerminatedDto dto) => onTerminated(dto);
+
+  @override
+  void onAudioPlaybackFinished(String reasonCode) =>
+      onAudioFinished(reasonCode);
 }

@@ -9,7 +9,9 @@ import app.photorecovery.photo_recovery.engine.model.RecoveryClass
 import app.photorecovery.photo_recovery.engine.model.RestorationEligibility
 import app.photorecovery.photo_recovery.engine.model.RestorationStatus
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
+import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.validation.CandidateContentValidator
+import app.photorecovery.photo_recovery.engine.validation.ImageContentValidatorAdapter
 import app.photorecovery.photo_recovery.engine.validation.ContentValidation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -58,7 +60,14 @@ class MediaStoreTrashRestorationTest {
 
         fun service(sdkInt: () -> Int = { 34 }) = MediaStoreTrashRestorationService(
             candidateStore = store,
-            contentValidator = validator,
+            contentValidators = { category ->
+                if (category == FileCategory.PHOTO) {
+                    ImageContentValidatorAdapter(validator)
+                } else {
+                    null
+                }
+            },
+            restoreHasher = { TestFixtures.VALID_SHA256 },
             trashedStateReader = reader,
             consentLauncher = launcher,
             counters = counters,

@@ -8,6 +8,9 @@ import app.photorecovery.photo_recovery.engine.model.CapabilitySnapshot
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
 import app.photorecovery.photo_recovery.engine.model.FailureReason
 import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.FileFormat
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
+import app.photorecovery.photo_recovery.engine.model.ValidationStatus
 import app.photorecovery.photo_recovery.engine.model.RecoveryClass
 import app.photorecovery.photo_recovery.engine.model.ScanScope
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
@@ -749,5 +752,108 @@ class RecoveryCoordinatorTest {
         testScheduler.advanceUntilIdle()
         assertEquals(2, harness.store.count(second))
         assertEquals(0, harness.store.count(first))
+    }
+
+    // -- Phase 4A: media categories + T-34 hash accounting --------------------
+
+    private fun mediaCandidate(
+        id: String,
+        deferred: Boolean,
+    ): RecoveryCandidate = TestFixtures.candidate(
+        candidateId = id,
+        category = FileCategory.VIDEO,
+        fileFormat = FileFormat.MP4,
+        validationStatus = ValidationStatus.VALID,
+        sha256 = if (deferred) null else TestFixtures.VALID_SHA256,
+        hashVerificationState = if (deferred) {
+            HashVerificationState.DEFERRED
+        } else {
+            HashVerificationState.VERIFIED
+        },
+    )
+
+    @Test
+    fun deferredAndVerifiedHashCountsAggregateIntoDiagnosticsAndTerminal() = runTest {
+        val harness = Harness(
+            testScheduler,
+            availableSnapshot("src-video", "src-video-verified"),
+        )
+        harness.registry.register(
+            EmittingSource(
+                "src-video",
+                listOf(mediaCandidate("vid-deferred", deferred = true)),
+                category = FileCategory.VIDEO,
+            ),
+        )
+        harness.registry.register(
+            EmittingSource(
+                "src-video-verified",
+                listOf(mediaCandidate("vid-verified", deferred = false)),
+                category = FileCategory.VIDEO,
+            ),
+        )
+
+        val sessionId = assertStarted(
+            harness.coordinator.start(ScanRequest(scope = ScanScope.VIDEO)),
+        )
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(2, harness.store.count(sessionId))
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.COMPLETED, terminal.state)
+        assertEquals(1, terminal.deferredHashCount)
+        assertEquals(1, terminal.verifiedHashCount)
+        val diagnostics = harness.coordinator.diagnostics(sessionId)
+        assertNotNull(diagnostics)
+        assertEquals(1, diagnostics!!.deferredHashCount)
+        assertEquals(1, diagnostics.verifiedHashCount)
+    }
+
+    @Test
+    fun videoScopeRunsOnlyVideoSources() = runTest {
+        val harness = Harness(
+            testScheduler,
+            availableSnapshot("src-photo", "src-video"),
+        )
+        harness.registry.register(EmittingSource("src-photo", templates(1)))
+        harness.registry.register(
+            EmittingSource(
+                "src-video",
+                listOf(mediaCandidate("vid-1", deferred = false)),
+                category = FileCategory.VIDEO,
+            ),
+        )
+
+        val sessionId = assertStarted(
+            harness.coordinator.start(ScanRequest(scope = ScanScope.VIDEO)),
+        )
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.COMPLETED, terminal.state)
+        assertEquals(1, harness.store.count(sessionId))
+        assertEquals(
+            FileCategory.VIDEO,
+            harness.store.candidates(sessionId).single().category,
+        )
+        assertEquals(1, terminal.categoryCounts.size)
+        assertEquals(FileCategory.VIDEO, terminal.categoryCounts[0].category)
+        assertEquals(1, terminal.categoryCounts[0].published)
+    }
+
+    @Test
+    fun videoScopeWithoutVideoSourceFailsScanScopeUnsupported() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-photo"))
+        harness.registry.register(EmittingSource("src-photo", templates(1)))
+
+        val sessionId = assertStarted(
+            harness.coordinator.start(ScanRequest(scope = ScanScope.VIDEO)),
+        )
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.FAILED, terminal.state)
+        assertEquals("scan_scope_unsupported", terminal.detailCode)
+        assertEquals(0, harness.store.count(sessionId))
     }
 }

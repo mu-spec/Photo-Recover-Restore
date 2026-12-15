@@ -5,6 +5,7 @@ import app.photorecovery.photo_recovery.engine.model.CandidateBatchEvent
 import app.photorecovery.photo_recovery.engine.model.CategoryCount
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
 import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.RecoveryDiagnostics
 import app.photorecovery.photo_recovery.engine.model.RecoveryEvent
@@ -431,6 +432,19 @@ class RecoveryCoordinator(
             }
             .sortedBy { it.category.ordinal }
 
+    /** T-34 hash-state accounting from the retained store (Phase 4A):
+     * deferred items were published without an in-scan hash and are
+     * verified at restore time; verified items carry a full SHA-256. */
+    private fun deferredHashCountFor(sessionId: String): Int =
+        candidateStore.candidates(sessionId).count {
+            it.hashVerificationState == HashVerificationState.DEFERRED
+        }
+
+    private fun verifiedHashCountFor(sessionId: String): Int =
+        candidateStore.candidates(sessionId).count {
+            it.hashVerificationState == HashVerificationState.VERIFIED
+        }
+
     private fun skippedOutcome(
         sessionId: String,
         sourceId: String,
@@ -555,6 +569,8 @@ class RecoveryCoordinator(
             budgetLimitEvents = orderedOutcomes.sumOf { it.budgetLimitEvents },
             publishedCandidates = orderedOutcomes.sumOf { it.candidatesEmitted },
             categoryCounts = categoryCountsFor(session.sessionId),
+            deferredHashCount = deferredHashCountFor(session.sessionId),
+            verifiedHashCount = verifiedHashCountFor(session.sessionId),
             restorationVerifiedCount = restoreCounters?.snapshot()?.verifiedCount ?: 0,
             restorationFailedCount = restoreCounters?.snapshot()?.failedCount ?: 0,
         )

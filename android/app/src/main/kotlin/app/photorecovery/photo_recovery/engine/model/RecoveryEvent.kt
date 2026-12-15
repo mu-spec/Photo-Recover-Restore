@@ -94,6 +94,13 @@ data class ScanTerminatedEvent(
     val activeComparisonBudgetExhausted: Int = 0,
     /** Times a resource budget limited coverage (reported, not silent). */
     val budgetLimitEvents: Int = 0,
+    // Phase 4A hash-state accounting (contract v6; aggregated from
+    // the retained candidates at termination).
+    /** Published candidates whose hash was deferred by the T-34
+     * lazy-hash policy (full hash verified at restore time). */
+    val deferredHashCount: Int = 0,
+    /** Published candidates with an in-scan verified SHA-256. */
+    val verifiedHashCount: Int = 0,
 ) : RecoveryEvent
 
 /** Genuine per-category accounting derived from the retained candidate
@@ -165,6 +172,10 @@ data class SourceOutcome(
     val activeComparisonBudgetExhausted: Int = 0,
     /** Times a resource budget limited coverage (reported, not silent). */
     val budgetLimitEvents: Int = 0,
+    // Phase 4A lazy-hash accounting (contract v6; zero unless this
+    // source published deferred-hash large media).
+    /** Candidates published with a deferred (T-34) hash state. */
+    val deferredHashCount: Int = 0,
 )
 
 /** Immutable per-session diagnostics snapshot (on-device only). */
@@ -230,4 +241,9 @@ data class RecoveryDiagnostics(
     val activeComparisonBudgetExhausted: Int = 0,
     /** Times a resource budget limited coverage (reported, not silent). */
     val budgetLimitEvents: Int = 0,
+    // Phase 4A hash-state accounting (contract v6).
+    /** Published candidates whose hash was deferred (T-34). */
+    val deferredHashCount: Int = 0,
+    /** Published candidates with an in-scan verified SHA-256. */
+    val verifiedHashCount: Int = 0,
 )

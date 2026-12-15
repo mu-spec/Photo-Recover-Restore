@@ -46,6 +46,21 @@ class _FakeHost implements RecoveryHost {
       );
 
   @override
+  Future<domain.PermissionResult> requestMediaAccess(
+    List<domain.ScanScope> scopes,
+  ) async =>
+      const domain.PermissionResult(
+        photoAccess: domain.PhotoAccessState.fullAccess,
+        fullAccessGranted: true,
+      );
+
+  @override
+  Future<bool> playAudio(String sessionId, String candidateId) async => true;
+
+  @override
+  void stopAudioPlayback() {}
+
+  @override
   Future<domain.SafRequestOutcome> requestSafTreeAccess() async =>
       const domain.SafRequestOutcome(granted: false);
 

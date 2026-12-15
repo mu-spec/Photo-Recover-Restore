@@ -8,6 +8,7 @@ import app.photorecovery.photo_recovery.engine.capability.AndroidStorageCapabili
 import app.photorecovery.photo_recovery.engine.coordinator.CandidateStore
 import app.photorecovery.photo_recovery.engine.coordinator.RecoveryCoordinator
 import app.photorecovery.photo_recovery.engine.coordinator.ScanSessionManager
+import app.photorecovery.photo_recovery.engine.playback.CandidateAudioPlayer
 import app.photorecovery.photo_recovery.engine.preview.AndroidCandidatePreviewGenerator
 import app.photorecovery.photo_recovery.engine.restore.ActivityTrashConsentLauncher
 import app.photorecovery.photo_recovery.engine.restore.AndroidTrashedStateReader
@@ -31,6 +32,10 @@ import app.photorecovery.photo_recovery.engine.validation.ImageContentValidatorA
 import app.photorecovery.photo_recovery.engine.validation.ValidatorRegistry
 import app.photorecovery.photo_recovery.engine.validation.ConservativeCandidateClassifier
 import app.photorecovery.photo_recovery.engine.validation.InvariantCandidateValidator
+import app.photorecovery.photo_recovery.engine.validation.androidAudioContentValidator
+import app.photorecovery.photo_recovery.engine.validation.androidVideoContentValidator
+import app.photorecovery.photo_recovery.engine.validation.hashFully
+import app.photorecovery.photo_recovery.engine.validation.mediaContentOpener
 import app.photorecovery.photo_recovery.engine.volumes.AndroidStorageVolumeProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,15 +83,31 @@ class RecoveryEngine(
     /** Genuine content validation shared by the E1 source and restoration. */
     val contentValidator = AndroidCandidateContentValidator(appContext)
 
+    /** Photo validator behind the generic contract (Phase 2 engine). */
+    val photoContentValidator = ImageContentValidatorAdapter(contentValidator)
+
+    /** Video validator: BMFF/EBML/AVI structure + sampled frame (Phase 4A). */
+    val videoContentValidator = androidVideoContentValidator(appContext)
+
+    /** Audio validator: header integrity + sampled decode (Phase 4A). */
+    val audioContentValidator = androidAudioContentValidator(appContext)
+
+    /** Shared media stream opener (restore-time full hashing). */
+    val mediaStreamOpener = mediaContentOpener(appContext)
+
     /**
-     * Category content-validator registry (Phase 3A). The shipped photo
-     * validator is registered as the first fully implemented validator;
-     * video/audio/document/archive validators join in Phases 4A/5A.
-     * Unregistered categories honestly report no validator.
+     * Category content-validator registry (Phase 3A; video/audio join in
+     * Phase 4A). Unregistered categories (documents/archives until Phase
+     * 5A) honestly report no validator.
      */
     val validatorRegistry = ValidatorRegistry().apply {
-        register(ImageContentValidatorAdapter(contentValidator))
+        register(photoContentValidator)
+        register(videoContentValidator)
+        register(audioContentValidator)
     }
+
+    /** Genuine user-initiated audio playback (Phase 4A). */
+    val audioPlayer = CandidateAudioPlayer(appContext)
 
     /** Genuine content validation over raw file bytes (Phase 3 walks). */
     val fileContentValidator = filePathContentValidator()
@@ -114,15 +135,28 @@ class RecoveryEngine(
     val walkCheckpointStore = WalkCheckpointStore()
 
     val registry = RecoverySourceRegistry().apply {
-        // Phase 3A: only the implemented Images trash config is registered.
-        // VIDEO/AUDIO configs are prepared (MediaStoreTrashConfigs) but not
-        // registered until their engines land in Phase 4A — registering
-        // them now would execute fake recovery.
+        // Phase 4A: all three implemented trash configs are registered,
+        // each paired with its own category validator (photo/video/audio
+        // structural parse + sampled decode) and permission plane.
         register(
             MediaStoreTrashSource(
                 contentResolver = appContext.contentResolver,
-                contentValidator = contentValidator,
+                contentValidator = photoContentValidator,
                 config = MediaStoreTrashConfigs.IMAGES,
+            ),
+        )
+        register(
+            MediaStoreTrashSource(
+                contentResolver = appContext.contentResolver,
+                contentValidator = videoContentValidator,
+                config = MediaStoreTrashConfigs.VIDEO,
+            ),
+        )
+        register(
+            MediaStoreTrashSource(
+                contentResolver = appContext.contentResolver,
+                contentValidator = audioContentValidator,
+                config = MediaStoreTrashConfigs.AUDIO,
             ),
         )
         // Phase 3 bounded file walks (E3/E4). Each capability-gates on its
@@ -212,7 +246,12 @@ class RecoveryEngine(
 
     val restorationService = MediaStoreTrashRestorationService(
         candidateStore = candidateStore,
-        contentValidator = contentValidator,
+        contentValidators = { category ->
+            validatorRegistry.validatorFor(category)
+        },
+        restoreHasher = { locator ->
+            hashFully(mediaStreamOpener, locator)
+        },
         trashedStateReader = AndroidTrashedStateReader(appContext.contentResolver),
         consentLauncher = trashConsentLauncher,
         counters = restoreCounters,

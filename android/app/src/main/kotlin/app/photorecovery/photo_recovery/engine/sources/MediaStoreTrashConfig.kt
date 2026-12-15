@@ -11,11 +11,10 @@ import app.photorecovery.photo_recovery.engine.model.FileCategory
  * validation before publication) serves every MediaStore media collection;
  * only the collection, category and access requirement differ per config.
  *
- * Phase 3A status: [IMAGES] is implemented and operational. [VIDEO] and
- * [AUDIO] are prepared configurations — their engines land in Phase 4A.
- * They are deliberately **not registered** in the production registry, and
- * the source refuses to scan an unimplemented config. A prepared config is
- * architecture, never a recovery claim.
+ * Phase 4A status: [IMAGES], [VIDEO] and [AUDIO] are implemented and
+ * registered — each with its own category validator (structural parse +
+ * sampled decode) and its own permission plane. An unimplemented config
+ * still refuses to scan (defence in depth for future categories).
  */
 data class MediaStoreTrashConfig(
     val sourceId: String,
@@ -42,7 +41,7 @@ object MediaStoreTrashConfigs {
         collectionKey = "video",
         category = FileCategory.VIDEO,
         accessRequirement = AccessRequirement.FULL_MEDIA_ACCESS,
-        implemented = false,
+        implemented = true,
     )
 
     val AUDIO = MediaStoreTrashConfig(
@@ -50,7 +49,7 @@ object MediaStoreTrashConfigs {
         collectionKey = "audio",
         category = FileCategory.AUDIO,
         accessRequirement = AccessRequirement.FULL_MEDIA_ACCESS,
-        implemented = false,
+        implemented = true,
     )
 
     /** All prepared configs, in implementation order. */

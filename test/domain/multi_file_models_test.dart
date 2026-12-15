@@ -98,15 +98,14 @@ void main() {
           domain.CapabilityStatus.available);
       expect(byCategory[domain.FileCategory.photo]?.engineImplemented, isTrue);
       expect(byCategory[domain.FileCategory.video]?.status,
-          domain.CapabilityStatus.unsupported);
+          domain.CapabilityStatus.available);
       expect(
         byCategory[domain.FileCategory.video]?.engineImplemented,
-        isFalse,
+        isTrue,
       );
-      expect(
-        byCategory[domain.FileCategory.video]?.reasonCode,
-        'video_engine_not_implemented',
-      );
+      expect(byCategory[domain.FileCategory.video]?.reasonCode, isNull);
+      expect(snapshot.videoAccess, domain.MediaAccessState.denied);
+      expect(snapshot.audioAccess, domain.MediaAccessState.denied);
       expect(snapshot.safAccess.status, domain.CapabilityStatus.denied);
       expect(snapshot.safAccess.reasonCode, 'no_saf_grant');
       expect(snapshot.removableAccess.status, domain.CapabilityStatus.unmounted);
@@ -151,6 +150,8 @@ void main() {
           embeddedThumbnailsValidated: 0,
           activeComparisonBudgetExhausted: 0,
           budgetLimitEvents: 0,
+          deferredHashCount: 0,
+          verifiedHashCount: 0,
           categoryCounts: [
             bridge.CategoryCountDto(
               category: bridge.FileCategory.photo,

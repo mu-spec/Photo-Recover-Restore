@@ -2,6 +2,7 @@ package app.photorecovery.photo_recovery.engine.restore
 
 import app.photorecovery.photo_recovery.engine.coordinator.CandidateStore
 import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.RestorationEligibility
 import app.photorecovery.photo_recovery.engine.model.RestorationStatus
@@ -33,6 +34,14 @@ data class RestoreItemResult(
     val status: RestorationStatus,
     val failureReason: FailureReason = FailureReason.NONE,
     val destinationUri: String? = null,
+    /**
+     * Hash verification state for this item (Phase 4A). RESTORED items
+     * always carry VERIFIED — including T-34 deferred-hash media, whose
+     * full SHA-256 was computed before un-trash and re-verified after.
+     * Deferred-at-scan is never reported as verified without that work.
+     */
+    val hashVerificationState: HashVerificationState =
+        HashVerificationState.UNVERIFIED,
 )
 
 /** Cumulative verified/failed restoration outcomes for diagnostics. */

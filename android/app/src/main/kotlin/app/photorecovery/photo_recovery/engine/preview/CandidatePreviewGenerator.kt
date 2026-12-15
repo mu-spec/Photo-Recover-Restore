@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
@@ -140,6 +141,17 @@ class AndroidCandidatePreviewGenerator(
             return unavailable(candidateId, REASON_SEGMENT_CHANGED)
         }
 
+        // Phase 4A category dispatch: video previews are genuinely
+        // decoded sampled frames (lazy — only ever produced here, when
+        // the UI asks); audio has no still preview (playback is offered
+        // in the details sheet instead). Never a substitute image.
+        if (!embedded && candidate.category == FileCategory.VIDEO) {
+            return produceVideoFrame(candidate, locatorUri, targetWidthPx, file, dir)
+        }
+        if (candidate.category == FileCategory.AUDIO) {
+            return unavailable(candidateId, REASON_UNSUPPORTED_FORMAT)
+        }
+
         fun openStream(): InputStream? = when {
             embedded -> openEmbeddedSegment(candidate)
             candidate.locatorKind == LocatorKind.FILE_PATH ->
@@ -237,6 +249,108 @@ class AndroidCandidatePreviewGenerator(
         } finally {
             if (oriented !== decoded) oriented.recycle()
             decoded.recycle()
+        }
+    }
+
+    /**
+     * Phase 4A video preview: one bounded sampled frame decoded from the
+     * candidate's own bytes via [MediaMetadataRetriever], rotation
+     * applied, scaled to the requested width, cached as JPEG like photo
+     * previews. Lazy (only on demand), bounded (single frame + one
+     * scaled copy), and honest: any failure is unavailable with a
+     * machine-readable reason — never a poster/stock substitute.
+     */
+    private fun produceVideoFrame(
+        candidate: RecoveryCandidate,
+        locatorUri: String,
+        targetWidthPx: Int,
+        file: File,
+        dir: File,
+    ): PreviewOutcome {
+        val candidateId = candidate.candidateId
+        val retriever = MediaMetadataRetriever()
+        var frame: Bitmap? = null
+        var oriented: Bitmap? = null
+        return try {
+            if (locatorUri.startsWith("content://")) {
+                retriever.setDataSource(appContext, Uri.parse(locatorUri))
+            } else {
+                val path = if (locatorUri.startsWith("file://")) {
+                    Uri.parse(locatorUri).path
+                } else {
+                    locatorUri
+                }
+                retriever.setDataSource(path)
+            }
+            val rotation = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            val durationMs = candidate.durationMs
+            val timeUs = when (durationMs) {
+                null -> 0L
+                else -> (durationMs / 10).coerceIn(0L, 1_000L) * 1000L
+            }
+            frame = retriever.getFrameAtTime(
+                timeUs,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+            ) ?: retriever.getFrameAtTime(timeUs)
+            val decoded = frame ?: return unavailable(candidateId, REASON_DECODE_FAILED)
+            if (decoded.width <= 0 || decoded.height <= 0) {
+                return unavailable(candidateId, REASON_DECODE_FAILED)
+            }
+            val swapDims = rotation == 90 || rotation == 270
+            val orientedWidth = if (swapDims) decoded.height else decoded.width
+            val scale = if (orientedWidth > targetWidthPx) {
+                targetWidthPx.toFloat() / orientedWidth.toFloat()
+            } else {
+                1f
+            }
+            val matrix = Matrix()
+            if (rotation != 0) matrix.postRotate(rotation.toFloat())
+            if (scale != 1f) matrix.postScale(scale, scale)
+            oriented = if (rotation == 0 && scale == 1f) {
+                decoded
+            } else {
+                Bitmap.createBitmap(
+                    decoded, 0, 0, decoded.width, decoded.height, matrix, true,
+                )
+            }
+            val out = oriented ?: return unavailable(candidateId, REASON_DECODE_FAILED)
+            file.outputStream().use { stream ->
+                if (!out.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) {
+                    file.delete()
+                    return unavailable(candidateId, REASON_DECODE_FAILED)
+                }
+            }
+            pruneCache(dir)
+            PreviewOutcome(
+                candidateId = candidateId,
+                available = true,
+                filePath = file.absolutePath,
+                widthPx = out.width,
+                heightPx = out.height,
+            )
+        } catch (e: CancellationException) {
+            file.delete()
+            throw e
+        } catch (e: OutOfMemoryError) {
+            file.delete()
+            unavailable(candidateId, REASON_OUT_OF_MEMORY)
+        } catch (e: Exception) {
+            file.delete()
+            unavailable(candidateId, REASON_IO_ERROR)
+        } finally {
+            try {
+                if (oriented != null && oriented !== frame) oriented?.recycle()
+                frame?.recycle()
+            } catch (e: Exception) {
+                // Already recycled.
+            }
+            try {
+                retriever.release()
+            } catch (e: Exception) {
+                // Best-effort release only.
+            }
         }
     }
 

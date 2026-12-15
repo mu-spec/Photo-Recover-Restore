@@ -88,6 +88,14 @@ class DiagnosticsScreen extends StatelessWidget {
                           value: caps.photoAccess.name,
                         ),
                         InfoRow(
+                          label: 'Video access (raw)',
+                          value: caps.videoAccess.name,
+                        ),
+                        InfoRow(
+                          label: 'Audio access (raw)',
+                          value: caps.audioAccess.name,
+                        ),
+                        InfoRow(
                           label: 'MediaStore trash supported (API 30+)',
                           value: caps.mediaStoreTrashSupported ? 'Yes' : 'No',
                         ),
@@ -107,6 +115,13 @@ class DiagnosticsScreen extends StatelessWidget {
                   label: 'Request photo access',
                   icon: Icons.lock_open_outlined,
                   onPressed: c.requestPhotoAccess,
+                ),
+                SecondaryButton(
+                  label: 'Request video & audio access',
+                  icon: Icons.lock_open_outlined,
+                  onPressed: () => c.requestAccessForScopes(
+                    const [ScanScope.video, ScanScope.audio],
+                  ),
                 ),
                 SecondaryButton(
                   label: 'Grant SAF folder',
@@ -408,7 +423,8 @@ class DiagnosticsScreen extends StatelessWidget {
               'embedded=${outcome.embeddedImagesValidated} '
               'embeddedThumbs=${outcome.embeddedThumbnailsValidated} '
               'activeCmpExhausted=${outcome.activeComparisonBudgetExhausted} '
-              'budgetEvents=${outcome.budgetLimitEvents}',
+              'budgetEvents=${outcome.budgetLimitEvents} '
+              'deferredHashes=${outcome.deferredHashCount}',
               style: AppText.technical,
             ),
             const SizedBox(height: 4),
@@ -560,6 +576,14 @@ class DiagnosticsScreen extends StatelessWidget {
               value: '${diag.budgetLimitEvents}',
             ),
           ],
+          InfoRow(
+            label: 'Deferred hashes (large files, T-34)',
+            value: '${diag.deferredHashCount}',
+          ),
+          InfoRow(
+            label: 'Verified hashes',
+            value: '${diag.verifiedHashCount}',
+          ),
           InfoRow(
             label: 'Published candidates',
             value: '${diag.publishedCandidates}',

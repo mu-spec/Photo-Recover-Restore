@@ -166,11 +166,15 @@ bridge.CandidateDto bridgeCandidateDto({
 bridge.CapabilitySnapshotDto bridgeCapabilitiesDto({
   int contractVersion = bridge.recoveryContractVersion,
   bridge.PhotoAccessState photoAccess = bridge.PhotoAccessState.selectedAccess,
+  bridge.MediaAccessState videoAccess = bridge.MediaAccessState.denied,
+  bridge.MediaAccessState audioAccess = bridge.MediaAccessState.denied,
 }) {
   return bridge.CapabilitySnapshotDto(
     contractVersion: contractVersion,
     sdkInt: 34,
     photoAccess: photoAccess,
+    videoAccess: videoAccess,
+    audioAccess: audioAccess,
     mediaStoreTrashSupported: true,
     allFilesAccessGranted: false,
     sources: [
@@ -203,9 +207,8 @@ bridge.CapabilitySnapshotDto bridgeCapabilitiesDto({
       ),
       bridge.CategoryAccessDto(
         category: bridge.FileCategory.video,
-        status: bridge.CapabilityStatus.unsupported,
-        reasonCode: 'video_engine_not_implemented',
-        engineImplemented: false,
+        status: bridge.CapabilityStatus.available,
+        engineImplemented: true,
       ),
     ],
     safAccess: bridge.PlaneAccessDto(
@@ -252,6 +255,8 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
   int embeddedThumbnailsValidated = 0,
   int activeComparisonBudgetExhausted = 0,
   int budgetLimitEvents = 0,
+  int deferredHashCount = 0,
+  int verifiedHashCount = 0,
 }) {
   return bridge.DiagnosticsDto(
     sessionId: kSessionId,
@@ -292,5 +297,7 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
     embeddedThumbnailsValidated: embeddedThumbnailsValidated,
     activeComparisonBudgetExhausted: activeComparisonBudgetExhausted,
     budgetLimitEvents: budgetLimitEvents,
+    deferredHashCount: deferredHashCount,
+    verifiedHashCount: verifiedHashCount,
   );
 }

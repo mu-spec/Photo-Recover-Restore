@@ -1,4 +1,20 @@
-// Pigeon schema for All File Recovery & Restore — Phase 3 (contract v4).
+// Pigeon schema for All File Recovery & Restore — Phase 4A (contract v6).
+//
+// v6 changes (additive, both generated sides regenerated together):
+//  * New enum MediaAccessState (per-category video/audio access).
+//  * HashVerificationState gains deferred (T-34 lazy hashing);
+//    ExistingMediaRelationship gains unknown (comparison could not run).
+//  * FileFormat gains amr/awb voice-note formats.
+//  * CapabilitySnapshotDto / PermissionResultDto gain videoAccess +
+//    audioAccess (independent per-category planes).
+//  * RestoreItemResultDto gains hashVerificationState (deferred media is
+//    verified at restore time before RESTORED is reported).
+//  * SourceOutcomeDto gains deferredHashCount; DiagnosticsDto /
+//    ScanTerminatedDto gain deferredHashCount + verifiedHashCount.
+//  * RecoveryHostApi gains requestMediaAccess (category-scoped runtime
+//    permissions), playAudio/stopAudioPlayback (genuine user-initiated
+//    candidate playback); RecoveryEventApi gains onAudioPlaybackFinished.
+//  * Video/audio E1 trash engines land (previously prepared configs).
 //
 // v4 changes (additive, both generated sides regenerated together):
 //  * SourceOutcomeDto / DiagnosticsDto / ScanTerminatedDto gain Phase 3
@@ -62,13 +78,25 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 5;
+const int recoveryContractVersion = 6;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
 // ---------------------------------------------------------------------------
 
 enum PhotoAccessState {
+  legacyFullAccess,
+  fullAccess,
+  selectedAccess,
+  denied,
+  unsupported,
+}
+
+/// Per-category media access for video/audio (Phase 4A). Evaluated
+/// independently of photo access: a video grant never implies audio
+/// access. Selected access exists for video only (API 34+ shared
+/// visual-user-selected grant); audio is full-or-denied.
+enum MediaAccessState {
   legacyFullAccess,
   fullAccess,
   selectedAccess,
@@ -138,6 +166,10 @@ enum ExistingMediaRelationship {
   none,
   identicalActiveCopyExists,
   isActiveMedia,
+  /// The active-copy comparison could not run (deferred hash, exhausted
+  /// budget, unreadable rows). Unknown stays unknown — never reported as
+  /// "no copy in the gallery".
+  unknown,
 }
 
 enum ValidationStatus {
@@ -220,6 +252,8 @@ enum FileFormat {
   m4a,
   flac,
   ogg,
+  amr,
+  awb,
   pdf,
   doc,
   docx,
@@ -242,7 +276,7 @@ enum ScanScope { all, photo, video, audio, document, other }
 /// Whether the candidate's content hash was verified against its bytes
 /// during this scan (photo validation hashes genuinely; large-media policy
 /// arrives with the video engine).
-enum HashVerificationState { unverified, verified, mismatch, notAvailable }
+enum HashVerificationState { unverified, verified, mismatch, notAvailable, deferred }
 
 enum SourceScanStatus {
   completed,
@@ -303,10 +337,14 @@ class CategoryCountDto {
 }
 
 class CapabilitySnapshotDto {
-  CapabilitySnapshotDto({required this.contractVersion, required this.sdkInt, required this.photoAccess, required this.mediaStoreTrashSupported, required this.allFilesAccessGranted, required this.sources, required this.volumes, required this.categoryAccess, required this.safAccess, required this.removableAccess});
+  CapabilitySnapshotDto({required this.contractVersion, required this.sdkInt, required this.photoAccess, required this.videoAccess, required this.audioAccess, required this.mediaStoreTrashSupported, required this.allFilesAccessGranted, required this.sources, required this.volumes, required this.categoryAccess, required this.safAccess, required this.removableAccess});
   int contractVersion;
   int sdkInt;
   PhotoAccessState photoAccess;
+  /// Independent video access state (Phase 4A).
+  MediaAccessState videoAccess;
+  /// Independent audio access state (Phase 4A).
+  MediaAccessState audioAccess;
   bool mediaStoreTrashSupported;
   bool allFilesAccessGranted;
   List<SourceCapabilityDto> sources;
@@ -318,8 +356,10 @@ class CapabilitySnapshotDto {
 }
 
 class PermissionResultDto {
-  PermissionResultDto({required this.photoAccess, required this.fullAccessGranted});
+  PermissionResultDto({required this.photoAccess, required this.videoAccess, required this.audioAccess, required this.fullAccessGranted});
   PhotoAccessState photoAccess;
+  MediaAccessState videoAccess;
+  MediaAccessState audioAccess;
   bool fullAccessGranted;
 }
 
@@ -428,7 +468,7 @@ class CandidateBatchDto {
 }
 
 class SourceOutcomeDto {
-  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents});
+  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount});
   String sessionId;
   String sourceId;
   SourceScanStatus status;
@@ -488,10 +528,15 @@ class SourceOutcomeDto {
   int activeComparisonBudgetExhausted;
   /// Hard budget stops (container bytes, attempts, traversal) hit.
   int budgetLimitEvents;
+  // Phase 4A lazy-hash accounting (genuinely reported by this source).
+  /// Candidates published with a deferred (T-34) hash state — full
+  /// hash verified at restore time, never presented as verified.
+  int deferredHashCount;
+
 }
 
 class ScanTerminatedDto {
-  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents});
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount});
   String sessionId;
   ScanTerminalState state;
   int totalCandidates;
@@ -544,10 +589,14 @@ class ScanTerminatedDto {
   int activeComparisonBudgetExhausted;
   /// Hard budget stops (container bytes, attempts, traversal) hit.
   int budgetLimitEvents;
+  // Phase 4A hash-state accounting (aggregated from retained candidates).
+  int deferredHashCount;
+  int verifiedHashCount;
+
 }
 
 class DiagnosticsDto {
-  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents});
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount});
   String sessionId;
   int contractVersion;
   ScanTerminalState state;
@@ -612,6 +661,10 @@ class DiagnosticsDto {
   int activeComparisonBudgetExhausted;
   /// Hard budget stops (container bytes, attempts, traversal) hit.
   int budgetLimitEvents;
+  // Phase 4A hash-state accounting (aggregated from retained candidates).
+  int deferredHashCount;
+  int verifiedHashCount;
+
 }
 
 class CandidatePageDto {
@@ -630,11 +683,14 @@ class RestoreRequestDto {
 }
 
 class RestoreItemResultDto {
-  RestoreItemResultDto({required this.candidateId, required this.status, required this.failureReason, this.destinationUri});
+  RestoreItemResultDto({required this.candidateId, required this.status, required this.failureReason, this.destinationUri, required this.hashVerificationState});
   String candidateId;
   RestorationStatus status;
   FailureReason failureReason;
   String? destinationUri;
+  /// Hash state for this item. RESTORED always VERIFIED (deferred-hash
+  /// media is fully hashed + re-verified at restore time, Phase 4A).
+  HashVerificationState hashVerificationState;
 }
 
 class RestoreReportDto {
@@ -659,6 +715,24 @@ abstract class RecoveryHostApi {
   /// user answers the system dialog, then returns the recomputed state.
   @async
   PermissionResultDto requestPhotoAccess();
+
+  /// Category-scoped runtime permission request (Phase 4A): asks for the
+  /// media permissions the given scopes need (photo/video/audio planes
+  /// independently; API 34+ includes the shared selected-media grant for
+  /// photo/video). Suspends until the user answers, then returns the
+  /// recomputed per-category states.
+  @async
+  PermissionResultDto requestMediaAccess(List<ScanScope> scopes);
+
+  /// Genuine user-initiated playback of one audio candidate's own bytes
+  /// (Phase 4A). Returns true only when playback actually started;
+  /// completion/stop/unavailability arrive via onAudioPlaybackFinished.
+  /// Never autoplay: this is only called from an explicit Play action.
+  @async
+  bool playAudio(String sessionId, String candidateId);
+
+  /// Stops any in-flight candidate playback and releases the player.
+  void stopAudioPlayback();
 
   List<VolumeInfoDto> getStorageVolumes();
 
@@ -714,4 +788,9 @@ abstract class RecoveryEventApi {
   void onCandidateBatch(CandidateBatchDto event);
   void onSourceFinished(SourceOutcomeDto event);
   void onScanTerminated(ScanTerminatedDto event);
+
+  /// Audio playback finished (Phase 4A): reasonCode is one of
+  /// completed / stopped / unavailable / error (machine-readable, never
+  /// a path). The UI clears its playing state on any of these.
+  void onAudioPlaybackFinished(String reasonCode);
 }

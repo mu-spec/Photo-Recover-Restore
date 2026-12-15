@@ -11,6 +11,7 @@ import app.photorecovery.photo_recovery.engine.model.CandidateAccessibility
 import app.photorecovery.photo_recovery.engine.model.EvidenceTier
 import app.photorecovery.photo_recovery.engine.model.ExistingMediaRelationship
 import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
 import app.photorecovery.photo_recovery.engine.model.QualityClass
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
@@ -22,10 +23,10 @@ import app.photorecovery.photo_recovery.engine.model.SourceScanStatus
 import app.photorecovery.photo_recovery.engine.model.FileFormatRegistry
 import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.StorageVolumeInfo
-import app.photorecovery.photo_recovery.engine.model.toFileFormat
+import app.photorecovery.photo_recovery.engine.model.toImageFormat
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
 import app.photorecovery.photo_recovery.engine.model.VolumeState
-import app.photorecovery.photo_recovery.engine.validation.CandidateContentValidator
+import app.photorecovery.photo_recovery.engine.validation.ContentValidator
 import kotlinx.coroutines.CancellationException
 
 /** Pure decision rules for the MediaStore trash source (JVM-testable). */
@@ -110,9 +111,14 @@ object MediaStoreTrashLogic {
 
     const val FULL_SIZE_MIN_EDGE_PX = 640
 
-    /** Stable identity derived from volume + MediaStore item id (never a path). */
-    fun candidateId(volumeId: String, mediaId: Long): String =
-        "e1:$volumeId:$mediaId"
+    /**
+     * Stable identity derived from collection + volume + MediaStore item
+     * id (never a path). The collection namespace matters (Phase 4A):
+     * photo id 5 and video id 5 on the same volume are distinct items
+     * and must never collide in the store or a mixed restore batch.
+     */
+    fun candidateId(collectionKey: String, volumeId: String, mediaId: Long): String =
+        "e1:$collectionKey:$volumeId:$mediaId"
 
     /** Volumes the trash query may legitimately address. */
     fun queryableVolumes(volumes: List<StorageVolumeInfo>): List<StorageVolumeInfo> =
@@ -125,24 +131,29 @@ object MediaStoreTrashLogic {
 }
 
 /**
- * E1 — genuine MediaStore system-trash recovery (Phase 2, API 30+).
+ * E1 — genuine MediaStore system-trash recovery (Phase 2 photos, API 30+;
+ * Phase 4A generalises the identical pipeline to the Video and Audio
+ * collections, each category-isolated behind its own config/validator).
  *
  * For every legitimately addressable volume this source queries the
- * Images collection with `QUERY_ARG_MATCH_TRASHED = MATCH_ONLY`, then
+ * configured collection with `QUERY_ARG_MATCH_TRASHED = MATCH_ONLY`, then
  * *independently* verifies `IS_TRASHED = 1` on every row before any
- * deletion evidence is asserted. Ordinary active photos can therefore
+ * deletion evidence is asserted. Ordinary active media can therefore
  * never be published as deleted, even if a provider ignores the filter.
  *
- * Each surviving row must then pass genuine content validation
- * (signature/dimensions/decode/SHA-256 — see
- * [app.photorecovery.photo_recovery.engine.validation.ResolverCandidateContentValidator])
- * before it is emitted as a VERIFIED_DELETED candidate with E1 evidence.
- * Distinct items with identical bytes are all published (FR-21): they
- * share a deterministic presentation-group key and are counted as
- * identical-content extra copies, never rejected. Identical active copies
- * (bounded same-size hash comparison) are flagged
- * [ExistingMediaRelationship.IDENTICAL_ACTIVE_COPY_EXISTS] without erasing
- * the deletion evidence.
+ * Each surviving row must then pass genuine content validation for the
+ * config's category (structural parse + sampled decode; SHA-256 in-scan
+ * unless the T-34 lazy-hash policy defers it for large media — see
+ * [MediaStoreTrashLogic.decidePublication]) before it is emitted as a
+ * VERIFIED_DELETED candidate with E1 evidence. Distinct items with
+ * identical bytes are all published (FR-21): hashed items share a
+ * deterministic presentation-group key; deferred-hash items carry no
+ * exact-duplicate group (their bytes were not compared). Identical
+ * active copies (bounded same-size hash comparison) are flagged
+ * [ExistingMediaRelationship.IDENTICAL_ACTIVE_COPY_EXISTS] without
+ * erasing the deletion evidence; when the comparison cannot run (e.g.
+ * deferred hash) the relationship stays
+ * [ExistingMediaRelationship.UNKNOWN], never a false "none".
  *
  * API 24–29: the descriptor's minSdk (30) keeps this source out of the
  * authorised set entirely; the in-scan guard below is defence in depth.
@@ -150,10 +161,10 @@ object MediaStoreTrashLogic {
  */
 class MediaStoreTrashSource(
     private val contentResolver: ContentResolver,
-    private val contentValidator: CandidateContentValidator,
+    private val contentValidator: ContentValidator,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    /** Collection configuration (Phase 3A). Only IMAGES is implemented in
-     * this build; VIDEO/AUDIO configs refuse to scan until Phase 4A. */
+    /** Collection configuration. Each config pairs its collection with
+     * the matching category [ContentValidator]. */
     private val config: MediaStoreTrashConfig = MediaStoreTrashConfigs.IMAGES,
 ) : RecoverySource {
 
@@ -172,10 +183,10 @@ class MediaStoreTrashSource(
     ): SourceOutcome {
         val counters = ScanCounters(config.sourceId)
         if (!config.implemented) {
-            // Prepared configuration without an implemented engine (Phase
-            // 4A owns video/audio). Refuse honestly — never publish
-            // wrong-category or unvalidated candidates. Production never
-            // registers these configs in Phase 3A; this is defence in depth.
+            // Prepared configuration without an implemented engine.
+            // Refuse honestly — never publish wrong-category or
+            // unvalidated candidates. Defence in depth for future
+            // categories (documents/archives, Phase 5A).
             return counters.toOutcome(
                 sessionId = context.sessionId,
                 status = SourceScanStatus.FAILED,
@@ -262,7 +273,9 @@ class MediaStoreTrashSource(
         val queryArgs = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
         }
-        val cursor = contentResolver.query(collection, PROJECTION, queryArgs, null)
+        val cursor = contentResolver.query(
+            collection, projectionFor(config.collectionKey), queryArgs, null,
+        )
             ?: return
         cursor.use {
             val idIndex = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
@@ -272,6 +285,7 @@ class MediaStoreTrashSource(
             val expiresIndex = it.getColumnIndex(MediaStore.MediaColumns.DATE_EXPIRES)
             val trashedIndex = it.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED)
             val pathIndex = it.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+            val rowSizeIndex = it.getColumnIndex(MediaStore.MediaColumns.SIZE)
 
             while (it.moveToNext()) {
                 context.checkActive()
@@ -308,31 +322,41 @@ class MediaStoreTrashSource(
                     counters.invalidOrInaccessible++
                     continue
                 }
+                val hashDeferred =
+                    validation.hashVerificationState == HashVerificationState.DEFERRED
                 val decision = MediaStoreTrashLogic.decidePublication(
                     isTrashedValue = isTrashedValue,
                     expiryEpochMs = expiryMs,
                     nowEpochMs = now,
                     contentValid = validation.isValid,
                     sha256 = validation.sha256,
+                    hashDeferred = hashDeferred,
                 )
                 when (decision) {
                     MediaStoreTrashLogic.PublicationDecision.PUBLISH -> {
-                        val sha = requireNotNull(validation.sha256)
-                        if (!publishedHashes.add(sha)) {
+                        // sha256 is null only for T-34 deferred large media
+                        // (decidePublication has already gated that case).
+                        val sha = validation.sha256
+                        if (sha != null && !publishedHashes.add(sha)) {
                             // Identical bytes to an already-published
                             // distinct item: still publish (FR-21); count
                             // as an identical-content extra copy.
                             counters.identicalContentExtraCopies++
                         }
-                        val width = requireNotNull(validation.widthPx)
-                        val height = requireNotNull(validation.heightPx)
-                        val hasActiveTwin = hasIdenticalActiveCopy(
-                            collection = collection,
-                            ownUri = locatorUri,
-                            sizeBytes = validation.sizeBytes,
-                            sha256 = sha,
-                            counters = counters,
-                        )
+                        if (hashDeferred) counters.deferredHashCount++
+                        val width = validation.widthPx
+                        val height = validation.heightPx
+                        val hasActiveTwin = if (sha == null) {
+                            null // deferred hash: comparison cannot run
+                        } else {
+                            hasIdenticalActiveCopy(
+                                collection = collection,
+                                ownUri = locatorUri,
+                                sizeBytes = validation.sizeBytes,
+                                sha256 = sha,
+                                counters = counters,
+                            )
+                        }
                         val relativePath = if (pathIndex >= 0) it.getString(pathIndex) else null
                         val capturedAt = (if (takenIndex >= 0) it.getLong(takenIndex) else 0L)
                             .takeIf { taken -> taken > 0L }
@@ -341,52 +365,74 @@ class MediaStoreTrashSource(
                             } else {
                                 null
                             }
+                        val rowSizeBytes = if (rowSizeIndex >= 0) {
+                            it.getLong(rowSizeIndex)
+                        } else {
+                            0L
+                        }
+                        val effectiveSizeBytes = when {
+                            validation.sizeBytes > 0L -> validation.sizeBytes
+                            rowSizeBytes > 0L -> rowSizeBytes
+                            else -> null
+                        }
                         val candidate = RecoveryCandidate(
                             candidateId = MediaStoreTrashLogic.candidateId(
-                                volume.volumeId, mediaId,
+                                config.collectionKey, volume.volumeId, mediaId,
                             ),
                             sessionId = context.sessionId,
-                            sourceId = SOURCE_ID,
+                            sourceId = config.sourceId,
                             domain = MediaStoreTrashLogic.classifyDomain(
                                 relativePath, volume.isRemovable,
                             ),
                             volumeId = volume.volumeId,
                             locatorKind = LocatorKind.MEDIA_STORE_URI,
                             locatorUri = locatorUri,
-                            format = validation.format,
+                            format = validation.fileFormat.toImageFormat(),
                             widthPx = width,
                             heightPx = height,
-                            sizeBytes = validation.sizeBytes,
+                            sizeBytes = effectiveSizeBytes,
                             capturedAtEpochMs = capturedAt,
                             discoveredAtEpochMs = now,
                             evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
-                            qualityClass = MediaStoreTrashLogic.qualityClass(width, height),
+                            qualityClass = if (width != null && height != null) {
+                                MediaStoreTrashLogic.qualityClass(width, height)
+                            } else {
+                                QualityClass.UNKNOWN
+                            },
                             sha256 = sha,
                             validationStatus = ValidationStatus.VALID,
                             accessibility = CandidateAccessibility.ACCESSIBLE,
-                            restorationEligibility = if (hasActiveTwin) {
+                            restorationEligibility = if (hasActiveTwin == true) {
                                 RestorationEligibility.ELIGIBLE_REDUNDANT
                             } else {
                                 RestorationEligibility.ELIGIBLE
                             },
-                            existingMediaRelationship = if (hasActiveTwin) {
-                                ExistingMediaRelationship.IDENTICAL_ACTIVE_COPY_EXISTS
-                            } else {
-                                ExistingMediaRelationship.NONE
+                            existingMediaRelationship = when (hasActiveTwin) {
+                                true -> ExistingMediaRelationship.IDENTICAL_ACTIVE_COPY_EXISTS
+                                false -> ExistingMediaRelationship.NONE
+                                null -> ExistingMediaRelationship.UNKNOWN
                             },
                             displayName = if (nameIndex >= 0) it.getString(nameIndex) else null,
                             recoveryClass = RecoveryClass.VERIFIED_DELETED,
                             trashExpiresAtEpochMs = expiryMs,
                             category = config.category,
-                            fileFormat = validation.format.toFileFormat(),
+                            fileFormat = validation.fileFormat,
                             mimeType = FileFormatRegistry.mimeTypeOf(
-                                validation.format.toFileFormat(),
+                                validation.fileFormat,
                             ),
+                            durationMs = validation.durationMs,
                             hashVerificationState =
-                                HashVerificationState.VERIFIED,
-                            previewAvailable = true,
-                            exactDuplicateGroupId =
-                                MediaStoreTrashLogic.identicalContentGroupId(sha),
+                                validation.hashVerificationState,
+                            previewAvailable = when (config.category) {
+                                FileCategory.PHOTO -> true
+                                // Video previews exist only when the
+                                // validator genuinely decoded a frame.
+                                FileCategory.VIDEO -> validation.sampledFrameDecoded
+                                else -> false
+                            },
+                            exactDuplicateGroupId = sha?.let {
+                                MediaStoreTrashLogic.identicalContentGroupId(it)
+                            },
                         )
                         emit(candidate)
                         counters.published++
@@ -423,10 +469,11 @@ class MediaStoreTrashSource(
 
     /**
      * Bounded identical-active-copy detection: queries active (default
-     * filter excludes trashed) images of the same byte size on the same
+     * filter excludes trashed) items of the same byte size on the same
      * volume and hashes at most a few of them. The total hash budget per
-     * scan is capped; exhausting it simply leaves the relationship
-     * unknown — deletion evidence is unaffected either way.
+     * scan is capped; exhausting it returns null (relationship UNKNOWN —
+     * never silently "no active copy"). Deletion evidence is unaffected
+     * either way.
      */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun hasIdenticalActiveCopy(
@@ -435,14 +482,14 @@ class MediaStoreTrashSource(
         sizeBytes: Long,
         sha256: String,
         counters: ScanCounters,
-    ): Boolean {
-        if (counters.activeHashChecks >= MAX_ACTIVE_HASH_CHECKS) return false
+    ): Boolean? {
+        if (counters.activeHashChecks >= MAX_ACTIVE_HASH_CHECKS) return null
         val selection = "${MediaStore.MediaColumns.SIZE} = ?"
         val selectionArgs = arrayOf(sizeBytes.toString())
         val cursor = try {
             contentResolver.query(
                 collection,
-                arrayOf(MediaStore.Images.Media._ID),
+                arrayOf(MediaStore.MediaColumns._ID),
                 selection,
                 selectionArgs,
                 null,
@@ -451,9 +498,9 @@ class MediaStoreTrashSource(
             throw e
         } catch (e: Exception) {
             null
-        } ?: return false
+        } ?: return null
         cursor.use {
-            val idIndex = it.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val idIndex = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             var examined = 0
             while (it.moveToNext() && examined < MAX_ACTIVE_ROWS_PER_CANDIDATE) {
                 val activeUri = ContentUris.withAppendedId(
@@ -461,7 +508,7 @@ class MediaStoreTrashSource(
                 ).toString()
                 if (activeUri == ownUri) continue
                 examined++
-                if (counters.activeHashChecks >= MAX_ACTIVE_HASH_CHECKS) return false
+                if (counters.activeHashChecks >= MAX_ACTIVE_HASH_CHECKS) return null
                 counters.activeHashChecks++
                 val activeSha = contentValidator.validate(activeUri).sha256
                 if (activeSha != null && activeSha == sha256) return true
@@ -480,6 +527,7 @@ class MediaStoreTrashSource(
         var invalidOrInaccessible: Int = 0,
         var published: Int = 0,
         var activeHashChecks: Int = 0,
+        var deferredHashCount: Int = 0,
     ) {
         fun toOutcome(
             sessionId: String,
@@ -498,6 +546,7 @@ class MediaStoreTrashSource(
             rejectedOrdinaryPhotos = rejectedOrdinaryPhotos,
             identicalContentExtraCopies = identicalContentExtraCopies,
             invalidOrInaccessibleCount = invalidOrInaccessible,
+            deferredHashCount = deferredHashCount,
         )
     }
 
@@ -516,16 +565,27 @@ class MediaStoreTrashSource(
         private const val MAX_ACTIVE_ROWS_PER_CANDIDATE = 5
         private const val MAX_ACTIVE_HASH_CHECKS = 100
 
+        /**
+         * Per-collection projection. DATE_TAKEN exists on Images/Video
+         * but NOT Audio — projecting it there would fail the query.
+         * Everything else is a shared MediaColumns column.
+         */
         @RequiresApi(Build.VERSION_CODES.R)
-        private val PROJECTION: Array<String> = arrayOf(
-            MediaStore.Images.Media._ID,
-            MediaStore.Images.Media.DISPLAY_NAME,
-            MediaStore.Images.Media.SIZE,
-            MediaStore.Images.Media.DATE_TAKEN,
-            MediaStore.Images.Media.DATE_ADDED,
-            MediaStore.MediaColumns.DATE_EXPIRES,
-            MediaStore.MediaColumns.IS_TRASHED,
-            MediaStore.Images.Media.RELATIVE_PATH,
-        )
+        private fun projectionFor(collectionKey: String): Array<String> {
+            val common = arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.SIZE,
+                MediaStore.MediaColumns.DATE_ADDED,
+                MediaStore.MediaColumns.DATE_EXPIRES,
+                MediaStore.MediaColumns.IS_TRASHED,
+                MediaStore.MediaColumns.RELATIVE_PATH,
+            )
+            return if (collectionKey == "audio") {
+                common
+            } else {
+                common + MediaStore.Images.Media.DATE_TAKEN
+            }
+        }
     }
 }

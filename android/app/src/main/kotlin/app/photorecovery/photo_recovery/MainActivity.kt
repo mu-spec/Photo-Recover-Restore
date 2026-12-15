@@ -42,7 +42,13 @@ class MainActivity : FlutterFragmentActivity() {
             .also { engine = it }
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         RecoveryHostApi.setUp(messenger, RecoveryHostApiImpl(activeEngine))
-        activeEngine.coordinator.eventListener = RecoveryEventBridge(messenger)
+        val eventBridge = RecoveryEventBridge(messenger)
+        activeEngine.coordinator.eventListener = eventBridge
+        // Audio playback lifecycle (Phase 4A) reaches Dart through the
+        // same serialised event bridge.
+        activeEngine.audioPlayer.onFinished = { reasonCode ->
+            eventBridge.dispatchAudioPlaybackFinished(reasonCode)
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

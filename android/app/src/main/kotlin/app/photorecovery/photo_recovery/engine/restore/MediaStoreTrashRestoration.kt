@@ -8,11 +8,13 @@ import android.os.Build
 import android.provider.MediaStore
 import app.photorecovery.photo_recovery.engine.coordinator.CandidateStore
 import app.photorecovery.photo_recovery.engine.model.EvidenceTier
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.FailureReason
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.RestorationStatus
-import app.photorecovery.photo_recovery.engine.validation.CandidateContentValidator
+import app.photorecovery.photo_recovery.engine.validation.ContentValidator
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -87,20 +89,34 @@ class AndroidTrashedStateReader(
 }
 
 /**
- * Genuine system-trash restoration (Phase 2, E1).
+ * Genuine system-trash restoration (Phase 2 E1 photos; Phase 4A extends
+ * the identical pipeline to video/audio trash items).
  *
  * Pipeline per item: store lookup -> eligibility revalidation -> fresh
- * `IS_TRASHED = 1` + content-hash revalidation -> explicit system consent
- * via `createTrashRequest(..., false)` (chunked, at most
- * [MAX_URIS_PER_REQUEST] URIs) -> post-consent state + hash verification.
- * A RESTORED result is reported only when the item is verified un-trashed
- * with byte-identical content afterwards; acceptance of the consent dialog
- * alone is never success. The original item is restored in place — nothing
- * is copied, moved, overwritten or deleted.
+ * `IS_TRASHED = 1` + category content revalidation -> explicit system
+ * consent via `createTrashRequest(..., false)` (chunked per category, at
+ * most [MAX_URIS_PER_REQUEST] URIs) -> post-consent state + hash
+ * verification. A RESTORED result is reported only when the item is
+ * verified un-trashed with byte-identical content afterwards; acceptance
+ * of the consent dialog alone is never success. The original item is
+ * restored in place — nothing is copied, moved, overwritten or deleted.
+ *
+ * Hashing (T-34): items hashed in-scan are compared against their scan
+ * SHA-256. Deferred-hash large media (no in-scan hash) are fully hashed
+ * BEFORE consent via [restoreHasher] and re-hashed after; if either
+ * full hash cannot be produced, or they differ, the item fails — a
+ * deferred hash is never silently upgraded to "verified". Mixed
+ * photo/video/audio batches reconcile per item: one category's failure
+ * never poisons another's result.
  */
 class MediaStoreTrashRestorationService(
     private val candidateStore: CandidateStore,
-    private val contentValidator: CandidateContentValidator,
+    /** Category content validator provider (registry-backed in
+     * production): revalidation always uses the candidate's OWN
+     * category validator, never another category's. */
+    private val contentValidators: (FileCategory) -> ContentValidator?,
+    /** Full-stream SHA-256 for restore-time hashing (uncapped). */
+    private val restoreHasher: (String) -> String?,
     private val trashedStateReader: TrashedStateReader,
     private val consentLauncher: TrashConsentLauncher,
     private val counters: RestoreOutcomeCounters,
@@ -135,7 +151,7 @@ class MediaStoreTrashRestorationService(
 
     private suspend fun restoreInternal(request: RestoreRequest): RestoreReport {
         val results = LinkedHashMap<String, RestoreItemResult>()
-        val pending = mutableListOf<RecoveryCandidate>()
+        val pending = mutableListOf<PreparedItem>()
 
         for (candidateId in request.candidateIds) {
             if (results.containsKey(candidateId)) continue
@@ -165,18 +181,26 @@ class MediaStoreTrashRestorationService(
                 )
                 continue
             }
-            // Pre-consent revalidation against live provider state.
-            val preFailure = revalidateBeforeRestore(candidate)
-            if (preFailure != null) {
-                results[candidateId] = record(preFailure)
-                continue
+            // Pre-consent revalidation against live provider state
+            // (incl. the restore-time hash anchor for deferred items).
+            when (val pre = revalidateBeforeRestore(candidate)) {
+                is PreRestore.Failed -> {
+                    results[candidate.candidateId] = record(pre.result)
+                    continue
+                }
+                is PreRestore.Ready -> pending += pre.item
             }
-            pending += candidate
         }
 
-        // Chunked system consent + post-consent verification.
-        for (chunk in pending.chunked(MAX_URIS_PER_REQUEST)) {
-            val chunkLocators = chunk.mapNotNull { it.locatorUri }
+        // Chunked system consent + post-consent verification. Chunks are
+        // formed per category so one collection's consent failure cannot
+        // interact with another category's items in the same dialog.
+        val chunks = pending
+            .groupBy { it.candidate.category }
+            .values
+            .flatMap { items -> items.chunked(MAX_URIS_PER_REQUEST) }
+        for (chunk in chunks) {
+            val chunkLocators = chunk.mapNotNull { it.candidate.locatorUri }
             val outcome = try {
                 consentLauncher.requestUntrash(chunkLocators)
             } catch (e: CancellationException) {
@@ -186,26 +210,26 @@ class MediaStoreTrashRestorationService(
             }
             when (outcome) {
                 ConsentOutcome.Granted -> {
-                    for (candidate in chunk) {
-                        results[candidate.candidateId] = record(
-                            verifyAfterRestore(candidate),
+                    for (item in chunk) {
+                        results[item.candidate.candidateId] = record(
+                            verifyAfterRestore(item),
                         )
                     }
                 }
                 ConsentOutcome.Denied -> {
-                    for (candidate in chunk) {
-                        results[candidate.candidateId] = RestoreItemResult(
-                            candidateId = candidate.candidateId,
+                    for (item in chunk) {
+                        results[item.candidate.candidateId] = RestoreItemResult(
+                            candidateId = item.candidate.candidateId,
                             status = RestorationStatus.SKIPPED,
                             failureReason = FailureReason.PERMISSION_DENIED,
                         )
                     }
                 }
                 is ConsentOutcome.Failed -> {
-                    for (candidate in chunk) {
-                        results[candidate.candidateId] = record(
+                    for (item in chunk) {
+                        results[item.candidate.candidateId] = record(
                             RestoreItemResult(
-                                candidateId = candidate.candidateId,
+                                candidateId = item.candidate.candidateId,
                                 status = RestorationStatus.FAILED,
                                 failureReason = FailureReason.IO_ERROR,
                             ),
@@ -226,71 +250,142 @@ class MediaStoreTrashRestorationService(
             candidate.locatorKind == LocatorKind.MEDIA_STORE_URI &&
             !candidate.locatorUri.isNullOrBlank()
 
-    /** Returns a failure result, or null when the item may proceed to consent. */
+    /** A candidate cleared for consent, anchored to the SHA-256 its
+     * bytes must still have after un-trash. */
+    private data class PreparedItem(
+        val candidate: RecoveryCandidate,
+        val expectedSha256: String,
+    )
+
+    private sealed interface PreRestore {
+        data class Ready(val item: PreparedItem) : PreRestore
+        data class Failed(val result: RestoreItemResult) : PreRestore
+    }
+
+    private fun failure(
+        candidate: RecoveryCandidate,
+        reason: FailureReason,
+        hashState: HashVerificationState = HashVerificationState.UNVERIFIED,
+    ): PreRestore.Failed = PreRestore.Failed(
+        RestoreItemResult(
+            candidateId = candidate.candidateId,
+            status = RestorationStatus.FAILED,
+            failureReason = reason,
+            hashVerificationState = hashState,
+        ),
+    )
+
+    /**
+     * Pre-consent revalidation against live provider state. Returns the
+     * prepared item (with its hash anchor) or the failure to record.
+     * Deferred-hash items (T-34) are fully hashed HERE, before any
+     * consent dialog: no full pre-restore hash, no un-trash.
+     */
     private fun revalidateBeforeRestore(
         candidate: RecoveryCandidate,
-    ): RestoreItemResult? {
-        val trashed = trashedStateReader.readIsTrashed(requireNotNull(candidate.locatorUri))
+    ): PreRestore {
+        val locator = requireNotNull(candidate.locatorUri)
+        val trashed = trashedStateReader.readIsTrashed(locator)
         if (trashed != 1) {
             // Already restored elsewhere, permanently purged, or unreadable.
-            return RestoreItemResult(
-                candidateId = candidate.candidateId,
-                status = RestorationStatus.FAILED,
-                failureReason = FailureReason.STALE_CANDIDATE,
-            )
+            return failure(candidate, FailureReason.STALE_CANDIDATE)
         }
-        val validation = contentValidator.validate(requireNotNull(candidate.locatorUri))
+        val validator = contentValidators(candidate.category)
+            ?: return failure(candidate, FailureReason.RESTORATION_UNAVAILABLE)
+        val validation = try {
+            validator.validate(locator)
+        } catch (e: Exception) {
+            return failure(candidate, FailureReason.IO_ERROR)
+        }
         if (!validation.isValid) {
-            return RestoreItemResult(
-                candidateId = candidate.candidateId,
-                status = RestorationStatus.FAILED,
-                failureReason = if (validation.failureReason != FailureReason.NONE) {
+            return failure(
+                candidate,
+                if (validation.failureReason != FailureReason.NONE) {
                     validation.failureReason
                 } else {
                     FailureReason.DECODE_FAILED
                 },
             )
         }
-        if (candidate.sha256 != null && validation.sha256 != candidate.sha256) {
-            return RestoreItemResult(
-                candidateId = candidate.candidateId,
-                status = RestorationStatus.FAILED,
-                failureReason = FailureReason.HASH_MISMATCH,
-            )
-        }
-        return null
-    }
-
-    /** Post-consent verification: un-trashed AND byte-identical content. */
-    private fun verifyAfterRestore(candidate: RecoveryCandidate): RestoreItemResult {
-        val trashed = trashedStateReader.readIsTrashed(requireNotNull(candidate.locatorUri))
-        if (trashed != 0) {
-            return RestoreItemResult(
-                candidateId = candidate.candidateId,
-                status = RestorationStatus.FAILED,
-                failureReason = FailureReason.IO_ERROR,
-            )
-        }
-        val validation = contentValidator.validate(requireNotNull(candidate.locatorUri))
-        if (!validation.isValid || validation.sha256 != candidate.sha256) {
-            return RestoreItemResult(
-                candidateId = candidate.candidateId,
-                status = RestorationStatus.FAILED,
-                failureReason = if (validation.sha256 != null &&
-                    candidate.sha256 != null &&
+        val expectedSha = when {
+            candidate.sha256 != null -> {
+                if (validation.sha256 != null &&
                     validation.sha256 != candidate.sha256
                 ) {
-                    FailureReason.HASH_MISMATCH
-                } else {
-                    FailureReason.IO_ERROR
-                },
+                    return failure(
+                        candidate, FailureReason.HASH_MISMATCH,
+                        HashVerificationState.MISMATCH,
+                    )
+                }
+                candidate.sha256
+            }
+            else -> {
+                // Deferred at scan time (or hash unavailable): anchor to a
+                // full hash computed now, before consent.
+                validation.sha256 ?: restoreHasher(locator)
+                    ?: return failure(
+                        candidate, FailureReason.IO_ERROR,
+                        HashVerificationState.NOT_AVAILABLE,
+                    )
+            }
+        }
+        return PreRestore.Ready(PreparedItem(candidate, expectedSha))
+    }
+
+    /**
+     * Post-consent verification: un-trashed AND byte-identical to the
+     * pre-restore anchor. The post hash comes from the category
+     * validator when it hashed in this pass, else from a full
+     * restore-time stream hash (deferred large media).
+     */
+    private fun verifyAfterRestore(item: PreparedItem): RestoreItemResult {
+        val candidate = item.candidate
+        val locator = requireNotNull(candidate.locatorUri)
+        fun failed(reason: FailureReason, hashState: HashVerificationState) =
+            RestoreItemResult(
+                candidateId = candidate.candidateId,
+                status = RestorationStatus.FAILED,
+                failureReason = reason,
+                hashVerificationState = hashState,
             )
+        val trashed = trashedStateReader.readIsTrashed(locator)
+        if (trashed != 0) {
+            return failed(FailureReason.IO_ERROR, HashVerificationState.UNVERIFIED)
+        }
+        val validator = contentValidators(candidate.category)
+            ?: return failed(
+                FailureReason.RESTORATION_UNAVAILABLE,
+                HashVerificationState.NOT_AVAILABLE,
+            )
+        val validation = try {
+            validator.validate(locator)
+        } catch (e: Exception) {
+            return failed(FailureReason.IO_ERROR, HashVerificationState.NOT_AVAILABLE)
+        }
+        if (!validation.isValid) {
+            return failed(
+                if (validation.failureReason != FailureReason.NONE) {
+                    validation.failureReason
+                } else {
+                    FailureReason.DECODE_FAILED
+                },
+                HashVerificationState.NOT_AVAILABLE,
+            )
+        }
+        val postSha = validation.sha256 ?: restoreHasher(locator)
+            ?: return failed(
+                FailureReason.IO_ERROR,
+                HashVerificationState.NOT_AVAILABLE,
+            )
+        if (postSha != item.expectedSha256) {
+            return failed(FailureReason.HASH_MISMATCH, HashVerificationState.MISMATCH)
         }
         return RestoreItemResult(
             candidateId = candidate.candidateId,
             status = RestorationStatus.RESTORED,
             failureReason = FailureReason.NONE,
             destinationUri = candidate.locatorUri,
+            hashVerificationState = HashVerificationState.VERIFIED,
         )
     }
 

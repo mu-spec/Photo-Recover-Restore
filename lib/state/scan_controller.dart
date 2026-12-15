@@ -75,6 +75,12 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   PhotoAccessState? get photoAccess => _capabilities?.photoAccess;
 
+  /// Independent video access state (Phase 4A); null until loaded.
+  MediaAccessState? get videoAccess => _capabilities?.videoAccess;
+
+  /// Independent audio access state (Phase 4A); null until loaded.
+  MediaAccessState? get audioAccess => _capabilities?.audioAccess;
+
   bool get anySourceAvailable =>
       sources.any((s) => s.status == CapabilityStatus.available);
 
@@ -130,6 +136,41 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   final List<RecoveryCandidate> _candidates = <RecoveryCandidate>[];
   List<RecoveryCandidate> get candidates =>
       List<RecoveryCandidate>.unmodifiable(_candidates);
+
+  /// Results category filter (Phase 4A): null = show every category.
+  /// Exactly one of photo/video/audio/document/archive/other, or null.
+  FileCategory? _categoryFilter;
+  FileCategory? get categoryFilter => _categoryFilter;
+
+  void setCategoryFilter(FileCategory? filter) {
+    if (_disposed || _categoryFilter == filter) return;
+    _categoryFilter = filter;
+    notifyListeners();
+  }
+
+  /// Candidates visible under the current category filter, in scan order.
+  List<RecoveryCandidate> get visibleCandidates {
+    final filter = _categoryFilter;
+    if (filter == null) return candidates;
+    return _candidates.where((c) => c.category == filter).toList();
+  }
+
+  /// Retained candidates in one category (honest zero when none).
+  int candidateCountFor(FileCategory category) =>
+      _candidates.where((c) => c.category == category).length;
+
+  /// Selects every restorable candidate in the current filtered view.
+  void selectAllVisibleRestorable() {
+    if (_disposed) return;
+    for (final c in visibleCandidates) {
+      if (c.restorationEligibility != RestorationEligibility.ineligible &&
+          restoreResultFor(c.candidateId)?.status !=
+              RestorationStatus.restored) {
+        _selectedCandidateIds.add(c.candidateId);
+      }
+    }
+    notifyListeners();
+  }
 
   final Set<String> _candidateIds = <String>{};
 
@@ -350,6 +391,82 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     await refreshCapabilities();
   }
 
+  /// Requests the runtime permissions the given scopes need (Phase 4A):
+  /// photo/video/audio planes are asked independently in one in-context
+  /// dialog. Capabilities always refresh from the OS afterwards.
+  Future<void> requestAccessForScopes(List<ScanScope> scopes) async {
+    _clearError();
+    try {
+      await _host.requestMediaAccess(scopes);
+    } catch (e) {
+      _recordError(e);
+    }
+    await refreshCapabilities();
+  }
+
+  /// Convenience for a single-category scan entry point.
+  Future<void> requestAccessForScope(ScanScope scope) =>
+      requestAccessForScopes(<ScanScope>[scope]);
+
+  // -- audio playback (Phase 4A; user-initiated only) ---------------------------
+
+  String? _playingCandidateId;
+
+  /// Candidate currently playing, or null. Playback starts only from an
+  /// explicit Play action and stops on sheet close / replacement /
+  /// finish events / dispose — never autoplay.
+  String? get playingCandidateId => _playingCandidateId;
+  bool get isAudioPlaying => _playingCandidateId != null;
+  bool isPlayingCandidate(String candidateId) =>
+      _playingCandidateId == candidateId;
+
+  /// Plays one audio candidate's own bytes. Returns true only when the
+  /// native player actually started playback.
+  Future<bool> playAudioFor(String candidateId) async {
+    if (_disposed) return false;
+    final sessionId = _sessionId ?? _lastSessionId;
+    if (sessionId == null) return false;
+    _clearError();
+    try {
+      final started = await _host.playAudio(sessionId, candidateId);
+      if (!started) {
+        clearAudioPlaying();
+        return false;
+      }
+      _playingCandidateId = candidateId;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      clearAudioPlaying();
+      _recordError(e);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Explicit stop (details-sheet close, revoke, replacement).
+  void stopAudioPlayback() {
+    if (_playingCandidateId == null) return;
+    clearAudioPlaying();
+    try {
+      _host.stopAudioPlayback();
+    } catch (_) {
+      // Native stop is best-effort; local state is already cleared.
+    }
+    notifyListeners();
+  }
+
+  void clearAudioPlaying() {
+    _playingCandidateId = null;
+  }
+
+  @override
+  void onAudioPlaybackFinished(String reasonCode) {
+    if (_disposed || _playingCandidateId == null) return;
+    _playingCandidateId = null;
+    notifyListeners();
+  }
+
   Future<void> requestSafAccess() async {
     _clearError();
     try {
@@ -375,6 +492,8 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
         contractVersion: _capabilities!.contractVersion,
         sdkInt: _capabilities!.sdkInt,
         photoAccess: _capabilities!.photoAccess,
+        videoAccess: _capabilities!.videoAccess,
+        audioAccess: _capabilities!.audioAccess,
         mediaStoreTrashSupported: _capabilities!.mediaStoreTrashSupported,
         allFilesAccessGranted: _capabilities!.allFilesAccessGranted,
         sources: _capabilities!.sources,
@@ -398,6 +517,8 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       return false;
     }
     _clearError();
+    _playingCandidateId = null;
+    _categoryFilter = null;
     _candidates.clear();
     _candidateIds.clear();
     _progressBySource.clear();
@@ -778,6 +899,12 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   @override
   void dispose() {
     _disposed = true;
+    _playingCandidateId = null;
+    try {
+      _host.stopAudioPlayback();
+    } catch (_) {
+      // Best-effort: the native player also stops with the engine.
+    }
     _stopReconciliation();
     _previews.clear();
     _previewInFlight.clear();

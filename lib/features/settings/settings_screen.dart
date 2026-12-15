@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../components/app_components.dart';
+import '../../domain/recovery_models.dart';
 import '../../state/scan_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/design_tokens.dart';
@@ -58,7 +59,7 @@ class SettingsScreen extends StatelessWidget {
                   Text('Folder access', style: AppText.body),
                   const SizedBox(height: 2),
                   Text(
-                    'Grant access to one folder of photos. A folder grant '
+                    'Grant access to one folder of files. A folder grant '
                     'never gives access to the whole device.',
                     style: AppText.secondary,
                   ),
@@ -77,7 +78,8 @@ class SettingsScreen extends StatelessWidget {
                   Text('Device status', style: AppText.body),
                   const SizedBox(height: 2),
                   Text(
-                    'Re-read photo permissions and storage volumes.',
+                    'Re-read photo, video and audio permissions plus '
+                    'storage volumes.',
                     style: AppText.secondary,
                   ),
                   const SizedBox(height: 10),
@@ -89,6 +91,18 @@ class SettingsScreen extends StatelessWidget {
                       color: AppColors.textSecondary,
                       onPressed:
                           c.capabilitiesLoading ? null : c.refreshCapabilities,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: SecondaryButton(
+                      label: 'Allow video & audio access',
+                      icon: Icons.lock_open_outlined,
+                      color: AppColors.textSecondary,
+                      onPressed: () => c.requestAccessForScopes(
+                        const [ScanScope.video, ScanScope.audio],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -109,7 +123,7 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(height: AppSpacing.tightGap),
             SurfacePanel(
               child: Text(
-                'Offline only · Your photos never leave this device. '
+                'Offline only · Your files never leave this device. '
                 'No account is needed.',
                 style: AppText.secondary,
               ),

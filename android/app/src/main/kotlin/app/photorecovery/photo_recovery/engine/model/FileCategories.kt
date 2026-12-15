@@ -26,7 +26,7 @@ object FileFormatRegistry {
         -> FileCategory.VIDEO
 
         FileFormat.MP3, FileFormat.WAV, FileFormat.AAC, FileFormat.M4A,
-        FileFormat.FLAC, FileFormat.OGG,
+        FileFormat.FLAC, FileFormat.OGG, FileFormat.AMR, FileFormat.AWB,
         -> FileCategory.AUDIO
 
         FileFormat.PDF, FileFormat.DOC, FileFormat.DOCX, FileFormat.XLS,
@@ -87,6 +87,32 @@ object FileFormatRegistry {
         FileFormat.AVIF,
         FileFormat.GIF,
     )
+
+    /** Video formats with a genuine structural + sampled-decode validator
+     * (Phase 4A). Classification is by parsed container/track structure,
+     * never by extension or provider MIME alone. */
+    val implementedVideoFormats: Set<FileFormat> = setOf(
+        FileFormat.MP4,
+        FileFormat.MOV,
+        FileFormat.MKV,
+        FileFormat.AVI,
+        FileFormat.WEBM,
+        FileFormat.THREE_GP,
+    )
+
+    /** Audio formats with a genuine structural + sampled-decode validator
+     * (Phase 4A), including voice-note containers (AMR/AWB) and Opus-in-Ogg
+     * (reported at container level as OGG). */
+    val implementedAudioFormats: Set<FileFormat> = setOf(
+        FileFormat.MP3,
+        FileFormat.WAV,
+        FileFormat.AAC,
+        FileFormat.M4A,
+        FileFormat.FLAC,
+        FileFormat.OGG,
+        FileFormat.AMR,
+        FileFormat.AWB,
+    )
 }
 
 /** Implemented photo formats stay in [ImageFormat] for the photo validator;
@@ -126,11 +152,13 @@ fun ScanScope.includes(category: FileCategory): Boolean = when (this) {
 
 /**
  * Which categories have a genuinely implemented recovery engine in this
- * build. Phase 3A implements photos only; video/audio land in Phase 4A and
- * documents/archives in Phase 5A. Capability/scan surfaces must report the
- * rest as unimplemented — never as scannable.
+ * build. Photos since Phase 2; video/audio E1 engines land in Phase 4A;
+ * documents/archives remain in Phase 5A. Capability/scan surfaces must
+ * report the rest as unimplemented — never as scannable.
  */
 object CategoryEngines {
-    fun isImplemented(category: FileCategory): Boolean =
-        category == FileCategory.PHOTO
+    fun isImplemented(category: FileCategory): Boolean = when (category) {
+        FileCategory.PHOTO, FileCategory.VIDEO, FileCategory.AUDIO -> true
+        FileCategory.DOCUMENT, FileCategory.ARCHIVE, FileCategory.OTHER -> false
+    }
 }

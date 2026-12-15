@@ -11,7 +11,7 @@ import 'package:meta/meta.dart' show immutable, protected, visibleForTesting;
 
 /// Regeneration (from the project root, after `flutter pub get`):
 ///   dart run pigeon --input pigeons/recovery_api.dart
-const int recoveryContractVersion = 5;
+const int recoveryContractVersion = 6;
 
 Object? _extractReplyValueOrThrow(
     List<Object?>? replyList,
@@ -119,6 +119,18 @@ enum PhotoAccessState {
   unsupported;
 }
 
+/// Per-category media access for video/audio (Phase 4A). Evaluated
+/// independently of photo access: a video grant never implies audio
+/// access. Selected access exists for video only (API 34+ shared
+/// visual-user-selected grant); audio is full-or-denied.
+enum MediaAccessState {
+  legacyFullAccess,
+  fullAccess,
+  selectedAccess,
+  denied,
+  unsupported;
+}
+
 enum CapabilityStatus {
   available,
   limited,
@@ -184,7 +196,11 @@ enum QualityClass {
 enum ExistingMediaRelationship {
   none,
   identicalActiveCopyExists,
-  isActiveMedia;
+  isActiveMedia,
+  /// The active-copy comparison could not run (deferred hash, exhausted
+  /// budget, unreadable rows). Unknown stays unknown — never reported as
+  /// "no copy in the gallery".
+  unknown;
 }
 
 enum ValidationStatus {
@@ -293,6 +309,8 @@ enum FileFormat {
   m4a,
   flac,
   ogg,
+  amr,
+  awb,
   pdf,
   doc,
   docx,
@@ -326,7 +344,8 @@ enum HashVerificationState {
   unverified,
   verified,
   mismatch,
-  notAvailable;
+  notAvailable,
+  deferred;
 }
 
 enum SourceScanStatus {
@@ -660,6 +679,8 @@ class CapabilitySnapshotDto {
     required this.contractVersion,
     required this.sdkInt,
     required this.photoAccess,
+    required this.videoAccess,
+    required this.audioAccess,
     required this.mediaStoreTrashSupported,
     required this.allFilesAccessGranted,
     required this.sources,
@@ -674,6 +695,12 @@ class CapabilitySnapshotDto {
   int sdkInt;
 
   PhotoAccessState photoAccess;
+
+  /// Independent video access state (Phase 4A).
+  MediaAccessState videoAccess;
+
+  /// Independent audio access state (Phase 4A).
+  MediaAccessState audioAccess;
 
   bool mediaStoreTrashSupported;
 
@@ -695,6 +722,8 @@ class CapabilitySnapshotDto {
       contractVersion,
       sdkInt,
       photoAccess,
+      videoAccess,
+      audioAccess,
       mediaStoreTrashSupported,
       allFilesAccessGranted,
       sources,
@@ -714,13 +743,15 @@ class CapabilitySnapshotDto {
       contractVersion: result[0]! as int,
       sdkInt: result[1]! as int,
       photoAccess: result[2]! as PhotoAccessState,
-      mediaStoreTrashSupported: result[3]! as bool,
-      allFilesAccessGranted: result[4]! as bool,
-      sources: (result[5]! as List<Object?>).cast<SourceCapabilityDto>(),
-      volumes: (result[6]! as List<Object?>).cast<VolumeInfoDto>(),
-      categoryAccess: (result[7]! as List<Object?>).cast<CategoryAccessDto>(),
-      safAccess: result[8]! as PlaneAccessDto,
-      removableAccess: result[9]! as PlaneAccessDto,
+      videoAccess: result[3]! as MediaAccessState,
+      audioAccess: result[4]! as MediaAccessState,
+      mediaStoreTrashSupported: result[5]! as bool,
+      allFilesAccessGranted: result[6]! as bool,
+      sources: (result[7]! as List<Object?>).cast<SourceCapabilityDto>(),
+      volumes: (result[8]! as List<Object?>).cast<VolumeInfoDto>(),
+      categoryAccess: (result[9]! as List<Object?>).cast<CategoryAccessDto>(),
+      safAccess: result[10]! as PlaneAccessDto,
+      removableAccess: result[11]! as PlaneAccessDto,
     );
   }
 
@@ -733,7 +764,7 @@ class CapabilitySnapshotDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(contractVersion, other.contractVersion) && _deepEquals(sdkInt, other.sdkInt) && _deepEquals(photoAccess, other.photoAccess) && _deepEquals(mediaStoreTrashSupported, other.mediaStoreTrashSupported) && _deepEquals(allFilesAccessGranted, other.allFilesAccessGranted) && _deepEquals(sources, other.sources) && _deepEquals(volumes, other.volumes) && _deepEquals(categoryAccess, other.categoryAccess) && _deepEquals(safAccess, other.safAccess) && _deepEquals(removableAccess, other.removableAccess);
+    return _deepEquals(contractVersion, other.contractVersion) && _deepEquals(sdkInt, other.sdkInt) && _deepEquals(photoAccess, other.photoAccess) && _deepEquals(videoAccess, other.videoAccess) && _deepEquals(audioAccess, other.audioAccess) && _deepEquals(mediaStoreTrashSupported, other.mediaStoreTrashSupported) && _deepEquals(allFilesAccessGranted, other.allFilesAccessGranted) && _deepEquals(sources, other.sources) && _deepEquals(volumes, other.volumes) && _deepEquals(categoryAccess, other.categoryAccess) && _deepEquals(safAccess, other.safAccess) && _deepEquals(removableAccess, other.removableAccess);
   }
 
   @override
@@ -742,23 +773,31 @@ class CapabilitySnapshotDto {
 
   @override
   String toString() {
-    return 'CapabilitySnapshotDto(contractVersion: $contractVersion, sdkInt: $sdkInt, photoAccess: $photoAccess, mediaStoreTrashSupported: $mediaStoreTrashSupported, allFilesAccessGranted: $allFilesAccessGranted, sources: $sources, volumes: $volumes, categoryAccess: $categoryAccess, safAccess: $safAccess, removableAccess: $removableAccess)';
+    return 'CapabilitySnapshotDto(contractVersion: $contractVersion, sdkInt: $sdkInt, photoAccess: $photoAccess, videoAccess: $videoAccess, audioAccess: $audioAccess, mediaStoreTrashSupported: $mediaStoreTrashSupported, allFilesAccessGranted: $allFilesAccessGranted, sources: $sources, volumes: $volumes, categoryAccess: $categoryAccess, safAccess: $safAccess, removableAccess: $removableAccess)';
   }
 }
 
 class PermissionResultDto {
   PermissionResultDto({
     required this.photoAccess,
+    required this.videoAccess,
+    required this.audioAccess,
     required this.fullAccessGranted,
   });
 
   PhotoAccessState photoAccess;
+
+  MediaAccessState videoAccess;
+
+  MediaAccessState audioAccess;
 
   bool fullAccessGranted;
 
   List<Object?> _toList() {
     return <Object?>[
       photoAccess,
+      videoAccess,
+      audioAccess,
       fullAccessGranted,
     ];
   }
@@ -770,7 +809,9 @@ class PermissionResultDto {
     result as List<Object?>;
     return PermissionResultDto(
       photoAccess: result[0]! as PhotoAccessState,
-      fullAccessGranted: result[1]! as bool,
+      videoAccess: result[1]! as MediaAccessState,
+      audioAccess: result[2]! as MediaAccessState,
+      fullAccessGranted: result[3]! as bool,
     );
   }
 
@@ -783,7 +824,7 @@ class PermissionResultDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(photoAccess, other.photoAccess) && _deepEquals(fullAccessGranted, other.fullAccessGranted);
+    return _deepEquals(photoAccess, other.photoAccess) && _deepEquals(videoAccess, other.videoAccess) && _deepEquals(audioAccess, other.audioAccess) && _deepEquals(fullAccessGranted, other.fullAccessGranted);
   }
 
   @override
@@ -792,7 +833,7 @@ class PermissionResultDto {
 
   @override
   String toString() {
-    return 'PermissionResultDto(photoAccess: $photoAccess, fullAccessGranted: $fullAccessGranted)';
+    return 'PermissionResultDto(photoAccess: $photoAccess, videoAccess: $videoAccess, audioAccess: $audioAccess, fullAccessGranted: $fullAccessGranted)';
   }
 }
 
@@ -1430,6 +1471,7 @@ class SourceOutcomeDto {
     required this.embeddedThumbnailsValidated,
     required this.activeComparisonBudgetExhausted,
     required this.budgetLimitEvents,
+    required this.deferredHashCount,
   });
 
   String sessionId;
@@ -1516,6 +1558,10 @@ class SourceOutcomeDto {
   /// Hard budget stops (container bytes, attempts, traversal) hit.
   int budgetLimitEvents;
 
+  /// Candidates published with a deferred (T-34) hash state — full
+  /// hash verified at restore time, never presented as verified.
+  int deferredHashCount;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1548,6 +1594,7 @@ class SourceOutcomeDto {
       embeddedThumbnailsValidated,
       activeComparisonBudgetExhausted,
       budgetLimitEvents,
+      deferredHashCount,
     ];
   }
 
@@ -1587,6 +1634,7 @@ class SourceOutcomeDto {
       embeddedThumbnailsValidated: result[27]! as int,
       activeComparisonBudgetExhausted: result[28]! as int,
       budgetLimitEvents: result[29]! as int,
+      deferredHashCount: result[30]! as int,
     );
   }
 
@@ -1599,7 +1647,7 @@ class SourceOutcomeDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(status, other.status) && _deepEquals(candidatesEmitted, other.candidatesEmitted) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(status, other.status) && _deepEquals(candidatesEmitted, other.candidatesEmitted) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents) && _deepEquals(deferredHashCount, other.deferredHashCount);
   }
 
   @override
@@ -1608,7 +1656,7 @@ class SourceOutcomeDto {
 
   @override
   String toString() {
-    return 'SourceOutcomeDto(sessionId: $sessionId, sourceId: $sourceId, status: $status, candidatesEmitted: $candidatesEmitted, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents)';
+    return 'SourceOutcomeDto(sessionId: $sessionId, sourceId: $sourceId, status: $status, candidatesEmitted: $candidatesEmitted, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents, deferredHashCount: $deferredHashCount)';
   }
 }
 
@@ -1648,6 +1696,8 @@ class ScanTerminatedDto {
     required this.embeddedThumbnailsValidated,
     required this.activeComparisonBudgetExhausted,
     required this.budgetLimitEvents,
+    required this.deferredHashCount,
+    required this.verifiedHashCount,
   });
 
   String sessionId;
@@ -1732,6 +1782,10 @@ class ScanTerminatedDto {
   /// Hard budget stops (container bytes, attempts, traversal) hit.
   int budgetLimitEvents;
 
+  int deferredHashCount;
+
+  int verifiedHashCount;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1768,6 +1822,8 @@ class ScanTerminatedDto {
       embeddedThumbnailsValidated,
       activeComparisonBudgetExhausted,
       budgetLimitEvents,
+      deferredHashCount,
+      verifiedHashCount,
     ];
   }
 
@@ -1811,6 +1867,8 @@ class ScanTerminatedDto {
       embeddedThumbnailsValidated: result[31]! as int,
       activeComparisonBudgetExhausted: result[32]! as int,
       budgetLimitEvents: result[33]! as int,
+      deferredHashCount: result[34]! as int,
+      verifiedHashCount: result[35]! as int,
     );
   }
 
@@ -1823,7 +1881,7 @@ class ScanTerminatedDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents) && _deepEquals(deferredHashCount, other.deferredHashCount) && _deepEquals(verifiedHashCount, other.verifiedHashCount);
   }
 
   @override
@@ -1832,7 +1890,7 @@ class ScanTerminatedDto {
 
   @override
   String toString() {
-    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents)';
+    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents, deferredHashCount: $deferredHashCount, verifiedHashCount: $verifiedHashCount)';
   }
 }
 
@@ -1876,6 +1934,8 @@ class DiagnosticsDto {
     required this.embeddedThumbnailsValidated,
     required this.activeComparisonBudgetExhausted,
     required this.budgetLimitEvents,
+    required this.deferredHashCount,
+    required this.verifiedHashCount,
   });
 
   String sessionId;
@@ -1977,6 +2037,10 @@ class DiagnosticsDto {
   /// Hard budget stops (container bytes, attempts, traversal) hit.
   int budgetLimitEvents;
 
+  int deferredHashCount;
+
+  int verifiedHashCount;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -2017,6 +2081,8 @@ class DiagnosticsDto {
       embeddedThumbnailsValidated,
       activeComparisonBudgetExhausted,
       budgetLimitEvents,
+      deferredHashCount,
+      verifiedHashCount,
     ];
   }
 
@@ -2064,6 +2130,8 @@ class DiagnosticsDto {
       embeddedThumbnailsValidated: result[35]! as int,
       activeComparisonBudgetExhausted: result[36]! as int,
       budgetLimitEvents: result[37]! as int,
+      deferredHashCount: result[38]! as int,
+      verifiedHashCount: result[39]! as int,
     );
   }
 
@@ -2076,7 +2144,7 @@ class DiagnosticsDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents) && _deepEquals(deferredHashCount, other.deferredHashCount) && _deepEquals(verifiedHashCount, other.verifiedHashCount);
   }
 
   @override
@@ -2085,7 +2153,7 @@ class DiagnosticsDto {
 
   @override
   String toString() {
-    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents)';
+    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents, deferredHashCount: $deferredHashCount, verifiedHashCount: $verifiedHashCount)';
   }
 }
 
@@ -2210,6 +2278,7 @@ class RestoreItemResultDto {
     required this.status,
     required this.failureReason,
     this.destinationUri,
+    required this.hashVerificationState,
   });
 
   String candidateId;
@@ -2220,12 +2289,17 @@ class RestoreItemResultDto {
 
   String? destinationUri;
 
+  /// Hash state for this item. RESTORED always VERIFIED (deferred-hash
+  /// media is fully hashed + re-verified at restore time, Phase 4A).
+  HashVerificationState hashVerificationState;
+
   List<Object?> _toList() {
     return <Object?>[
       candidateId,
       status,
       failureReason,
       destinationUri,
+      hashVerificationState,
     ];
   }
 
@@ -2239,6 +2313,7 @@ class RestoreItemResultDto {
       status: result[1]! as RestorationStatus,
       failureReason: result[2]! as FailureReason,
       destinationUri: result[3] as String?,
+      hashVerificationState: result[4]! as HashVerificationState,
     );
   }
 
@@ -2251,7 +2326,7 @@ class RestoreItemResultDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(candidateId, other.candidateId) && _deepEquals(status, other.status) && _deepEquals(failureReason, other.failureReason) && _deepEquals(destinationUri, other.destinationUri);
+    return _deepEquals(candidateId, other.candidateId) && _deepEquals(status, other.status) && _deepEquals(failureReason, other.failureReason) && _deepEquals(destinationUri, other.destinationUri) && _deepEquals(hashVerificationState, other.hashVerificationState);
   }
 
   @override
@@ -2260,7 +2335,7 @@ class RestoreItemResultDto {
 
   @override
   String toString() {
-    return 'RestoreItemResultDto(candidateId: $candidateId, status: $status, failureReason: $failureReason, destinationUri: $destinationUri)';
+    return 'RestoreItemResultDto(candidateId: $candidateId, status: $status, failureReason: $failureReason, destinationUri: $destinationUri, hashVerificationState: $hashVerificationState)';
   }
 }
 
@@ -2335,131 +2410,134 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is PhotoAccessState) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    }    else if (value is CapabilityStatus) {
+    }    else if (value is MediaAccessState) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    }    else if (value is AccessPlane) {
+    }    else if (value is CapabilityStatus) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    }    else if (value is VolumeState) {
+    }    else if (value is AccessPlane) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    }    else if (value is SourceDomain) {
+    }    else if (value is VolumeState) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    }    else if (value is RecoveryClass) {
+    }    else if (value is SourceDomain) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    }    else if (value is EvidenceTier) {
+    }    else if (value is RecoveryClass) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    }    else if (value is QualityClass) {
+    }    else if (value is EvidenceTier) {
       buffer.putUint8(136);
       writeValue(buffer, value.index);
-    }    else if (value is ExistingMediaRelationship) {
+    }    else if (value is QualityClass) {
       buffer.putUint8(137);
       writeValue(buffer, value.index);
-    }    else if (value is ValidationStatus) {
+    }    else if (value is ExistingMediaRelationship) {
       buffer.putUint8(138);
       writeValue(buffer, value.index);
-    }    else if (value is CandidateAccessibility) {
+    }    else if (value is ValidationStatus) {
       buffer.putUint8(139);
       writeValue(buffer, value.index);
-    }    else if (value is RestorationEligibility) {
+    }    else if (value is CandidateAccessibility) {
       buffer.putUint8(140);
       writeValue(buffer, value.index);
-    }    else if (value is RestorationStatus) {
+    }    else if (value is RestorationEligibility) {
       buffer.putUint8(141);
       writeValue(buffer, value.index);
-    }    else if (value is FailureReason) {
+    }    else if (value is RestorationStatus) {
       buffer.putUint8(142);
       writeValue(buffer, value.index);
-    }    else if (value is ImageFormat) {
+    }    else if (value is FailureReason) {
       buffer.putUint8(143);
       writeValue(buffer, value.index);
-    }    else if (value is LocatorKind) {
+    }    else if (value is ImageFormat) {
       buffer.putUint8(144);
       writeValue(buffer, value.index);
-    }    else if (value is ScanTerminalState) {
+    }    else if (value is LocatorKind) {
       buffer.putUint8(145);
       writeValue(buffer, value.index);
-    }    else if (value is FileCategory) {
+    }    else if (value is ScanTerminalState) {
       buffer.putUint8(146);
       writeValue(buffer, value.index);
-    }    else if (value is FileFormat) {
+    }    else if (value is FileCategory) {
       buffer.putUint8(147);
       writeValue(buffer, value.index);
-    }    else if (value is ScanScope) {
+    }    else if (value is FileFormat) {
       buffer.putUint8(148);
       writeValue(buffer, value.index);
-    }    else if (value is HashVerificationState) {
+    }    else if (value is ScanScope) {
       buffer.putUint8(149);
       writeValue(buffer, value.index);
-    }    else if (value is SourceScanStatus) {
+    }    else if (value is HashVerificationState) {
       buffer.putUint8(150);
       writeValue(buffer, value.index);
-    }    else if (value is SourceCapabilityDto) {
+    }    else if (value is SourceScanStatus) {
       buffer.putUint8(151);
-      writeValue(buffer, value.encode());
-    }    else if (value is VolumeInfoDto) {
+      writeValue(buffer, value.index);
+    }    else if (value is SourceCapabilityDto) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    }    else if (value is CategoryAccessDto) {
+    }    else if (value is VolumeInfoDto) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    }    else if (value is PlaneAccessDto) {
+    }    else if (value is CategoryAccessDto) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    }    else if (value is CategoryCountDto) {
+    }    else if (value is PlaneAccessDto) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    }    else if (value is CapabilitySnapshotDto) {
+    }    else if (value is CategoryCountDto) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    }    else if (value is PermissionResultDto) {
+    }    else if (value is CapabilitySnapshotDto) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    }    else if (value is SafGrantDto) {
+    }    else if (value is PermissionResultDto) {
       buffer.putUint8(158);
       writeValue(buffer, value.encode());
-    }    else if (value is SafRequestResultDto) {
+    }    else if (value is SafGrantDto) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
-    }    else if (value is ScanRequestDto) {
+    }    else if (value is SafRequestResultDto) {
       buffer.putUint8(160);
       writeValue(buffer, value.encode());
-    }    else if (value is CandidateDto) {
+    }    else if (value is ScanRequestDto) {
       buffer.putUint8(161);
       writeValue(buffer, value.encode());
-    }    else if (value is CandidatePreviewDto) {
+    }    else if (value is CandidateDto) {
       buffer.putUint8(162);
       writeValue(buffer, value.encode());
-    }    else if (value is ScanProgressDto) {
+    }    else if (value is CandidatePreviewDto) {
       buffer.putUint8(163);
       writeValue(buffer, value.encode());
-    }    else if (value is CandidateBatchDto) {
+    }    else if (value is ScanProgressDto) {
       buffer.putUint8(164);
       writeValue(buffer, value.encode());
-    }    else if (value is SourceOutcomeDto) {
+    }    else if (value is CandidateBatchDto) {
       buffer.putUint8(165);
       writeValue(buffer, value.encode());
-    }    else if (value is ScanTerminatedDto) {
+    }    else if (value is SourceOutcomeDto) {
       buffer.putUint8(166);
       writeValue(buffer, value.encode());
-    }    else if (value is DiagnosticsDto) {
+    }    else if (value is ScanTerminatedDto) {
       buffer.putUint8(167);
       writeValue(buffer, value.encode());
-    }    else if (value is CandidatePageDto) {
+    }    else if (value is DiagnosticsDto) {
       buffer.putUint8(168);
       writeValue(buffer, value.encode());
-    }    else if (value is RestoreRequestDto) {
+    }    else if (value is CandidatePageDto) {
       buffer.putUint8(169);
       writeValue(buffer, value.encode());
-    }    else if (value is RestoreItemResultDto) {
+    }    else if (value is RestoreRequestDto) {
       buffer.putUint8(170);
       writeValue(buffer, value.encode());
-    }    else if (value is RestoreReportDto) {
+    }    else if (value is RestoreItemResultDto) {
       buffer.putUint8(171);
+      writeValue(buffer, value.encode());
+    }    else if (value is RestoreReportDto) {
+      buffer.putUint8(172);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -2474,108 +2552,111 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : PhotoAccessState.values[value];
       case 130:
         final value = readValue(buffer) as int?;
-        return value == null ? null : CapabilityStatus.values[value];
+        return value == null ? null : MediaAccessState.values[value];
       case 131:
         final value = readValue(buffer) as int?;
-        return value == null ? null : AccessPlane.values[value];
+        return value == null ? null : CapabilityStatus.values[value];
       case 132:
         final value = readValue(buffer) as int?;
-        return value == null ? null : VolumeState.values[value];
+        return value == null ? null : AccessPlane.values[value];
       case 133:
         final value = readValue(buffer) as int?;
-        return value == null ? null : SourceDomain.values[value];
+        return value == null ? null : VolumeState.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RecoveryClass.values[value];
+        return value == null ? null : SourceDomain.values[value];
       case 135:
         final value = readValue(buffer) as int?;
-        return value == null ? null : EvidenceTier.values[value];
+        return value == null ? null : RecoveryClass.values[value];
       case 136:
         final value = readValue(buffer) as int?;
-        return value == null ? null : QualityClass.values[value];
+        return value == null ? null : EvidenceTier.values[value];
       case 137:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ExistingMediaRelationship.values[value];
+        return value == null ? null : QualityClass.values[value];
       case 138:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ValidationStatus.values[value];
+        return value == null ? null : ExistingMediaRelationship.values[value];
       case 139:
         final value = readValue(buffer) as int?;
-        return value == null ? null : CandidateAccessibility.values[value];
+        return value == null ? null : ValidationStatus.values[value];
       case 140:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RestorationEligibility.values[value];
+        return value == null ? null : CandidateAccessibility.values[value];
       case 141:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RestorationStatus.values[value];
+        return value == null ? null : RestorationEligibility.values[value];
       case 142:
         final value = readValue(buffer) as int?;
-        return value == null ? null : FailureReason.values[value];
+        return value == null ? null : RestorationStatus.values[value];
       case 143:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ImageFormat.values[value];
+        return value == null ? null : FailureReason.values[value];
       case 144:
         final value = readValue(buffer) as int?;
-        return value == null ? null : LocatorKind.values[value];
+        return value == null ? null : ImageFormat.values[value];
       case 145:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ScanTerminalState.values[value];
+        return value == null ? null : LocatorKind.values[value];
       case 146:
         final value = readValue(buffer) as int?;
-        return value == null ? null : FileCategory.values[value];
+        return value == null ? null : ScanTerminalState.values[value];
       case 147:
         final value = readValue(buffer) as int?;
-        return value == null ? null : FileFormat.values[value];
+        return value == null ? null : FileCategory.values[value];
       case 148:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ScanScope.values[value];
+        return value == null ? null : FileFormat.values[value];
       case 149:
         final value = readValue(buffer) as int?;
-        return value == null ? null : HashVerificationState.values[value];
+        return value == null ? null : ScanScope.values[value];
       case 150:
         final value = readValue(buffer) as int?;
-        return value == null ? null : SourceScanStatus.values[value];
+        return value == null ? null : HashVerificationState.values[value];
       case 151:
-        return SourceCapabilityDto.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : SourceScanStatus.values[value];
       case 152:
-        return VolumeInfoDto.decode(readValue(buffer)!);
+        return SourceCapabilityDto.decode(readValue(buffer)!);
       case 153:
-        return CategoryAccessDto.decode(readValue(buffer)!);
+        return VolumeInfoDto.decode(readValue(buffer)!);
       case 154:
-        return PlaneAccessDto.decode(readValue(buffer)!);
+        return CategoryAccessDto.decode(readValue(buffer)!);
       case 155:
-        return CategoryCountDto.decode(readValue(buffer)!);
+        return PlaneAccessDto.decode(readValue(buffer)!);
       case 156:
-        return CapabilitySnapshotDto.decode(readValue(buffer)!);
+        return CategoryCountDto.decode(readValue(buffer)!);
       case 157:
-        return PermissionResultDto.decode(readValue(buffer)!);
+        return CapabilitySnapshotDto.decode(readValue(buffer)!);
       case 158:
-        return SafGrantDto.decode(readValue(buffer)!);
+        return PermissionResultDto.decode(readValue(buffer)!);
       case 159:
-        return SafRequestResultDto.decode(readValue(buffer)!);
+        return SafGrantDto.decode(readValue(buffer)!);
       case 160:
-        return ScanRequestDto.decode(readValue(buffer)!);
+        return SafRequestResultDto.decode(readValue(buffer)!);
       case 161:
-        return CandidateDto.decode(readValue(buffer)!);
+        return ScanRequestDto.decode(readValue(buffer)!);
       case 162:
-        return CandidatePreviewDto.decode(readValue(buffer)!);
+        return CandidateDto.decode(readValue(buffer)!);
       case 163:
-        return ScanProgressDto.decode(readValue(buffer)!);
+        return CandidatePreviewDto.decode(readValue(buffer)!);
       case 164:
-        return CandidateBatchDto.decode(readValue(buffer)!);
+        return ScanProgressDto.decode(readValue(buffer)!);
       case 165:
-        return SourceOutcomeDto.decode(readValue(buffer)!);
+        return CandidateBatchDto.decode(readValue(buffer)!);
       case 166:
-        return ScanTerminatedDto.decode(readValue(buffer)!);
+        return SourceOutcomeDto.decode(readValue(buffer)!);
       case 167:
-        return DiagnosticsDto.decode(readValue(buffer)!);
+        return ScanTerminatedDto.decode(readValue(buffer)!);
       case 168:
-        return CandidatePageDto.decode(readValue(buffer)!);
+        return DiagnosticsDto.decode(readValue(buffer)!);
       case 169:
-        return RestoreRequestDto.decode(readValue(buffer)!);
+        return CandidatePageDto.decode(readValue(buffer)!);
       case 170:
-        return RestoreItemResultDto.decode(readValue(buffer)!);
+        return RestoreRequestDto.decode(readValue(buffer)!);
       case 171:
+        return RestoreItemResultDto.decode(readValue(buffer)!);
+      case 172:
         return RestoreReportDto.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -2638,6 +2719,69 @@ class RecoveryHostApi {
     )
     ;
     return pigeonVar_replyValue! as PermissionResultDto;
+  }
+
+  /// Category-scoped runtime permission request (Phase 4A): asks for the
+  /// media permissions the given scopes need (photo/video/audio planes
+  /// independently; API 34+ includes the shared selected-media grant for
+  /// photo/video). Suspends until the user answers, then returns the
+  /// recomputed per-category states.
+  Future<PermissionResultDto> requestMediaAccess(List<ScanScope> scopes) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photo_recovery.RecoveryHostApi.requestMediaAccess$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scopes]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as PermissionResultDto;
+  }
+
+  /// Genuine user-initiated playback of one audio candidate's own bytes
+  /// (Phase 4A). Returns true only when playback actually started;
+  /// completion/stop/unavailability arrive via onAudioPlaybackFinished.
+  /// Never autoplay: this is only called from an explicit Play action.
+  Future<bool> playAudio(String sessionId, String candidateId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photo_recovery.RecoveryHostApi.playAudio$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sessionId, candidateId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Stops any in-flight candidate playback and releases the player.
+  Future<void> stopAudioPlayback() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photo_recovery.RecoveryHostApi.stopAudioPlayback$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
   }
 
   Future<List<VolumeInfoDto>> getStorageVolumes() async {
@@ -2831,6 +2975,11 @@ abstract class RecoveryEventApi {
 
   void onScanTerminated(ScanTerminatedDto event);
 
+  /// Audio playback finished (Phase 4A): reasonCode is one of
+  /// completed / stopped / unavailable / error (machine-readable, never
+  /// a path). The UI clears its playing state on any of these.
+  void onAudioPlaybackFinished(String reasonCode);
+
   static void setUp(RecoveryEventApi? api, {
     BinaryMessenger? binaryMessenger,
     String messageChannelSuffix = '',
@@ -2912,6 +3061,27 @@ abstract class RecoveryEventApi {
           final ScanTerminatedDto arg_event = args[0]! as ScanTerminatedDto;
           try {
             api.onScanTerminated(arg_event);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.photo_recovery.RecoveryEventApi.onAudioPlaybackFinished$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_reasonCode = args[0]! as String;
+          try {
+            api.onAudioPlaybackFinished(arg_reasonCode);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

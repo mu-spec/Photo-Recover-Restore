@@ -4,6 +4,7 @@ import app.photorecovery.photo_recovery.engine.model.FailureReason
 import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.FileFormat
 import app.photorecovery.photo_recovery.engine.model.FileFormatRegistry
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.toFileFormat
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
 
@@ -35,6 +36,21 @@ data class ContentValidationResult(
     /** Measured page count for documents; null when not measured. */
     val pageCount: Int? = null,
     val sha256: String? = null,
+    /**
+     * Hash state of [sha256] (Phase 4A, T-34): VERIFIED when a full
+     * in-scan SHA-256 was computed; DEFERRED when the lazy-hash policy
+     * skipped in-scan hashing for large media (sha256 is then null and
+     * the full hash is computed + verified at restore time); NOT_AVAILABLE
+     * when hashing could not run. A deferred result is never VERIFIED.
+     */
+    val hashVerificationState: HashVerificationState =
+        HashVerificationState.UNVERIFIED,
+    /**
+     * True when the validator's sampled-decode probe genuinely decoded a
+     * representative frame (video). Drives honest preview availability:
+     * no decoded frame at validation time means no preview claim.
+     */
+    val sampledFrameDecoded: Boolean = false,
 ) {
     val isValid: Boolean get() = status == ValidationStatus.VALID
 }
@@ -115,6 +131,14 @@ class ImageContentValidatorAdapter(
             heightPx = result.heightPx,
             sizeBytes = result.sizeBytes,
             sha256 = result.sha256,
+            // The photo validator always streams a full SHA-256 when it
+            // produces one; items it cannot read report NOT_AVAILABLE.
+            hashVerificationState = if (result.sha256 != null) {
+                HashVerificationState.VERIFIED
+            } else {
+                HashVerificationState.NOT_AVAILABLE
+            },
+            sampledFrameDecoded = result.isValid,
         )
     }
 }

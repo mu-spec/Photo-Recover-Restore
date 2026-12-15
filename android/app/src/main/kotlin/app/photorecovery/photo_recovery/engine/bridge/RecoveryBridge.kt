@@ -1,11 +1,13 @@
 package app.photorecovery.photo_recovery.engine.bridge
 
 import app.photorecovery.photo_recovery.engine.RecoveryEngine
+import app.photorecovery.photo_recovery.engine.capability.PermissionStates
 import app.photorecovery.photo_recovery.engine.capability.PhotoAccessDecider
 import app.photorecovery.photo_recovery.engine.capability.SafRequestOutcome
 import app.photorecovery.photo_recovery.engine.coordinator.ScanEventListener
 import app.photorecovery.photo_recovery.engine.coordinator.StartScanResult
 import app.photorecovery.photo_recovery.engine.model.CandidateBatchEvent
+import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.ScanProgressEvent
 import app.photorecovery.photo_recovery.engine.model.ScanTerminatedEvent
 import app.photorecovery.photo_recovery.engine.model.SourceFinishedEvent
@@ -13,8 +15,11 @@ import app.photorecovery.photo_recovery.engine.restore.RestoreRequest
 import io.flutter.plugin.common.BinaryMessenger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -36,12 +41,63 @@ class RecoveryHostApiImpl(
         engine.capabilityResolver.snapshot().toDto()
 
     override suspend fun requestPhotoAccess(): PermissionResultDto {
-        val state = engine.permissionManager.requestPhotoAccess()
-        return PermissionResultDto(
-            photoAccess = state.toDto(),
-            fullAccessGranted = PhotoAccessDecider.hasFullAccess(state),
+        val states = engine.permissionManager.requestCategoryAccess(
+            setOf(FileCategory.PHOTO),
         )
+        return permissionResultDto(states)
     }
+
+    override suspend fun requestMediaAccess(
+        scopes: List<ScanScope>,
+    ): PermissionResultDto {
+        // Category-scoped request (Phase 4A): each media plane is asked
+        // independently; DOCUMENT/OTHER scopes need no runtime permission
+        // and contribute none. ALL asks for every media plane in one
+        // in-context dialog.
+        val categories = scopes.flatMap { scope ->
+            when (scope) {
+                ScanScope.ALL -> listOf(
+                    FileCategory.PHOTO,
+                    FileCategory.VIDEO,
+                    FileCategory.AUDIO,
+                )
+                ScanScope.PHOTO -> listOf(FileCategory.PHOTO)
+                ScanScope.VIDEO -> listOf(FileCategory.VIDEO)
+                ScanScope.AUDIO -> listOf(FileCategory.AUDIO)
+                ScanScope.DOCUMENT, ScanScope.OTHER -> emptyList()
+            }
+        }.toSet()
+        val states = engine.permissionManager.requestCategoryAccess(categories)
+        return permissionResultDto(states)
+    }
+
+    override suspend fun playAudio(
+        sessionId: String,
+        candidateId: String,
+    ): Boolean {
+        val candidate = engine.candidateStore.find(sessionId, candidateId)
+            ?: return false
+        if (candidate.category != FileCategory.AUDIO) return false
+        val locator = candidate.locatorUri ?: candidate.hostLocatorUri
+            ?: return false
+        // MediaPlayer prepare/setDataSource is blocking work; keep it off
+        // the caller's thread. True only when playback genuinely started.
+        return withContext(Dispatchers.IO) {
+            engine.audioPlayer.play(locator)
+        }
+    }
+
+    override fun stopAudioPlayback() {
+        engine.audioPlayer.stop()
+    }
+
+    private fun permissionResultDto(states: PermissionStates): PermissionResultDto =
+        PermissionResultDto(
+            photoAccess = states.photo.toDto(),
+            videoAccess = states.video.toDto(),
+            audioAccess = states.audio.toDto(),
+            fullAccessGranted = PhotoAccessDecider.hasFullAccess(states.photo),
+        )
 
     override fun getStorageVolumes(): List<VolumeInfoDto> =
         engine.volumeProvider.listVolumes().map { it.toDto() }
@@ -184,6 +240,16 @@ class RecoveryEventBridge(
 
     private val flutterApi = RecoveryEventApi(binaryMessenger)
 
+    /**
+     * Bridge-owned scope for fire-and-forget audio-finish dispatch.
+     * MediaPlayer callbacks arrive on player threads outside any scan
+     * coroutine, so they launch here; the bridge instance lives for the
+     * app/process lifetime (created once in MainActivity), and each
+     * delivery still serialises through [deliveryMutex] on the main
+     * dispatcher with its ack timeout.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val deliveryMutex = Mutex()
 
     override suspend fun onProgress(event: ScanProgressEvent): Boolean {
@@ -207,6 +273,21 @@ class RecoveryEventBridge(
     override suspend fun onTerminated(event: ScanTerminatedEvent): Boolean {
         val dto = event.toDto()
         return deliverOnMain { flutterApi.onScanTerminated(dto) }
+    }
+
+    /** Phase 4A audio playback completion notification. */
+    suspend fun notifyAudioPlaybackFinished(reasonCode: String): Boolean =
+        deliverOnMain { flutterApi.onAudioPlaybackFinished(reasonCode) }
+
+    /**
+     * Fire-and-forget dispatch for playback callbacks that originate
+     * outside a coroutine (MediaPlayer listener threads). Delivery still
+     * goes through the serialised main-thread path with its ack timeout;
+     * a lost notification only risks a stale Play label, which the next
+     * explicit user action (Play/Stop/close) reconciles.
+     */
+    fun dispatchAudioPlaybackFinished(reasonCode: String) {
+        scope.launch { notifyAudioPlaybackFinished(reasonCode) }
     }
 
     /**

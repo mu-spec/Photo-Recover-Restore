@@ -22,6 +22,7 @@ import app.photorecovery.photo_recovery.engine.model.HashVerificationState as Na
 import app.photorecovery.photo_recovery.engine.model.PlaneAccess
 import app.photorecovery.photo_recovery.engine.model.ScanScope as NativeScanScope
 import app.photorecovery.photo_recovery.engine.model.PhotoAccessState as NativePhotoAccessState
+import app.photorecovery.photo_recovery.engine.model.MediaAccessState as NativeMediaAccessState
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus as NativeCapabilityStatus
 import app.photorecovery.photo_recovery.engine.model.AccessPlane as NativeAccessPlane
 import app.photorecovery.photo_recovery.engine.model.VolumeState as NativeVolumeState
@@ -48,6 +49,14 @@ internal fun NativePhotoAccessState.toDto(): PhotoAccessState = when (this) {
     NativePhotoAccessState.SELECTED_ACCESS -> PhotoAccessState.SELECTED_ACCESS
     NativePhotoAccessState.DENIED -> PhotoAccessState.DENIED
     NativePhotoAccessState.UNSUPPORTED -> PhotoAccessState.UNSUPPORTED
+}
+
+internal fun NativeMediaAccessState.toDto(): MediaAccessState = when (this) {
+    NativeMediaAccessState.LEGACY_FULL_ACCESS -> MediaAccessState.LEGACY_FULL_ACCESS
+    NativeMediaAccessState.FULL_ACCESS -> MediaAccessState.FULL_ACCESS
+    NativeMediaAccessState.SELECTED_ACCESS -> MediaAccessState.SELECTED_ACCESS
+    NativeMediaAccessState.DENIED -> MediaAccessState.DENIED
+    NativeMediaAccessState.UNSUPPORTED -> MediaAccessState.UNSUPPORTED
 }
 
 internal fun NativeCapabilityStatus.toDto(): CapabilityStatus = when (this) {
@@ -112,6 +121,7 @@ internal fun NativeExistingMediaRelationship.toDto(): ExistingMediaRelationship 
     NativeExistingMediaRelationship.NONE -> ExistingMediaRelationship.NONE
     NativeExistingMediaRelationship.IDENTICAL_ACTIVE_COPY_EXISTS -> ExistingMediaRelationship.IDENTICAL_ACTIVE_COPY_EXISTS
     NativeExistingMediaRelationship.IS_ACTIVE_MEDIA -> ExistingMediaRelationship.IS_ACTIVE_MEDIA
+    NativeExistingMediaRelationship.UNKNOWN -> ExistingMediaRelationship.UNKNOWN
 }
 
 internal fun NativeValidationStatus.toDto(): ValidationStatus = when (this) {
@@ -214,6 +224,8 @@ internal fun NativeFileFormat.toDto(): FileFormat = when (this) {
     NativeFileFormat.M4A -> FileFormat.M4A
     NativeFileFormat.FLAC -> FileFormat.FLAC
     NativeFileFormat.OGG -> FileFormat.OGG
+    NativeFileFormat.AMR -> FileFormat.AMR
+    NativeFileFormat.AWB -> FileFormat.AWB
     NativeFileFormat.PDF -> FileFormat.PDF
     NativeFileFormat.DOC -> FileFormat.DOC
     NativeFileFormat.DOCX -> FileFormat.DOCX
@@ -254,6 +266,7 @@ internal fun NativeHashVerificationState.toDto(): HashVerificationState =
         NativeHashVerificationState.MISMATCH -> HashVerificationState.MISMATCH
         NativeHashVerificationState.NOT_AVAILABLE ->
             HashVerificationState.NOT_AVAILABLE
+        NativeHashVerificationState.DEFERRED -> HashVerificationState.DEFERRED
     }
 
 internal fun NativeSourceScanStatus.toDto(): SourceScanStatus = when (this) {
@@ -347,6 +360,8 @@ internal fun CapabilitySnapshot.toDto(): CapabilitySnapshotDto = CapabilitySnaps
     contractVersion = contractVersion.toLong(),
     sdkInt = sdkInt.toLong(),
     photoAccess = photoAccess.toDto(),
+    videoAccess = videoAccess.toDto(),
+    audioAccess = audioAccess.toDto(),
     mediaStoreTrashSupported = mediaStoreTrashSupported,
     allFilesAccessGranted = allFilesAccessGranted,
     sources = sources.map { it.toDto() },
@@ -387,6 +402,8 @@ internal fun SourceOutcome.toDto(): SourceOutcomeDto = SourceOutcomeDto(
         embeddedThumbnailsValidated = embeddedThumbnailsValidated.toLong(),
         activeComparisonBudgetExhausted = activeComparisonBudgetExhausted.toLong(),
         budgetLimitEvents = budgetLimitEvents.toLong(),
+        deferredHashCount = deferredHashCount.toLong(),
+
 )
 
 internal fun ScanProgressEvent.toDto(): ScanProgressDto = ScanProgressDto(
@@ -432,6 +449,9 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
         embeddedThumbnailsValidated = embeddedThumbnailsValidated.toLong(),
         activeComparisonBudgetExhausted = activeComparisonBudgetExhausted.toLong(),
         budgetLimitEvents = budgetLimitEvents.toLong(),
+        deferredHashCount = deferredHashCount.toLong(),
+        verifiedHashCount = verifiedHashCount.toLong(),
+
 )
 
 internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
@@ -473,6 +493,9 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
         embeddedThumbnailsValidated = embeddedThumbnailsValidated.toLong(),
         activeComparisonBudgetExhausted = activeComparisonBudgetExhausted.toLong(),
         budgetLimitEvents = budgetLimitEvents.toLong(),
+        deferredHashCount = deferredHashCount.toLong(),
+        verifiedHashCount = verifiedHashCount.toLong(),
+
 )
 
 internal fun CandidatePage.toDto(): CandidatePageDto = CandidatePageDto(
@@ -493,6 +516,7 @@ internal fun RestoreItemResult.toDto(): RestoreItemResultDto = RestoreItemResult
     status = status.toDto(),
     failureReason = failureReason.toDto(),
     destinationUri = destinationUri,
+    hashVerificationState = hashVerificationState.toDto(),
 )
 
 internal fun RestoreReport.toDto(): RestoreReportDto = RestoreReportDto(

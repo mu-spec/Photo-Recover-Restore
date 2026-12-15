@@ -57,6 +57,36 @@ class _FakeHost implements RecoveryHost {
         fullAccessGranted: true,
       );
 
+  List<domain.ScanScope>? lastMediaAccessScopes;
+
+  @override
+  Future<domain.PermissionResult> requestMediaAccess(
+    List<domain.ScanScope> scopes,
+  ) async {
+    lastMediaAccessScopes = scopes;
+    return const domain.PermissionResult(
+      photoAccess: domain.PhotoAccessState.fullAccess,
+      fullAccessGranted: true,
+    );
+  }
+
+  bool playAudioResult = true;
+  String? lastPlaySessionId;
+  String? lastPlayCandidateId;
+  int stopAudioCalls = 0;
+
+  @override
+  Future<bool> playAudio(String sessionId, String candidateId) async {
+    lastPlaySessionId = sessionId;
+    lastPlayCandidateId = candidateId;
+    return playAudioResult;
+  }
+
+  @override
+  void stopAudioPlayback() {
+    stopAudioCalls++;
+  }
+
   @override
   Future<domain.SafRequestOutcome> requestSafTreeAccess() async =>
       const domain.SafRequestOutcome(granted: false);
@@ -867,6 +897,120 @@ void main() {
       expect(await controller.startScan(scope: domain.ScanScope.all), isTrue);
       expect(host.lastScanRequest?.scope, domain.ScanScope.all);
       expect(host.startCalls, 2);
+
+      controller.dispose();
+    });
+
+    test('category filter narrows visible candidates with honest counts',
+        () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      controller.onCandidateBatch(domain.CandidateBatchEvent('session-1', [
+        domainCandidate(candidateId: 'photo-1'),
+        domainCandidate(
+          candidateId: 'video-1',
+          category: domain.FileCategory.video,
+          fileFormat: domain.FileFormat.mp4,
+        ),
+        domainCandidate(
+          candidateId: 'audio-1',
+          category: domain.FileCategory.audio,
+          fileFormat: domain.FileFormat.mp3,
+        ),
+      ]));
+
+      expect(controller.candidateCountFor(domain.FileCategory.photo), 1);
+      expect(controller.candidateCountFor(domain.FileCategory.video), 1);
+      expect(controller.candidateCountFor(domain.FileCategory.audio), 1);
+      expect(controller.candidateCountFor(domain.FileCategory.document), 0);
+
+      controller.setCategoryFilter(domain.FileCategory.video);
+      expect(controller.visibleCandidates.map((c) => c.candidateId),
+          ['video-1']);
+
+      controller.setCategoryFilter(null);
+      expect(controller.visibleCandidates, hasLength(3));
+
+      controller.dispose();
+    });
+
+    test('select all visible respects the category filter', () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      controller.onCandidateBatch(domain.CandidateBatchEvent('session-1', [
+        domainCandidate(candidateId: 'photo-1'),
+        domainCandidate(
+          candidateId: 'audio-1',
+          category: domain.FileCategory.audio,
+          fileFormat: domain.FileFormat.mp3,
+        ),
+        domainCandidate(
+          candidateId: 'audio-2',
+          category: domain.FileCategory.audio,
+          fileFormat: domain.FileFormat.flac,
+        ),
+      ]));
+
+      controller.setCategoryFilter(domain.FileCategory.audio);
+      controller.selectAllVisibleRestorable();
+      expect(controller.selectedCandidateIds, {'audio-1', 'audio-2'});
+
+      controller.dispose();
+    });
+
+    test('audio playback starts only on success and clears on finish',
+        () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      await controller.startScan();
+
+      expect(await controller.playAudioFor('audio-1'), isTrue);
+      expect(host.lastPlaySessionId, 'session-1');
+      expect(host.lastPlayCandidateId, 'audio-1');
+      expect(controller.isPlayingCandidate('audio-1'), isTrue);
+
+      controller.onAudioPlaybackFinished('completed');
+      expect(controller.isAudioPlaying, isFalse);
+
+      controller.dispose();
+    });
+
+    test('failed audio playback never reports playing', () async {
+      final host = _FakeHost()..playAudioResult = false;
+      final controller = ScanController(host: host);
+      await controller.startScan();
+
+      expect(await controller.playAudioFor('audio-1'), isFalse);
+      expect(controller.isAudioPlaying, isFalse);
+
+      controller.dispose();
+    });
+
+    test('explicit stop clears playback and delegates to host', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      await controller.playAudioFor('audio-1');
+
+      controller.stopAudioPlayback();
+      expect(controller.isAudioPlaying, isFalse);
+      expect(host.stopAudioCalls, greaterThan(0));
+
+      controller.dispose();
+    });
+
+    test('category access request delegates scopes to host', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+
+      await controller.requestAccessForScopes(const [
+        domain.ScanScope.video,
+        domain.ScanScope.audio,
+      ]);
+      expect(host.lastMediaAccessScopes, [
+        domain.ScanScope.video,
+        domain.ScanScope.audio,
+      ]);
 
       controller.dispose();
     });

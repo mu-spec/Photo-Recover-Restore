@@ -1,10 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Photo-only access planes (Phase 1). No INTERNET, no ads/analytics
-         SDKs, no accounts, and deliberately no MANAGE_EXTERNAL_STORAGE in
-         the baseline build. Permissions are requested in context by the
-         native PermissionManager, never at cold start. -->
+    <!-- Media access planes (photos Phase 1; video/audio Phase 4A). No
+         INTERNET, no ads/analytics SDKs, no accounts, and deliberately no
+         MANAGE_EXTERNAL_STORAGE in the baseline build. Permissions are
+         requested in context by the native PermissionManager, never at
+         cold start. Photo/video access is subject to the Play Console
+         photo/video permission declaration; READ_MEDIA_AUDIO is a
+         dangerous runtime permission with no Play declaration. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- Android 14+ selected-photos reselection (declared so partial access
          persists and is reported as such). -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />

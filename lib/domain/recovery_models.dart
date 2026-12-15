@@ -25,6 +25,21 @@ extension PhotoAccessStateDtoX on bridge.PhotoAccessState {
   };
 }
 
+/// Per-category media access state for video/audio (Phase 4A). Mirrors
+/// [PhotoAccessState]'s matrix but is evaluated independently per
+/// category; selected access exists for video only.
+enum MediaAccessState { legacyFullAccess, fullAccess, selectedAccess, denied, unsupported }
+
+extension MediaAccessStateDtoX on bridge.MediaAccessState {
+  MediaAccessState toDomain() => switch (this) {
+    bridge.MediaAccessState.legacyFullAccess => MediaAccessState.legacyFullAccess,
+    bridge.MediaAccessState.fullAccess => MediaAccessState.fullAccess,
+    bridge.MediaAccessState.selectedAccess => MediaAccessState.selectedAccess,
+    bridge.MediaAccessState.denied => MediaAccessState.denied,
+    bridge.MediaAccessState.unsupported => MediaAccessState.unsupported,
+  };
+}
+
 enum CapabilityStatus { available, limited, denied, unsupported, inaccessible, unmounted }
 
 extension CapabilityStatusDtoX on bridge.CapabilityStatus {
@@ -111,13 +126,14 @@ extension QualityClassDtoX on bridge.QualityClass {
   };
 }
 
-enum ExistingMediaRelationship { none, identicalActiveCopyExists, isActiveMedia }
+enum ExistingMediaRelationship { none, identicalActiveCopyExists, isActiveMedia, unknown }
 
 extension ExistingMediaRelationshipDtoX on bridge.ExistingMediaRelationship {
   ExistingMediaRelationship toDomain() => switch (this) {
     bridge.ExistingMediaRelationship.none => ExistingMediaRelationship.none,
     bridge.ExistingMediaRelationship.identicalActiveCopyExists => ExistingMediaRelationship.identicalActiveCopyExists,
     bridge.ExistingMediaRelationship.isActiveMedia => ExistingMediaRelationship.isActiveMedia,
+    bridge.ExistingMediaRelationship.unknown => ExistingMediaRelationship.unknown,
   };
 }
 
@@ -249,7 +265,7 @@ extension FileCategoryDtoX on bridge.FileCategory {
   };
 }
 
-enum FileFormat { unknown, jpeg, png, webp, heif, avif, gif, mp4, mov, mkv, avi, webm, threeGp, mp3, wav, aac, m4a, flac, ogg, pdf, doc, docx, xls, xlsx, ppt, pptx, txt, csv, zip, rar, sevenZip, other }
+enum FileFormat { unknown, jpeg, png, webp, heif, avif, gif, mp4, mov, mkv, avi, webm, threeGp, mp3, wav, aac, m4a, flac, ogg, amr, awb, pdf, doc, docx, xls, xlsx, ppt, pptx, txt, csv, zip, rar, sevenZip, other }
 
 extension FileFormatDtoX on bridge.FileFormat {
   FileFormat toDomain() => switch (this) {
@@ -272,6 +288,8 @@ extension FileFormatDtoX on bridge.FileFormat {
     bridge.FileFormat.m4a => FileFormat.m4a,
     bridge.FileFormat.flac => FileFormat.flac,
     bridge.FileFormat.ogg => FileFormat.ogg,
+    bridge.FileFormat.amr => FileFormat.amr,
+    bridge.FileFormat.awb => FileFormat.awb,
     bridge.FileFormat.pdf => FileFormat.pdf,
     bridge.FileFormat.doc => FileFormat.doc,
     bridge.FileFormat.docx => FileFormat.docx,
@@ -301,7 +319,7 @@ extension ScanScopeDtoX on bridge.ScanScope {
   };
 }
 
-enum HashVerificationState { unverified, verified, mismatch, notAvailable }
+enum HashVerificationState { unverified, verified, mismatch, notAvailable, deferred }
 
 /// Domain -> generated-DTO scan-scope mapping (used by [ScanRequest.toDto]).
 extension ScanScopeBridgeX on ScanScope {
@@ -321,6 +339,7 @@ extension HashVerificationStateDtoX on bridge.HashVerificationState {
     bridge.HashVerificationState.verified => HashVerificationState.verified,
     bridge.HashVerificationState.mismatch => HashVerificationState.mismatch,
     bridge.HashVerificationState.notAvailable => HashVerificationState.notAvailable,
+    bridge.HashVerificationState.deferred => HashVerificationState.deferred,
   };
 }
 
@@ -445,6 +464,8 @@ class CapabilitySnapshot {
     required this.contractVersion,
     required this.sdkInt,
     required this.photoAccess,
+    this.videoAccess = MediaAccessState.denied,
+    this.audioAccess = MediaAccessState.denied,
     required this.mediaStoreTrashSupported,
     required this.allFilesAccessGranted,
     required this.sources,
@@ -458,6 +479,8 @@ class CapabilitySnapshot {
         contractVersion: dto.contractVersion,
         sdkInt: dto.sdkInt,
         photoAccess: dto.photoAccess.toDomain(),
+        videoAccess: dto.videoAccess.toDomain(),
+        audioAccess: dto.audioAccess.toDomain(),
         mediaStoreTrashSupported: dto.mediaStoreTrashSupported,
         allFilesAccessGranted: dto.allFilesAccessGranted,
         sources: dto.sources.map(SourceCapability.fromDto).toList(),
@@ -470,6 +493,10 @@ class CapabilitySnapshot {
   final int contractVersion;
   final int sdkInt;
   final PhotoAccessState photoAccess;
+  /// Independent video access state (Phase 4A).
+  final MediaAccessState videoAccess;
+  /// Independent audio access state (Phase 4A).
+  final MediaAccessState audioAccess;
   final bool mediaStoreTrashSupported;
   final bool allFilesAccessGranted;
   final List<SourceCapability> sources;
@@ -484,15 +511,21 @@ class CapabilitySnapshot {
 class PermissionResult {
   const PermissionResult({
     required this.photoAccess,
+    this.videoAccess = MediaAccessState.denied,
+    this.audioAccess = MediaAccessState.denied,
     required this.fullAccessGranted,
   });
 
   factory PermissionResult.fromDto(bridge.PermissionResultDto dto) => PermissionResult(
         photoAccess: dto.photoAccess.toDomain(),
+        videoAccess: dto.videoAccess.toDomain(),
+        audioAccess: dto.audioAccess.toDomain(),
         fullAccessGranted: dto.fullAccessGranted,
       );
 
   final PhotoAccessState photoAccess;
+  final MediaAccessState videoAccess;
+  final MediaAccessState audioAccess;
   final bool fullAccessGranted;
 }
 
@@ -710,6 +743,8 @@ class SourceOutcome {
     this.embeddedThumbnailsValidated = 0,
     this.activeComparisonBudgetExhausted = 0,
     this.budgetLimitEvents = 0,
+    // Phase 4A lazy-hash accounting (trash sources only; zero elsewhere).
+    this.deferredHashCount = 0,
   });
 
   factory SourceOutcome.fromDto(bridge.SourceOutcomeDto dto) => SourceOutcome(
@@ -743,6 +778,7 @@ class SourceOutcome {
         embeddedThumbnailsValidated: dto.embeddedThumbnailsValidated,
         activeComparisonBudgetExhausted: dto.activeComparisonBudgetExhausted,
         budgetLimitEvents: dto.budgetLimitEvents,
+        deferredHashCount: dto.deferredHashCount,
       );
 
   final String sessionId;
@@ -818,6 +854,8 @@ class SourceOutcome {
 
   /// Hard budget stops (container bytes, attempts, traversal) hit.
   final int budgetLimitEvents;
+  /// Candidates published with a deferred (T-34) hash by this source.
+  final int deferredHashCount;
 }
 
 class Diagnostics {
@@ -861,6 +899,9 @@ class Diagnostics {
     this.embeddedThumbnailsValidated = 0,
     this.activeComparisonBudgetExhausted = 0,
     this.budgetLimitEvents = 0,
+    // Phase 4A hash-state accounting.
+    this.deferredHashCount = 0,
+    this.verifiedHashCount = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -902,6 +943,8 @@ class Diagnostics {
         embeddedThumbnailsValidated: dto.embeddedThumbnailsValidated,
         activeComparisonBudgetExhausted: dto.activeComparisonBudgetExhausted,
         budgetLimitEvents: dto.budgetLimitEvents,
+        deferredHashCount: dto.deferredHashCount,
+        verifiedHashCount: dto.verifiedHashCount,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -987,6 +1030,10 @@ class Diagnostics {
 
   /// Hard budget stops (container bytes, attempts, traversal) hit.
   final int budgetLimitEvents;
+  /// Published candidates with a deferred (T-34) hash.
+  final int deferredHashCount;
+  /// Published candidates with an in-scan verified SHA-256.
+  final int verifiedHashCount;
 
   /// Per-category counts (terminal only; empty while running).
   final List<CategoryCount> categoryCounts;
@@ -1037,6 +1084,7 @@ class RestoreItemResult {
     required this.status,
     required this.failureReason,
     this.destinationUri,
+    this.hashVerificationState = HashVerificationState.unverified,
   });
 
   factory RestoreItemResult.fromDto(bridge.RestoreItemResultDto dto) => RestoreItemResult(
@@ -1044,12 +1092,16 @@ class RestoreItemResult {
         status: dto.status.toDomain(),
         failureReason: dto.failureReason.toDomain(),
         destinationUri: dto.destinationUri,
+        hashVerificationState: dto.hashVerificationState.toDomain(),
       );
 
   final String candidateId;
   final RestorationStatus status;
   final FailureReason failureReason;
   final String? destinationUri;
+  /// Hash state for this item; RESTORED is always verified (Phase 4A:
+  /// deferred media is fully hashed at restore time before reporting).
+  final HashVerificationState hashVerificationState;
 }
 
 class RestoreReport {
@@ -1229,6 +1281,9 @@ class ScanTerminatedEvent extends RecoveryEvent {
     this.embeddedThumbnailsValidated = 0,
     this.activeComparisonBudgetExhausted = 0,
     this.budgetLimitEvents = 0,
+    // Phase 4A hash-state accounting.
+    this.deferredHashCount = 0,
+    this.verifiedHashCount = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -1267,6 +1322,8 @@ class ScanTerminatedEvent extends RecoveryEvent {
         embeddedThumbnailsValidated: dto.embeddedThumbnailsValidated,
         activeComparisonBudgetExhausted: dto.activeComparisonBudgetExhausted,
         budgetLimitEvents: dto.budgetLimitEvents,
+        deferredHashCount: dto.deferredHashCount,
+        verifiedHashCount: dto.verifiedHashCount,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1346,6 +1403,8 @@ class ScanTerminatedEvent extends RecoveryEvent {
 
   /// Hard budget stops (container bytes, attempts, traversal) hit.
   final int budgetLimitEvents;
+  final int deferredHashCount;
+  final int verifiedHashCount;
 
   /// Per-category counts at termination (mirrors Diagnostics).
   final List<CategoryCount> categoryCounts;

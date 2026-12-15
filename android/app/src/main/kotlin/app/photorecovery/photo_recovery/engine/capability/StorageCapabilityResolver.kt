@@ -4,6 +4,8 @@ import android.os.Build
 import app.photorecovery.photo_recovery.engine.model.AccessPlane
 import app.photorecovery.photo_recovery.engine.model.CapabilitySnapshot
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.MediaAccessState
 import app.photorecovery.photo_recovery.engine.model.PhotoAccessState
 import app.photorecovery.photo_recovery.engine.model.PlaneAvailability
 import app.photorecovery.photo_recovery.engine.model.SourceCapability
@@ -31,6 +33,8 @@ object SourceCapabilityEvaluator {
         sdkInt: Int,
         photoAccess: PhotoAccessState,
         planes: PlaneAvailability,
+        videoAccess: MediaAccessState = MediaAccessState.DENIED,
+        audioAccess: MediaAccessState = MediaAccessState.DENIED,
     ): Pair<CapabilityStatus, String?> {
         if (sdkInt < descriptor.minSdk) {
             return CapabilityStatus.UNSUPPORTED to "sdk_below_min"
@@ -42,7 +46,9 @@ object SourceCapabilityEvaluator {
             return CapabilityStatus.UNSUPPORTED to "source_not_implemented"
         }
         return when (descriptor.plane) {
-            AccessPlane.MEDIA_STORE -> evaluateMediaStore(descriptor, photoAccess, planes)
+            AccessPlane.MEDIA_STORE -> evaluateMediaStore(
+                descriptor, photoAccess, videoAccess, audioAccess, planes,
+            )
             AccessPlane.LEGACY_FILE_SYSTEM -> evaluateLegacyFileSystem(descriptor, photoAccess, planes)
             AccessPlane.SAF -> evaluateSaf(descriptor, planes)
             AccessPlane.ALL_FILES_ACCESS ->
@@ -63,40 +69,77 @@ object SourceCapabilityEvaluator {
     private fun evaluateMediaStore(
         descriptor: SourceDescriptor,
         photoAccess: PhotoAccessState,
+        videoAccess: MediaAccessState,
+        audioAccess: MediaAccessState,
         planes: PlaneAvailability,
     ): Pair<CapabilityStatus, String?> {
         if (!planes.mediaStore) {
             return CapabilityStatus.UNSUPPORTED to "media_store_unavailable"
         }
-        if (photoAccess == PhotoAccessState.DENIED ||
-            photoAccess == PhotoAccessState.UNSUPPORTED
-        ) {
-            return CapabilityStatus.DENIED to "photo_access_denied"
-        }
-        // ANY_PHOTO_ACCESS / NONE tolerate selected access for enumeration,
-        // but callers must still report the limited library scope from the
-        // snapshot's photoAccess field. FULL / LEGACY_OR_FULL degrade to
-        // LIMITED under selected access instead of disappearing.
-        val limited = when (descriptor.accessRequirement) {
-            AccessRequirement.NONE,
-            AccessRequirement.ANY_PHOTO_ACCESS,
-            -> false
+        // Category-isolated planes (Phase 4A): a video source is gated by
+        // the VIDEO grant, an audio source by AUDIO, never by the photo
+        // grant — denials stay independent per category.
+        val (denied, limited, deniedReason, limitedReason) = when (descriptor.category) {
+            FileCategory.VIDEO -> Triple(
+                videoAccess == MediaAccessState.DENIED ||
+                    videoAccess == MediaAccessState.UNSUPPORTED,
+                requiresFull(descriptor) && !MediaAccessDecider.hasFullAccess(videoAccess),
+                "video_access_denied",
+                "selected_media_access",
+            ).let { MediaStoreVerdict(it.first, it.second, it.third, it.fourth()) }
+            FileCategory.AUDIO -> MediaStoreVerdict(
+                denied = audioAccess == MediaAccessState.DENIED ||
+                    audioAccess == MediaAccessState.UNSUPPORTED,
+                limited = requiresFull(descriptor) &&
+                    !MediaAccessDecider.hasFullAccess(audioAccess),
+                deniedReason = "audio_access_denied",
+                limitedReason = "selected_media_access",
+            )
+            else -> MediaStoreVerdict(
+                denied = photoAccess == PhotoAccessState.DENIED ||
+                    photoAccess == PhotoAccessState.UNSUPPORTED,
+                limited = when (descriptor.accessRequirement) {
+                    AccessRequirement.NONE,
+                    AccessRequirement.ANY_PHOTO_ACCESS,
+                    -> false
 
-            AccessRequirement.FULL_PHOTO_ACCESS,
-            AccessRequirement.FULL_MEDIA_ACCESS,
-            ->
-                photoAccess != PhotoAccessState.FULL_ACCESS &&
-                    photoAccess != PhotoAccessState.LEGACY_FULL_ACCESS
+                    AccessRequirement.FULL_PHOTO_ACCESS,
+                    AccessRequirement.FULL_MEDIA_ACCESS,
+                    ->
+                        photoAccess != PhotoAccessState.FULL_ACCESS &&
+                            photoAccess != PhotoAccessState.LEGACY_FULL_ACCESS
 
-            AccessRequirement.LEGACY_OR_FULL_PHOTO_ACCESS ->
-                photoAccess == PhotoAccessState.SELECTED_ACCESS
+                    AccessRequirement.LEGACY_OR_FULL_PHOTO_ACCESS ->
+                        photoAccess == PhotoAccessState.SELECTED_ACCESS
+                },
+                deniedReason = "photo_access_denied",
+                limitedReason = "selected_photos_access",
+            )
         }
+        if (denied) {
+            return CapabilityStatus.DENIED to deniedReason
+        }
+        // FULL requirements degrade to LIMITED under selected access
+        // instead of disappearing; callers must still report the limited
+        // library scope from the snapshot's per-category access fields.
         return if (limited) {
-            CapabilityStatus.LIMITED to "selected_photos_access"
+            CapabilityStatus.LIMITED to limitedReason
         } else {
             CapabilityStatus.AVAILABLE to null
         }
     }
+
+    private data class MediaStoreVerdict(
+        val denied: Boolean,
+        val limited: Boolean,
+        val deniedReason: String,
+        val limitedReason: String,
+    )
+
+    private fun requiresFull(descriptor: SourceDescriptor): Boolean =
+        descriptor.accessRequirement == AccessRequirement.FULL_MEDIA_ACCESS ||
+            descriptor.accessRequirement == AccessRequirement.FULL_PHOTO_ACCESS ||
+            descriptor.accessRequirement == AccessRequirement.LEGACY_OR_FULL_PHOTO_ACCESS
 
     private fun evaluateLegacyFileSystem(
         descriptor: SourceDescriptor,
@@ -135,6 +178,8 @@ class AndroidStorageCapabilityResolver(
     override fun snapshot(): CapabilitySnapshot {
         val sdkInt = Build.VERSION.SDK_INT
         val photoAccess = permissionManager.currentPhotoAccess()
+        val videoAccess = permissionManager.currentVideoAccess()
+        val audioAccess = permissionManager.currentAudioAccess()
         val volumes = try {
             volumeProvider.listVolumes()
         } catch (e: Exception) {
@@ -161,6 +206,8 @@ class AndroidStorageCapabilityResolver(
                 sdkInt = sdkInt,
                 photoAccess = photoAccess,
                 planes = planes,
+                videoAccess = videoAccess,
+                audioAccess = audioAccess,
             )
             SourceCapability(
                 sourceId = descriptor.sourceId,
@@ -171,6 +218,8 @@ class AndroidStorageCapabilityResolver(
         }
         val categoryEvaluation = CategoryAccessEvaluator.evaluate(
             photoAccess = photoAccess,
+            videoAccess = videoAccess,
+            audioAccess = audioAccess,
             safGranted = safGrantsExist,
             removableVolumeMounted = volumes.any { volume ->
                 volume.isRemovable &&
@@ -183,6 +232,8 @@ class AndroidStorageCapabilityResolver(
         return CapabilitySnapshot(
             sdkInt = sdkInt,
             photoAccess = photoAccess,
+            videoAccess = videoAccess,
+            audioAccess = audioAccess,
             mediaStoreTrashSupported = sdkInt >= 30,
             allFilesAccessGranted = planes.allFilesAccess,
             sources = sources,

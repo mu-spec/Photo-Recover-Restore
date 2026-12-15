@@ -20,8 +20,8 @@ import org.junit.Test
 class DtoMapperTest {
 
     @Test
-    fun contractVersionIsFive() {
-        assertEquals(5, RECOVERY_CONTRACT_VERSION)
+    fun contractVersionIsSix() {
+        assertEquals(6, RECOVERY_CONTRACT_VERSION)
         // The bridge start-scan guard follows the generated schema
         // constant and must never drift from it again (Phase 3).
         assertEquals(
