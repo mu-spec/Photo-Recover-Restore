@@ -10,9 +10,15 @@ import app.photorecovery.photo_recovery.engine.model.ScanProgressEvent
 import app.photorecovery.photo_recovery.engine.model.ScanTerminatedEvent
 import app.photorecovery.photo_recovery.engine.model.SourceFinishedEvent
 import app.photorecovery.photo_recovery.engine.restore.RestoreRequest
-import android.os.Handler
-import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /**
  * Kotlin implementation of the Pigeon [RecoveryHostApi].
@@ -126,31 +132,47 @@ class RecoveryHostApiImpl(
 /**
  * Engine -> Dart typed event delivery via the generated [RecoveryEventApi].
  *
- * The coordinator calls listeners from background IO threads; platform-channel
- * sends must happen on the Android main thread. Delivery therefore maps the
- * DTO on the caller thread, then *posts* the actual send to the main thread
- * and returns whether the post was accepted — it never blocks the scan on
- * the UI thread. A single main-thread queue preserves event ordering. If a
- * posted send still fails (e.g. engine torn down mid-delivery), the failure
- * is swallowed here (a broken bridge must never crash the engine); the Dart
- * side reconciles terminal state from diagnostics, so no scan can be left
- * "running" by a lost event. No candidate data is logged.
+ * The coordinator calls listeners from background IO threads; platform
+ * channels must be used on the Android main thread and the generated event
+ * methods are *suspend* functions that complete only when Dart
+ * acknowledges the message. Delivery therefore:
+ *  1. maps the DTO on the caller (IO) thread — no DTO/storage work is ever
+ *     done on the main thread;
+ *  2. serialises sends through [deliveryMutex], preserving event ordering
+ *     and session correlation even when concurrent sources emit at once;
+ *  3. switches with `withContext(mainDispatcher)`
+ *     ([Dispatchers.Main.immediate] in production) and calls the suspend
+ *     send there;
+ *  4. waits for the actual acknowledgement, bounded by
+ *     [deliveryTimeoutMs].
  *
- * [mainThreadPoster] is injectable for JVM tests; production uses a
- * [Handler] bound to the main looper.
+ * Structured dispatch only: no fire-and-forget posts, no unowned jobs.
+ * Returns true only when the acknowledgement was received. A timeout or a
+ * throwing send/ack returns false (the coordinator counts dropped progress
+ * batches; terminal diagnostics are recorded independently of delivery and
+ * the Dart side reconciles against them, so a lost acknowledgement can
+ * never leave a scan in "running"/"cancelling" forever). Caller
+ * cancellation is propagated, not swallowed — the single exception is the
+ * delivery timeout's own [TimeoutCancellationException], which is a lost
+ * delivery (false), not a cancelled scan. No candidate data is logged.
+ *
+ * [mainDispatcher] and [deliveryTimeoutMs] are injectable for deterministic
+ * JVM tests; production defaults are the Android main dispatcher and
+ * [DEFAULT_DELIVERY_TIMEOUT_MS].
  */
 class RecoveryEventBridge(
     binaryMessenger: BinaryMessenger,
-    private val mainThreadPoster: ((Runnable) -> Boolean)? = null,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val deliveryTimeoutMs: Long = DEFAULT_DELIVERY_TIMEOUT_MS,
 ) : ScanEventListener {
 
     private val flutterApi = RecoveryEventApi(binaryMessenger)
 
-    private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+    private val deliveryMutex = Mutex()
 
     override suspend fun onProgress(event: ScanProgressEvent): Boolean {
         val dto = event.toDto()
-        return postToMain { flutterApi.onScanProgress(dto) }
+        return deliverOnMain { flutterApi.onScanProgress(dto) }
     }
 
     override suspend fun onCandidateBatch(event: CandidateBatchEvent): Boolean {
@@ -158,30 +180,56 @@ class RecoveryEventBridge(
             sessionId = event.sessionId,
             candidates = event.candidates.map { it.toDto() },
         )
-        return postToMain { flutterApi.onCandidateBatch(dto) }
+        return deliverOnMain { flutterApi.onCandidateBatch(dto) }
     }
 
     override suspend fun onSourceFinished(event: SourceFinishedEvent): Boolean {
         val dto = event.outcome.toDto()
-        return postToMain { flutterApi.onSourceFinished(dto) }
+        return deliverOnMain { flutterApi.onSourceFinished(dto) }
     }
 
     override suspend fun onTerminated(event: ScanTerminatedEvent): Boolean {
         val dto = event.toDto()
-        return postToMain { flutterApi.onScanTerminated(dto) }
+        return deliverOnMain { flutterApi.onScanTerminated(dto) }
     }
 
-    private fun postToMain(action: () -> Unit): Boolean = try {
-        val poster = mainThreadPoster
-        val runnable = Runnable {
+    /**
+     * Runs [action] (a suspending platform-channel send) on the main
+     * dispatcher and reports its *actual* outcome: true only if the
+     * acknowledgement arrived within [deliveryTimeoutMs]. Serialised by
+     * [deliveryMutex] so concurrent emitters cannot interleave sends.
+     */
+    private suspend fun deliverOnMain(action: suspend () -> Unit): Boolean =
+        deliveryMutex.withLock {
             try {
-                action()
+                withTimeout(deliveryTimeoutMs) {
+                    withContext(mainDispatcher) { action() }
+                }
+                true
+            } catch (e: TimeoutCancellationException) {
+                // No Dart acknowledgement in time: lost delivery. The
+                // diagnostics record (written before terminal delivery)
+                // and Dart reconciliation remain authoritative.
+                false
+            } catch (e: CancellationException) {
+                // The calling scan/coroutine was cancelled: propagate so
+                // structured cancellation and cleanup keep working.
+                throw e
             } catch (e: Throwable) {
-                // Lost delivery: counted/reconciled Dart-side via diagnostics.
+                // Broken bridge (engine gone, error ack): never crash the
+                // scan; the coordinator counts the drop and reconciliation
+                // recovers terminal state.
+                false
             }
         }
-        if (poster != null) poster(runnable) else mainHandler.post(runnable)
-    } catch (e: Throwable) {
-        false
+
+    companion object {
+        /**
+         * Bounded wait for a Dart acknowledgement. Normal loopback acks
+         * arrive in milliseconds; 2s is far above that, yet still finite —
+         * a missing ack can delay a terminal send by at most this long
+         * while diagnostics reconciliation proceeds independently.
+         */
+        const val DEFAULT_DELIVERY_TIMEOUT_MS: Long = 2_000L
     }
 }
