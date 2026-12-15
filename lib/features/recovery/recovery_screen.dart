@@ -1452,18 +1452,49 @@ class RecoveryScreen extends StatelessWidget {
       backgroundColor: AppColors.surface,
       isScrollControlled: true,
       builder: (sheetContext) {
+        // The sheet is height-bounded and its body scrolls: preview +
+        // facts + evidence + actions can exceed a small viewport at
+        // large text scales, and every part must stay reachable
+        // without overflow. Title and Close stay pinned outside the
+        // scrollable region so Close is always accessible; the image
+        // preview is height-bounded below.
+        final maxSheetHeight =
+            MediaQuery.of(sheetContext).size.height * 0.92;
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  displayTitle,
-                  style: AppText.title,
-                ),
-                const SizedBox(height: 12),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxSheetHeight),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          displayTitle,
+                          style: AppText.title,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      TextActionButton(
+                        label: 'Close',
+                        icon: Icons.close,
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                 if (isAudio)
                   _audioHero(sheetContext, c, candidate)
                 else if (_isTextPreviewCandidate(candidate))
@@ -1472,7 +1503,14 @@ class RecoveryScreen extends StatelessWidget {
                   Semantics(
                     label:
                         'Preview of ${candidate.displayName ?? candidate.candidateId}',
-                    child: ClipRRect(
+                    child: ConstrainedBox(
+                      // Bound tall portrait previews while preserving
+                      // aspect ratio (BoxFit.contain letterboxes).
+                      constraints: BoxConstraints(
+                        maxHeight:
+                            MediaQuery.of(sheetContext).size.height * 0.45,
+                      ),
+                      child: ClipRRect(
                       borderRadius: AppRadius.mediumBorder,
                       child: FutureBuilder<CandidatePreview>(
                         future: c.previewFor(candidate.candidateId),
@@ -1507,6 +1545,7 @@ class RecoveryScreen extends StatelessWidget {
                           return _detailsUnavailable(candidate);
                         },
                       ),
+                    ),
                     ),
                   ),
                 const SizedBox(height: 14),
@@ -1578,15 +1617,24 @@ class RecoveryScreen extends StatelessWidget {
                     ExistingMediaRelationship.unknown) ...[
                   const SizedBox(height: 6),
                   Text(
-                    isAudio
-                        ? 'We couldn’t confirm whether a copy is still in '
-                            'your library. Restoration is still available; '
-                            'the exact file is kept separate unless a '
-                            'matching copy is proven at restore time.'
-                        : 'We couldn’t confirm whether a copy is still in '
-                            'your gallery. Restoration is still available; '
-                            'the exact file is kept separate unless a '
-                            'matching copy is proven at restore time.',
+                    candidate.restorationEligibility ==
+                            RestorationEligibility.ineligible
+                        ? (isAudio
+                            ? 'We couldn’t confirm whether a copy is still in '
+                                'your library. This copy is shown exactly '
+                                'as found and cannot be restored from here.'
+                            : 'We couldn’t confirm whether a copy is still in '
+                                'your gallery. This copy is shown exactly '
+                                'as found and cannot be restored from here.')
+                        : (isAudio
+                            ? 'We couldn’t confirm whether a copy is still in '
+                                'your library. Restoration is still available; '
+                                'the exact file is kept separate unless a '
+                                'matching copy is proven at restore time.'
+                            : 'We couldn’t confirm whether a copy is still in '
+                                'your gallery. Restoration is still available; '
+                                'the exact file is kept separate unless a '
+                                'matching copy is proven at restore time.'),
                     style: AppText.secondary,
                   ),
                 ],
@@ -1594,10 +1642,14 @@ class RecoveryScreen extends StatelessWidget {
                     HashVerificationState.deferred) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'This is a large file, so its exact fingerprint '
-                    'hasn’t been fully read yet. It will be verified '
-                    'before and after restoration — it is never silently '
-                    'merged with another file.',
+                    candidate.restorationEligibility ==
+                            RestorationEligibility.ineligible
+                        ? 'This is a large file, so its exact '
+                            'fingerprint hasn’t been fully read yet.'
+                        : 'This is a large file, so its exact fingerprint '
+                            'hasn’t been fully read yet. It will be verified '
+                            'before and after restoration — it is never silently '
+                            'merged with another file.',
                     style: AppText.secondary,
                   ),
                 ],
@@ -1641,16 +1693,12 @@ class RecoveryScreen extends StatelessWidget {
                       await c.restoreCandidateIds([candidate.candidateId]);
                     },
                   ),
-                const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextActionButton(
-                    label: 'Close',
-                    icon: Icons.close,
-                    onPressed: () => Navigator.of(sheetContext).pop(),
+                ],
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -1667,16 +1715,27 @@ class RecoveryScreen extends StatelessWidget {
 
   Widget _detailsUnavailable(RecoveryCandidate candidate) {
     final kindWord = _kindWord(candidate.category);
+    // The second sentence follows the candidate's actual restoration
+    // eligibility — a missing preview never, by itself, makes a copy
+    // "preserved and restorable". Ineligible surviving copies and
+    // carved artifacts are shown exactly as found; only candidates
+    // the engine itself deems restorable are described as such.
+    final eligibilityLine =
+        candidate.restorationEligibility ==
+                RestorationEligibility.ineligible
+            ? 'This copy is shown exactly as found and cannot be '
+                'restored from here.'
+            : 'The file itself is unaffected and can still be restored.';
     final (icon, body) = switch (candidate.category) {
       FileCategory.video => (
           Icons.videocam_off_outlined,
           'A preview frame couldn’t be read for this video. '
-              'The file itself is preserved and restorable.',
+              '$eligibilityLine',
         ),
       _ => (
           Icons.broken_image_outlined,
           'The $kindWord couldn’t be read for preview. '
-              'The file itself is preserved and restorable.',
+              '$eligibilityLine',
         ),
     };
     return Container(
@@ -1813,7 +1872,6 @@ class RecoveryScreen extends StatelessWidget {
       label:
           'Preview text of ${candidate.displayName ?? candidate.candidateId}',
       child: Container(
-        constraints: const BoxConstraints(maxHeight: 220),
         width: double.infinity,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -1840,9 +1898,11 @@ class RecoveryScreen extends StatelessWidget {
                       ),
                     );
                   }
-                  return SingleChildScrollView(
-                    child: SelectableText(text, style: AppText.technical),
-                  );
+                  // No inner scroll region: the details-sheet body
+                  // scrolls as the single bounded scrollable (nested
+                  // same-axis scrollables would fight over gestures
+                  // and risk unbounded layouts).
+                  return SelectableText(text, style: AppText.technical);
                 },
               );
             }

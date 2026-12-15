@@ -9,6 +9,8 @@
 // category-filtered results with per-category counts and restoration
 // eligibility, and technical content relocated to diagnostics.
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -185,15 +187,18 @@ Future<ScanController> _loadedController(_FakeHost host) async {
 /// assert afterwards. This never hides layout defects — every item
 /// scrolled through is built and any overflow still fails the test via
 /// `tester.takeException()`.
-Future<void> _scrollToText(WidgetTester tester, String text) async {
+Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(
-    find.text(text),
+    finder,
     120,
     scrollable: find.byType(Scrollable).first,
     maxScrolls: 200,
   );
   await tester.pump();
 }
+
+Future<void> _scrollToText(WidgetTester tester, String text) =>
+    _scrollToFinder(tester, find.text(text));
 
 /// Pumps the home screen at a given width/scale, starts a scan via the
 /// real primary action, and returns the controller.
@@ -1186,8 +1191,9 @@ void main() {
 
     await _scrollToText(tester, 'FOUND FILES');
     expect(find.text('Thumbnail copy'), findsOneWidget);
-    await _scrollToText(tester, '320×240');
+    await _scrollToFinder(tester, find.textContaining('320×240'));
     expect(find.textContaining('320×240'), findsWidgets);
+    expect(find.textContaining('4000×3000'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1653,7 +1659,7 @@ void main() {
         findsOneWidget,
       );
       await _scrollToText(tester, 'report.pdf');
-      expect(find.text('PDF document'), findsWidgets);
+      expect(find.textContaining('PDF document'), findsWidgets);
       expect(find.textContaining('7 pages'), findsWidgets);
       expect(
         find.bySemanticsLabel('Select report.pdf for restore'),
@@ -1683,6 +1689,367 @@ void main() {
       await _scrollToText(tester, 'Restore 1 file');
       expect(find.text('Restore 1 file'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  // -- candidate details sheet: bounded, scrollable, reachable ----------------
+  // Regression coverage for the Correction Round 3 sheet fix: the sheet
+  // body must scroll inside the correct bottom-sheet scrollable, Close
+  // stays pinned and reachable before any scrolling, previews are
+  // height-bounded, and unavailable-preview wording follows actual
+  // restoration eligibility. Verified at every phone width and text
+  // scale without enlarging the test viewport to hide defects.
+
+  Future<void> _scrollSheetTo(WidgetTester tester, String text) async {
+    await tester.scrollUntilVisible(
+      find.textContaining(text),
+      120,
+      scrollable: find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(Scrollable),
+      ),
+      maxScrolls: 200,
+    );
+    await tester.pump();
+  }
+
+  Future<void> seedSingleCandidate(
+    WidgetTester tester,
+    ScanController controller,
+    domain.RecoveryCandidate candidate,
+  ) async {
+    controller.onCandidateBatch(
+      domain.CandidateBatchEvent('session-1', [candidate]),
+    );
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 1,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  Future<void> openDetails(
+    WidgetTester tester, {
+    required String scrollText,
+    required String semanticsLabel,
+  }) async {
+    await _scrollToText(tester, scrollText);
+    await tester.tap(find.bySemanticsLabel(semanticsLabel));
+    await tester.pumpAndSettle();
+  }
+
+  Future<ScanController> _sheetHost(
+    WidgetTester tester, {
+    required double width,
+    required double scale,
+    _FakeHost? host,
+  }) async {
+    _setView(tester, Size(width, 640));
+    final controller = await _loadedController(host ?? _FakeHost());
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: scale,
+        home: RecoveryScreen(
+          controller: controller,
+          onOpenSettings: () {},
+          onOpenDiagnostics: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    return controller;
+  }
+
+  testWidgets(
+    'details sheet stays overflow-free and reachable across sizes/scales',
+    (tester) async {
+      for (final width in <double>[320, 360, 390]) {
+        for (final scale in <double>[1.0, 1.5, 2.0]) {
+          final controller = await _sheetHost(
+            tester,
+            width: width,
+            scale: scale,
+          );
+          await seedSingleCandidate(
+            tester,
+            controller,
+            domainCandidate(
+              candidateId: 'matrix-1',
+              evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+              recoveryClass: domain.RecoveryClass.verifiedDeleted,
+              displayName:
+                  'IMG_2048_an_extremely_long_filename_from '
+                  'some long burst sequence name 0001.jpg',
+              trashExpiresAtEpochMs:
+                  DateTime(2026, 3, 12).millisecondsSinceEpoch,
+              existingMediaRelationship:
+                  domain.ExistingMediaRelationship.identicalActiveCopyExists,
+            ),
+          );
+
+          await _scrollToFinder(
+            tester,
+            find.textContaining('IMG_2048_an_extremely_long'),
+          );
+          await tester.tap(
+            find.bySemanticsLabel(
+              'View photo details: IMG_2048_an_extremely_long_filename_from '
+              'some long burst sequence name 0001.jpg',
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Close is pinned in the header: reachable immediately at
+          // every size/scale, before any sheet scrolling. Eligible E1
+          // wording is grounded in engine restoration eligibility.
+          expect(find.text('Close'), findsOneWidget);
+          expect(
+            find.textContaining('can still be restored'),
+            findsWidgets,
+          );
+          // Evidence and the restore action remain reachable by
+          // scrolling the sheet body (correct bottom-sheet scrollable),
+          // in top-to-bottom content order.
+          await _scrollSheetTo(tester, 'Confirmed in the system trash');
+          expect(
+            find.textContaining('Confirmed in the system trash'),
+            findsWidgets,
+          );
+          await _scrollSheetTo(tester, 'Restore this file');
+          expect(find.text('Restore this file'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(find.text('Close'));
+          await tester.pumpAndSettle();
+          expect(find.text('Close'), findsNothing);
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'embedded carved details stay reachable and honest at 320dp/200%',
+    (tester) async {
+      final controller = await _sheetHost(tester, width: 320, scale: 2.0);
+      await seedSingleCandidate(
+        tester,
+        controller,
+        domainCandidate(
+          candidateId: 'carve-1',
+          displayName: 'camera_cache_container.db',
+          recoveryClass: domain.RecoveryClass.possibleSurvivingCopy,
+          evidenceTier: domain.EvidenceTier.e3SurvivingCopy,
+          qualityClass: domain.QualityClass.fullSize,
+          locatorKind: domain.LocatorKind.embeddedInContainer,
+          locatorUri: null,
+          hostLocatorUri: 'content://media/external/images/media/99',
+          containerOffset: 424242,
+          containerLength: 12345,
+          restorationEligibility: domain.RestorationEligibility.ineligible,
+        ),
+      );
+
+      await openDetails(
+        tester,
+        scrollText: 'camera_cache_container.db',
+        semanticsLabel: 'View photo details: camera_cache_container.db',
+      );
+
+      // Unavailable-preview wording follows ineligibility: shown
+      // exactly as found, never described as preserved/restorable.
+      expect(
+        find.textContaining('cannot be restored from here'),
+        findsWidgets,
+      );
+      expect(find.textContaining('can still be restored'), findsNothing);
+      expect(find.textContaining('424242'), findsNothing);
+      await _scrollSheetTo(tester, 'Inside another file');
+      expect(find.text('Inside another file'), findsOneWidget);
+      await _scrollSheetTo(tester, 'Not restorable from this copy');
+      expect(find.text('Not restorable from this copy'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('document details show ineligible wording and pages fact', (
+    tester,
+  ) async {
+    final controller = await _sheetHost(tester, width: 360, scale: 1.5);
+    await seedSingleCandidate(
+      tester,
+      controller,
+      domainCandidate(
+        candidateId: 'doc-1',
+        displayName: 'report.pdf',
+        category: domain.FileCategory.document,
+        fileFormat: domain.FileFormat.pdf,
+        pageCount: 7,
+        evidenceTier: domain.EvidenceTier.e3SurvivingCopy,
+        recoveryClass: domain.RecoveryClass.possibleSurvivingCopy,
+        restorationEligibility: domain.RestorationEligibility.ineligible,
+      ),
+    );
+
+    await openDetails(
+      tester,
+      scrollText: 'report.pdf',
+      semanticsLabel: 'View document details: report.pdf',
+    );
+
+    expect(find.textContaining('PDF document'), findsWidgets);
+    expect(
+      find.textContaining('cannot be restored from here'),
+      findsWidgets,
+    );
+    expect(find.textContaining('can still be restored'), findsNothing);
+    await _scrollSheetTo(tester, 'Pages');
+    expect(find.text('Pages'), findsOneWidget);
+    await _scrollSheetTo(tester, 'Not restorable from this copy');
+    expect(find.text('Not restorable from this copy'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('archive details show ineligible wording at 390dp', (
+    tester,
+  ) async {
+    final controller = await _sheetHost(tester, width: 390, scale: 1.0);
+    await seedSingleCandidate(
+      tester,
+      controller,
+      domainCandidate(
+        candidateId: 'zip-1',
+        displayName: 'backup_2024.zip',
+        category: domain.FileCategory.archive,
+        fileFormat: domain.FileFormat.zip,
+        evidenceTier: domain.EvidenceTier.e3SurvivingCopy,
+        recoveryClass: domain.RecoveryClass.possibleSurvivingCopy,
+        restorationEligibility: domain.RestorationEligibility.ineligible,
+      ),
+    );
+
+    await openDetails(
+      tester,
+      scrollText: 'backup_2024.zip',
+      semanticsLabel: 'View archive details: backup_2024.zip',
+    );
+
+    expect(
+      find.textContaining('cannot be restored from here'),
+      findsWidgets,
+    );
+    expect(find.textContaining('can still be restored'), findsNothing);
+    await _scrollSheetTo(tester, 'Not restorable from this copy');
+    expect(find.text('Not restorable from this copy'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('audio details hero stays reachable at 320dp/200%', (
+    tester,
+  ) async {
+    final controller = await _sheetHost(tester, width: 320, scale: 2.0);
+    await seedSingleCandidate(
+      tester,
+      controller,
+      domainCandidate(
+        candidateId: 'audio-1',
+        displayName: 'tone.mp3',
+        category: domain.FileCategory.audio,
+        fileFormat: domain.FileFormat.mp3,
+        durationMs: 61000,
+        evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+        recoveryClass: domain.RecoveryClass.verifiedDeleted,
+      ),
+    );
+
+    await openDetails(
+      tester,
+      scrollText: 'tone.mp3',
+      semanticsLabel: 'View audio details: tone.mp3',
+    );
+
+    expect(
+      find.bySemanticsLabel('Audio preview for tone.mp3'),
+      findsOneWidget,
+    );
+    expect(find.text('Play audio'), findsOneWidget);
+    await _scrollSheetTo(tester, 'Restore this file');
+    expect(find.text('Restore this file'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  // Real generated PNG fixtures (solid emerald) in both orientations so
+  // Image.file genuinely decodes; the sheet must bound preview height
+  // to 45% of the 640dp test viewport while preserving aspect ratio.
+  const landscapePngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAPAAAAB4CAIAAABD1OhwAAABXElEQVR4nO3SUQkAIBTAwBfFhGYyqiUEYRxcgH1s1tmQMd8L4CFDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphiblAosLvr1eSIlZAAAAAElFTkSuQmCC';
+  const portraitPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAHgAAADwCAIAAABE5TcwAAABtklEQVR4nO3QAQkAIADAMKOY0ExGtYXCHTzA2Zh76ULj+cEngQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnSrA0I2vr2VoDtfAAAAAElFTkSuQmCC';
+
+  testWidgets(
+    'image preview is height-bounded at 320dp/200% (portrait+landscape)',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('preview_fixture_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final portraitPath = '${dir.path}/portrait.png';
+      final landscapePath = '${dir.path}/landscape.png';
+      File(portraitPath).writeAsBytesSync(base64Decode(portraitPngBase64));
+      File(landscapePath).writeAsBytesSync(base64Decode(landscapePngBase64));
+
+      for (final fixture in <(String, String, int, int)>[
+        ('portrait', portraitPath, 120, 240),
+        ('landscape', landscapePath, 240, 120),
+      ]) {
+        final (name, path, w, h) = fixture;
+        final host = _FakeHost()
+          ..previewBuilder = (candidateId) => domain.CandidatePreview(
+                candidateId: candidateId,
+                available: true,
+                filePath: path,
+                widthPx: w,
+                heightPx: h,
+              );
+        final controller = await _sheetHost(
+          tester,
+          width: 320,
+          scale: 2.0,
+          host: host,
+        );
+        await seedSingleCandidate(
+          tester,
+          controller,
+          domainCandidate(
+            candidateId: 'img-$name',
+            displayName: 'IMG_$name.jpg',
+            evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+            recoveryClass: domain.RecoveryClass.verifiedDeleted,
+          ),
+        );
+
+        await openDetails(
+          tester,
+          scrollText: 'IMG_$name.jpg',
+          semanticsLabel: 'View photo details: IMG_$name.jpg',
+        );
+
+        final imageFinder = find.byType(Image);
+        expect(imageFinder, findsOneWidget);
+        // Preview height is capped at 45% of the 640dp viewport.
+        expect(
+          tester.getSize(imageFinder).height,
+          lessThanOrEqualTo(288),
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        expect(find.text('Close'), findsNothing);
+      }
     },
   );
 
