@@ -217,6 +217,7 @@ internal fun RecoveryCandidate.toDto(): CandidateDto = CandidateDto(
     displayName = displayName,
     exactDuplicateGroupId = exactDuplicateGroupId,
     perceptualGroupId = perceptualGroupId,
+    trashExpiresAtEpochMs = trashExpiresAtEpochMs,
 )
 
 internal fun StorageVolumeInfo.toDto(): VolumeInfoDto = VolumeInfoDto(
@@ -256,6 +257,11 @@ internal fun SourceOutcome.toDto(): SourceOutcomeDto = SourceOutcomeDto(
     candidatesEmitted = candidatesEmitted.toLong(),
     failureReason = failureReason.toDto(),
     detailCode = detailCode,
+    recordsInspected = recordsInspected.toLong(),
+    verifiedDeletedCandidates = verifiedDeletedCandidates.toLong(),
+    rejectedOrdinaryPhotos = rejectedOrdinaryPhotos.toLong(),
+    duplicateCandidates = duplicateCandidates.toLong(),
+    invalidOrInaccessibleCount = invalidOrInaccessibleCount.toLong(),
 )
 
 internal fun ScanProgressEvent.toDto(): ScanProgressDto = ScanProgressDto(
@@ -273,6 +279,14 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
     sources = sources.map { it.toDto() },
     failureReason = failureReason.toDto(),
     detailCode = detailCode,
+    recordsInspected = recordsInspected.toLong(),
+    verifiedDeletedCandidates = verifiedDeletedCandidates.toLong(),
+    rejectedOrdinaryPhotos = rejectedOrdinaryPhotos.toLong(),
+    duplicateCandidates = duplicateCandidates.toLong(),
+    invalidOrInaccessibleCount = invalidOrInaccessibleCount.toLong(),
+    publishedCandidates = publishedCandidates.toLong(),
+    restorationVerifiedCount = restorationVerifiedCount.toLong(),
+    restorationFailedCount = restorationFailedCount.toLong(),
 )
 
 internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
@@ -286,6 +300,14 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
     sources = sources.map { it.toDto() },
     failureReason = failureReason.toDto(),
     detailCode = detailCode,
+    recordsInspected = recordsInspected.toLong(),
+    verifiedDeletedCandidates = verifiedDeletedCandidates.toLong(),
+    rejectedOrdinaryPhotos = rejectedOrdinaryPhotos.toLong(),
+    duplicateCandidates = duplicateCandidates.toLong(),
+    invalidOrInaccessibleCount = invalidOrInaccessibleCount.toLong(),
+    publishedCandidates = publishedCandidates.toLong(),
+    restorationVerifiedCount = restorationVerifiedCount.toLong(),
+    restorationFailedCount = restorationFailedCount.toLong(),
 )
 
 internal fun CandidatePage.toDto(): CandidatePageDto = CandidatePageDto(
@@ -314,6 +336,16 @@ internal fun RestoreReport.toDto(): RestoreReportDto = RestoreReportDto(
     skippedCount = skippedCount.toLong(),
     items = items.map { it.toDto() },
 )
+
+internal fun app.photorecovery.photo_recovery.engine.preview.PreviewOutcome.toDto(): CandidatePreviewDto =
+    CandidatePreviewDto(
+        candidateId = candidateId,
+        available = available,
+        filePath = filePath,
+        widthPx = widthPx?.toLong(),
+        heightPx = heightPx?.toLong(),
+        reasonCode = reasonCode,
+    )
 
 internal fun ScanRequestDto.toNative(): ScanRequest = ScanRequest(
     contractVersion = contractVersion.toInt(),

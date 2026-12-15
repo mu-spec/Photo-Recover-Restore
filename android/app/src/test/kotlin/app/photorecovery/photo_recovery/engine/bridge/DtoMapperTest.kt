@@ -20,8 +20,8 @@ import org.junit.Test
 class DtoMapperTest {
 
     @Test
-    fun contractVersionIsOne() {
-        assertEquals(1, RECOVERY_CONTRACT_VERSION)
+    fun contractVersionIsTwo() {
+        assertEquals(2, RECOVERY_CONTRACT_VERSION)
     }
 
     @Test

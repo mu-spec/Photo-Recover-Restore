@@ -1,5 +1,6 @@
 package app.photorecovery.photo_recovery
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import app.photorecovery.photo_recovery.engine.RecoveryEngine
@@ -50,6 +51,13 @@ class MainActivity : FlutterFragmentActivity() {
         engine?.shutdown()
         engine = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val handled = engine?.onConsentResult(requestCode, resultCode) ?: false
+        if (!handled) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
     }
 
     override fun onRequestPermissionsResult(

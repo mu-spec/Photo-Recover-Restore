@@ -110,6 +110,28 @@ class _FakeHost implements RecoveryHost {
     lastRestoreIds = candidateIds;
     return restoreResult;
   }
+
+  domain.CandidatePreview Function(String candidateId)? previewBuilder;
+  Object? previewError;
+  int previewCalls = 0;
+
+  @override
+  Future<domain.CandidatePreview> getCandidatePreview(
+    String sessionId,
+    String candidateId, {
+    int maxWidthPx = 512,
+  }) async {
+    previewCalls++;
+    final error = previewError;
+    if (error != null) throw error;
+    final builder = previewBuilder;
+    if (builder != null) return builder(candidateId);
+    return domain.CandidatePreview(
+      candidateId: candidateId,
+      available: false,
+      reasonCode: 'test_unavailable',
+    );
+  }
 }
 
 domain.SourceOutcome _outcome(
@@ -595,6 +617,171 @@ void main() {
       );
       await controller.restoreListedCandidates();
       expect(host.restoreCalls, 0);
+      controller.dispose();
+    });
+  });
+
+  group('Phase 2 previews, selection and restore outcomes', () {
+    test('previewFor without a session is honestly unavailable', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      final preview = await controller.previewFor('cand-1');
+      expect(preview.available, isFalse);
+      expect(preview.reasonCode, 'no_session');
+      expect(host.previewCalls, 0);
+      controller.dispose();
+    });
+
+    test('previewFor caches and deduplicates in-flight requests', () async {
+      final host = _FakeHost()
+        ..previewBuilder = (id) => domain.CandidatePreview(
+              candidateId: id,
+              available: true,
+              filePath: '/cache/$id.jpg',
+              widthPx: 512,
+              heightPx: 384,
+            );
+      final controller = ScanController(host: host);
+      await controller.startScan();
+
+      final first = await controller.previewFor('cand-1');
+      final second = await controller.previewFor('cand-1');
+
+      expect(first.available, isTrue);
+      expect(second.filePath, '/cache/cand-1.jpg');
+      expect(host.previewCalls, 1);
+      expect(controller.cachedPreview('cand-1')?.available, isTrue);
+      controller.dispose();
+    });
+
+    test('preview bridge failures resolve to unavailable, never throw', () async {
+      final host = _FakeHost()
+        ..previewError =
+            const RecoveryBridgeException('engine_missing', 'no engine');
+      final controller = ScanController(host: host);
+      await controller.startScan();
+
+      final preview = await controller.previewFor('cand-1');
+
+      expect(preview.available, isFalse);
+      expect(preview.reasonCode, 'preview_failed');
+      expect(controller.cachedPreview('cand-1')?.reasonCode, 'preview_failed');
+      controller.dispose();
+    });
+
+    test('selection toggles, select-all and clear', () async {
+      final controller = ScanController(host: _FakeHost());
+      await controller.startScan();
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(candidateId: 'cand-1'),
+          domainCandidate(candidateId: 'cand-2'),
+        ]),
+      );
+
+      controller.toggleSelection('cand-1');
+      expect(controller.isSelected('cand-1'), isTrue);
+      expect(controller.selectedCandidates.map((c) => c.candidateId), ['cand-1']);
+
+      controller.selectAllRestorable();
+      expect(controller.selectedCandidateIds, {'cand-1', 'cand-2'});
+
+      controller.toggleSelection('cand-1');
+      expect(controller.isSelected('cand-1'), isFalse);
+
+      controller.clearSelection();
+      expect(controller.selectedCandidateIds, isEmpty);
+      controller.dispose();
+    });
+
+    test('restore outcomes are recorded and restored items are not re-requested',
+        () async {
+      final host = _FakeHost()
+        ..restoreResult = const domain.RestoreReport(
+          restoredCount: 1,
+          failedCount: 1,
+          skippedCount: 0,
+          items: [
+            domain.RestoreItemResult(
+              candidateId: 'cand-1',
+              status: domain.RestorationStatus.restored,
+              failureReason: domain.FailureReason.none,
+              destinationUri: 'content://media/external/images/media/1',
+            ),
+            domain.RestoreItemResult(
+              candidateId: 'cand-2',
+              status: domain.RestorationStatus.failed,
+              failureReason: domain.FailureReason.ioError,
+            ),
+          ],
+        );
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(candidateId: 'cand-1'),
+          domainCandidate(candidateId: 'cand-2'),
+        ]),
+      );
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.completed,
+          totalCandidates: 2,
+          sources: [],
+          failureReason: domain.FailureReason.none,
+        ),
+      );
+
+      await controller.restoreCandidateIds(['cand-1', 'cand-2']);
+
+      expect(host.restoreCalls, 1);
+      expect(host.lastRestoreIds, ['cand-1', 'cand-2']);
+      expect(
+        controller.restoreResultFor('cand-1')?.status,
+        domain.RestorationStatus.restored,
+      );
+      expect(
+        controller.restoreResultFor('cand-2')?.status,
+        domain.RestorationStatus.failed,
+      );
+      // A verified-restored item must never be requested again.
+      await controller.restoreCandidateIds(['cand-1']);
+      expect(host.restoreCalls, 1);
+      controller.dispose();
+    });
+
+    test('diagnostics reconciliation flows Phase 2 counters into terminal', () async {
+      final host = _FakeHost()
+        ..diagnosticsResult = const domain.Diagnostics(
+          sessionId: 'session-1',
+          contractVersion: 2,
+          state: domain.ScanTerminalState.completed,
+          totalCandidates: 3,
+          progressEventsDropped: 0,
+          candidateBatchesDropped: 0,
+          elapsedMs: 42,
+          sources: [],
+          failureReason: domain.FailureReason.none,
+          recordsInspected: 57,
+          verifiedDeletedCandidates: 3,
+          rejectedOrdinaryPhotos: 50,
+          duplicateCandidates: 1,
+          invalidOrInaccessibleCount: 2,
+          publishedCandidates: 3,
+          restorationVerifiedCount: 0,
+          restorationFailedCount: 0,
+        );
+      final controller = ScanController(host: host);
+      await controller.startScan();
+
+      await controller.reconcileDiagnostics();
+
+      expect(controller.phase, ScanPhase.terminated);
+      expect(controller.terminal?.recordsInspected, 57);
+      expect(controller.terminal?.verifiedDeletedCandidates, 3);
+      expect(controller.terminal?.publishedCandidates, 3);
+      expect(controller.lastDiagnostics?.rejectedOrdinaryPhotos, 50);
       controller.dispose();
     });
   });

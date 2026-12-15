@@ -11,7 +11,7 @@ import 'package:meta/meta.dart' show immutable, protected, visibleForTesting;
 
 /// Regeneration (from the project root, after `flutter pub get`):
 ///   dart run pigeon --input pigeons/recovery_api.dart
-const int recoveryContractVersion = 1;
+const int recoveryContractVersion = 2;
 
 Object? _extractReplyValueOrThrow(
     List<Object?>? replyList,
@@ -738,6 +738,7 @@ class CandidateDto {
     this.displayName,
     this.exactDuplicateGroupId,
     this.perceptualGroupId,
+    this.trashExpiresAtEpochMs,
   });
 
   String candidateId;
@@ -800,6 +801,10 @@ class CandidateDto {
 
   String? perceptualGroupId;
 
+  /// MediaStore DATE_EXPIRES (ms since epoch) for trashed items; null when
+  /// the provider reports no expiry or for non-trash candidates.
+  int? trashExpiresAtEpochMs;
+
   List<Object?> _toList() {
     return <Object?>[
       candidateId,
@@ -832,6 +837,7 @@ class CandidateDto {
       displayName,
       exactDuplicateGroupId,
       perceptualGroupId,
+      trashExpiresAtEpochMs,
     ];
   }
 
@@ -871,6 +877,7 @@ class CandidateDto {
       displayName: result[27] as String?,
       exactDuplicateGroupId: result[28] as String?,
       perceptualGroupId: result[29] as String?,
+      trashExpiresAtEpochMs: result[30] as int?,
     );
   }
 
@@ -883,7 +890,7 @@ class CandidateDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(candidateId, other.candidateId) && _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(domain, other.domain) && _deepEquals(volumeId, other.volumeId) && _deepEquals(locatorKind, other.locatorKind) && _deepEquals(locatorUri, other.locatorUri) && _deepEquals(hostLocatorUri, other.hostLocatorUri) && _deepEquals(containerOffset, other.containerOffset) && _deepEquals(containerLength, other.containerLength) && _deepEquals(format, other.format) && _deepEquals(widthPx, other.widthPx) && _deepEquals(heightPx, other.heightPx) && _deepEquals(sizeBytes, other.sizeBytes) && _deepEquals(capturedAtEpochMs, other.capturedAtEpochMs) && _deepEquals(discoveredAtEpochMs, other.discoveredAtEpochMs) && _deepEquals(evidenceTier, other.evidenceTier) && _deepEquals(qualityClass, other.qualityClass) && _deepEquals(existingMediaRelationship, other.existingMediaRelationship) && _deepEquals(sha256, other.sha256) && _deepEquals(perceptualHash, other.perceptualHash) && _deepEquals(validationStatus, other.validationStatus) && _deepEquals(accessibility, other.accessibility) && _deepEquals(restorationEligibility, other.restorationEligibility) && _deepEquals(restorationStatus, other.restorationStatus) && _deepEquals(failureReason, other.failureReason) && _deepEquals(recoveryClass, other.recoveryClass) && _deepEquals(displayName, other.displayName) && _deepEquals(exactDuplicateGroupId, other.exactDuplicateGroupId) && _deepEquals(perceptualGroupId, other.perceptualGroupId);
+    return _deepEquals(candidateId, other.candidateId) && _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(domain, other.domain) && _deepEquals(volumeId, other.volumeId) && _deepEquals(locatorKind, other.locatorKind) && _deepEquals(locatorUri, other.locatorUri) && _deepEquals(hostLocatorUri, other.hostLocatorUri) && _deepEquals(containerOffset, other.containerOffset) && _deepEquals(containerLength, other.containerLength) && _deepEquals(format, other.format) && _deepEquals(widthPx, other.widthPx) && _deepEquals(heightPx, other.heightPx) && _deepEquals(sizeBytes, other.sizeBytes) && _deepEquals(capturedAtEpochMs, other.capturedAtEpochMs) && _deepEquals(discoveredAtEpochMs, other.discoveredAtEpochMs) && _deepEquals(evidenceTier, other.evidenceTier) && _deepEquals(qualityClass, other.qualityClass) && _deepEquals(existingMediaRelationship, other.existingMediaRelationship) && _deepEquals(sha256, other.sha256) && _deepEquals(perceptualHash, other.perceptualHash) && _deepEquals(validationStatus, other.validationStatus) && _deepEquals(accessibility, other.accessibility) && _deepEquals(restorationEligibility, other.restorationEligibility) && _deepEquals(restorationStatus, other.restorationStatus) && _deepEquals(failureReason, other.failureReason) && _deepEquals(recoveryClass, other.recoveryClass) && _deepEquals(displayName, other.displayName) && _deepEquals(exactDuplicateGroupId, other.exactDuplicateGroupId) && _deepEquals(perceptualGroupId, other.perceptualGroupId) && _deepEquals(trashExpiresAtEpochMs, other.trashExpiresAtEpochMs);
   }
 
   @override
@@ -892,7 +899,82 @@ class CandidateDto {
 
   @override
   String toString() {
-    return 'CandidateDto(candidateId: $candidateId, sessionId: $sessionId, sourceId: $sourceId, domain: $domain, volumeId: $volumeId, locatorKind: $locatorKind, locatorUri: $locatorUri, hostLocatorUri: $hostLocatorUri, containerOffset: $containerOffset, containerLength: $containerLength, format: $format, widthPx: $widthPx, heightPx: $heightPx, sizeBytes: $sizeBytes, capturedAtEpochMs: $capturedAtEpochMs, discoveredAtEpochMs: $discoveredAtEpochMs, evidenceTier: $evidenceTier, qualityClass: $qualityClass, existingMediaRelationship: $existingMediaRelationship, sha256: $sha256, perceptualHash: $perceptualHash, validationStatus: $validationStatus, accessibility: $accessibility, restorationEligibility: $restorationEligibility, restorationStatus: $restorationStatus, failureReason: $failureReason, recoveryClass: $recoveryClass, displayName: $displayName, exactDuplicateGroupId: $exactDuplicateGroupId, perceptualGroupId: $perceptualGroupId)';
+    return 'CandidateDto(candidateId: $candidateId, sessionId: $sessionId, sourceId: $sourceId, domain: $domain, volumeId: $volumeId, locatorKind: $locatorKind, locatorUri: $locatorUri, hostLocatorUri: $hostLocatorUri, containerOffset: $containerOffset, containerLength: $containerLength, format: $format, widthPx: $widthPx, heightPx: $heightPx, sizeBytes: $sizeBytes, capturedAtEpochMs: $capturedAtEpochMs, discoveredAtEpochMs: $discoveredAtEpochMs, evidenceTier: $evidenceTier, qualityClass: $qualityClass, existingMediaRelationship: $existingMediaRelationship, sha256: $sha256, perceptualHash: $perceptualHash, validationStatus: $validationStatus, accessibility: $accessibility, restorationEligibility: $restorationEligibility, restorationStatus: $restorationStatus, failureReason: $failureReason, recoveryClass: $recoveryClass, displayName: $displayName, exactDuplicateGroupId: $exactDuplicateGroupId, perceptualGroupId: $perceptualGroupId, trashExpiresAtEpochMs: $trashExpiresAtEpochMs)';
+  }
+}
+
+class CandidatePreviewDto {
+  CandidatePreviewDto({
+    required this.candidateId,
+    required this.available,
+    this.filePath,
+    this.widthPx,
+    this.heightPx,
+    this.reasonCode,
+  });
+
+  String candidateId;
+
+  /// True only when a genuine preview of this candidate was produced.
+  bool available;
+
+  /// App-private cache file containing the bounded JPEG preview. Null when
+  /// [available] is false. Never a stock/decorative substitute.
+  String? filePath;
+
+  int? widthPx;
+
+  int? heightPx;
+
+  /// Machine-readable reason when unavailable (not_found, inaccessible,
+  /// decode_failed, permission_denied, ...). No paths or photo content.
+  String? reasonCode;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      candidateId,
+      available,
+      filePath,
+      widthPx,
+      heightPx,
+      reasonCode,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static CandidatePreviewDto decode(Object result) {
+    result as List<Object?>;
+    return CandidatePreviewDto(
+      candidateId: result[0]! as String,
+      available: result[1]! as bool,
+      filePath: result[2] as String?,
+      widthPx: result[3] as int?,
+      heightPx: result[4] as int?,
+      reasonCode: result[5] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CandidatePreviewDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(candidateId, other.candidateId) && _deepEquals(available, other.available) && _deepEquals(filePath, other.filePath) && _deepEquals(widthPx, other.widthPx) && _deepEquals(heightPx, other.heightPx) && _deepEquals(reasonCode, other.reasonCode);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CandidatePreviewDto(candidateId: $candidateId, available: $available, filePath: $filePath, widthPx: $widthPx, heightPx: $heightPx, reasonCode: $reasonCode)';
   }
 }
 
@@ -1019,6 +1101,11 @@ class SourceOutcomeDto {
     required this.candidatesEmitted,
     required this.failureReason,
     this.detailCode,
+    required this.recordsInspected,
+    required this.verifiedDeletedCandidates,
+    required this.rejectedOrdinaryPhotos,
+    required this.duplicateCandidates,
+    required this.invalidOrInaccessibleCount,
   });
 
   String sessionId;
@@ -1033,6 +1120,16 @@ class SourceOutcomeDto {
 
   String? detailCode;
 
+  int recordsInspected;
+
+  int verifiedDeletedCandidates;
+
+  int rejectedOrdinaryPhotos;
+
+  int duplicateCandidates;
+
+  int invalidOrInaccessibleCount;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1041,6 +1138,11 @@ class SourceOutcomeDto {
       candidatesEmitted,
       failureReason,
       detailCode,
+      recordsInspected,
+      verifiedDeletedCandidates,
+      rejectedOrdinaryPhotos,
+      duplicateCandidates,
+      invalidOrInaccessibleCount,
     ];
   }
 
@@ -1056,6 +1158,11 @@ class SourceOutcomeDto {
       candidatesEmitted: result[3]! as int,
       failureReason: result[4]! as FailureReason,
       detailCode: result[5] as String?,
+      recordsInspected: result[6]! as int,
+      verifiedDeletedCandidates: result[7]! as int,
+      rejectedOrdinaryPhotos: result[8]! as int,
+      duplicateCandidates: result[9]! as int,
+      invalidOrInaccessibleCount: result[10]! as int,
     );
   }
 
@@ -1068,7 +1175,7 @@ class SourceOutcomeDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(status, other.status) && _deepEquals(candidatesEmitted, other.candidatesEmitted) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(status, other.status) && _deepEquals(candidatesEmitted, other.candidatesEmitted) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(duplicateCandidates, other.duplicateCandidates) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount);
   }
 
   @override
@@ -1077,7 +1184,7 @@ class SourceOutcomeDto {
 
   @override
   String toString() {
-    return 'SourceOutcomeDto(sessionId: $sessionId, sourceId: $sourceId, status: $status, candidatesEmitted: $candidatesEmitted, failureReason: $failureReason, detailCode: $detailCode)';
+    return 'SourceOutcomeDto(sessionId: $sessionId, sourceId: $sourceId, status: $status, candidatesEmitted: $candidatesEmitted, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, duplicateCandidates: $duplicateCandidates, invalidOrInaccessibleCount: $invalidOrInaccessibleCount)';
   }
 }
 
@@ -1089,6 +1196,14 @@ class ScanTerminatedDto {
     required this.sources,
     required this.failureReason,
     this.detailCode,
+    required this.recordsInspected,
+    required this.verifiedDeletedCandidates,
+    required this.rejectedOrdinaryPhotos,
+    required this.duplicateCandidates,
+    required this.invalidOrInaccessibleCount,
+    required this.publishedCandidates,
+    required this.restorationVerifiedCount,
+    required this.restorationFailedCount,
   });
 
   String sessionId;
@@ -1103,6 +1218,22 @@ class ScanTerminatedDto {
 
   String? detailCode;
 
+  int recordsInspected;
+
+  int verifiedDeletedCandidates;
+
+  int rejectedOrdinaryPhotos;
+
+  int duplicateCandidates;
+
+  int invalidOrInaccessibleCount;
+
+  int publishedCandidates;
+
+  int restorationVerifiedCount;
+
+  int restorationFailedCount;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1111,6 +1242,14 @@ class ScanTerminatedDto {
       sources,
       failureReason,
       detailCode,
+      recordsInspected,
+      verifiedDeletedCandidates,
+      rejectedOrdinaryPhotos,
+      duplicateCandidates,
+      invalidOrInaccessibleCount,
+      publishedCandidates,
+      restorationVerifiedCount,
+      restorationFailedCount,
     ];
   }
 
@@ -1126,6 +1265,14 @@ class ScanTerminatedDto {
       sources: (result[3]! as List<Object?>).cast<SourceOutcomeDto>(),
       failureReason: result[4]! as FailureReason,
       detailCode: result[5] as String?,
+      recordsInspected: result[6]! as int,
+      verifiedDeletedCandidates: result[7]! as int,
+      rejectedOrdinaryPhotos: result[8]! as int,
+      duplicateCandidates: result[9]! as int,
+      invalidOrInaccessibleCount: result[10]! as int,
+      publishedCandidates: result[11]! as int,
+      restorationVerifiedCount: result[12]! as int,
+      restorationFailedCount: result[13]! as int,
     );
   }
 
@@ -1138,7 +1285,7 @@ class ScanTerminatedDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(duplicateCandidates, other.duplicateCandidates) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount);
   }
 
   @override
@@ -1147,7 +1294,7 @@ class ScanTerminatedDto {
 
   @override
   String toString() {
-    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode)';
+    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, duplicateCandidates: $duplicateCandidates, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount)';
   }
 }
 
@@ -1163,6 +1310,14 @@ class DiagnosticsDto {
     required this.sources,
     required this.failureReason,
     this.detailCode,
+    required this.recordsInspected,
+    required this.verifiedDeletedCandidates,
+    required this.rejectedOrdinaryPhotos,
+    required this.duplicateCandidates,
+    required this.invalidOrInaccessibleCount,
+    required this.publishedCandidates,
+    required this.restorationVerifiedCount,
+    required this.restorationFailedCount,
   });
 
   String sessionId;
@@ -1185,6 +1340,23 @@ class DiagnosticsDto {
 
   String? detailCode;
 
+  /// Phase 2 accounting (all zero for sessions without a reporting source).
+  int recordsInspected;
+
+  int verifiedDeletedCandidates;
+
+  int rejectedOrdinaryPhotos;
+
+  int duplicateCandidates;
+
+  int invalidOrInaccessibleCount;
+
+  int publishedCandidates;
+
+  int restorationVerifiedCount;
+
+  int restorationFailedCount;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1197,6 +1369,14 @@ class DiagnosticsDto {
       sources,
       failureReason,
       detailCode,
+      recordsInspected,
+      verifiedDeletedCandidates,
+      rejectedOrdinaryPhotos,
+      duplicateCandidates,
+      invalidOrInaccessibleCount,
+      publishedCandidates,
+      restorationVerifiedCount,
+      restorationFailedCount,
     ];
   }
 
@@ -1216,6 +1396,14 @@ class DiagnosticsDto {
       sources: (result[7]! as List<Object?>).cast<SourceOutcomeDto>(),
       failureReason: result[8]! as FailureReason,
       detailCode: result[9] as String?,
+      recordsInspected: result[10]! as int,
+      verifiedDeletedCandidates: result[11]! as int,
+      rejectedOrdinaryPhotos: result[12]! as int,
+      duplicateCandidates: result[13]! as int,
+      invalidOrInaccessibleCount: result[14]! as int,
+      publishedCandidates: result[15]! as int,
+      restorationVerifiedCount: result[16]! as int,
+      restorationFailedCount: result[17]! as int,
     );
   }
 
@@ -1228,7 +1416,7 @@ class DiagnosticsDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(duplicateCandidates, other.duplicateCandidates) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount);
   }
 
   @override
@@ -1237,7 +1425,7 @@ class DiagnosticsDto {
 
   @override
   String toString() {
-    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode)';
+    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, duplicateCandidates: $duplicateCandidates, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount)';
   }
 }
 
@@ -1562,32 +1750,35 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is CandidateDto) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    }    else if (value is ScanProgressDto) {
+    }    else if (value is CandidatePreviewDto) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    }    else if (value is CandidateBatchDto) {
+    }    else if (value is ScanProgressDto) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    }    else if (value is SourceOutcomeDto) {
+    }    else if (value is CandidateBatchDto) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    }    else if (value is ScanTerminatedDto) {
+    }    else if (value is SourceOutcomeDto) {
       buffer.putUint8(158);
       writeValue(buffer, value.encode());
-    }    else if (value is DiagnosticsDto) {
+    }    else if (value is ScanTerminatedDto) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
-    }    else if (value is CandidatePageDto) {
+    }    else if (value is DiagnosticsDto) {
       buffer.putUint8(160);
       writeValue(buffer, value.encode());
-    }    else if (value is RestoreRequestDto) {
+    }    else if (value is CandidatePageDto) {
       buffer.putUint8(161);
       writeValue(buffer, value.encode());
-    }    else if (value is RestoreItemResultDto) {
+    }    else if (value is RestoreRequestDto) {
       buffer.putUint8(162);
       writeValue(buffer, value.encode());
-    }    else if (value is RestoreReportDto) {
+    }    else if (value is RestoreItemResultDto) {
       buffer.putUint8(163);
+      writeValue(buffer, value.encode());
+    }    else if (value is RestoreReportDto) {
+      buffer.putUint8(164);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1668,22 +1859,24 @@ class _PigeonCodec extends StandardMessageCodec {
       case 154:
         return CandidateDto.decode(readValue(buffer)!);
       case 155:
-        return ScanProgressDto.decode(readValue(buffer)!);
+        return CandidatePreviewDto.decode(readValue(buffer)!);
       case 156:
-        return CandidateBatchDto.decode(readValue(buffer)!);
+        return ScanProgressDto.decode(readValue(buffer)!);
       case 157:
-        return SourceOutcomeDto.decode(readValue(buffer)!);
+        return CandidateBatchDto.decode(readValue(buffer)!);
       case 158:
-        return ScanTerminatedDto.decode(readValue(buffer)!);
+        return SourceOutcomeDto.decode(readValue(buffer)!);
       case 159:
-        return DiagnosticsDto.decode(readValue(buffer)!);
+        return ScanTerminatedDto.decode(readValue(buffer)!);
       case 160:
-        return CandidatePageDto.decode(readValue(buffer)!);
+        return DiagnosticsDto.decode(readValue(buffer)!);
       case 161:
-        return RestoreRequestDto.decode(readValue(buffer)!);
+        return CandidatePageDto.decode(readValue(buffer)!);
       case 162:
-        return RestoreItemResultDto.decode(readValue(buffer)!);
+        return RestoreRequestDto.decode(readValue(buffer)!);
       case 163:
+        return RestoreItemResultDto.decode(readValue(buffer)!);
+      case 164:
         return RestoreReportDto.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1898,6 +2091,29 @@ class RecoveryHostApi {
     )
     ;
     return pigeonVar_replyValue! as RestoreReportDto;
+  }
+
+  /// Genuine preview for one validated candidate: loads the actual image
+  /// through authorised native access, generates a bounded correctly
+  /// oriented JPEG in app-private cache (lazy, cached, off the UI thread),
+  /// and returns its file path + dimensions. Unavailable/corrupt content
+  /// returns available=false with a reasonCode — never a substitute image.
+  Future<CandidatePreviewDto> getCandidatePreview(String sessionId, String candidateId, int maxWidthPx) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photo_recovery.RecoveryHostApi.getCandidatePreview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sessionId, candidateId, maxWidthPx]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as CandidatePreviewDto;
   }
 }
 

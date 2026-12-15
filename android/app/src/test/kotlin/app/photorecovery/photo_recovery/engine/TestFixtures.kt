@@ -61,6 +61,7 @@ object TestFixtures {
         exactDuplicateGroupId: String? = null,
         perceptualGroupId: String? = null,
         recoveryClass: RecoveryClass = RecoveryClass.POSSIBLE_SURVIVING_COPY,
+        trashExpiresAtEpochMs: Long? = null,
     ): RecoveryCandidate = RecoveryCandidate(
         candidateId = candidateId,
         sessionId = sessionId,
@@ -91,6 +92,7 @@ object TestFixtures {
         exactDuplicateGroupId = exactDuplicateGroupId,
         perceptualGroupId = perceptualGroupId,
         recoveryClass = recoveryClass,
+        trashExpiresAtEpochMs = trashExpiresAtEpochMs,
     )
 
     fun sourceCapability(

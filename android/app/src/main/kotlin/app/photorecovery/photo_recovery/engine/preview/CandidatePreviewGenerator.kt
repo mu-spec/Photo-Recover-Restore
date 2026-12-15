@@ -1,0 +1,275 @@
+package app.photorecovery.photo_recovery.engine.preview
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.net.Uri
+import android.os.Build
+import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
+import app.photorecovery.photo_recovery.engine.validation.ImageSampling
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Genuine preview outcome for one candidate. When [available] is false the
+ * reason is honest ([reasonCode] is machine-readable, never a path) and no
+ * substitute image is ever fabricated.
+ */
+data class PreviewOutcome(
+    val candidateId: String,
+    val available: Boolean,
+    val filePath: String? = null,
+    val widthPx: Int? = null,
+    val heightPx: Int? = null,
+    val reasonCode: String? = null,
+)
+
+interface CandidatePreviewGenerator {
+    suspend fun generate(candidate: RecoveryCandidate, maxWidthPx: Int): PreviewOutcome
+}
+
+/**
+ * Production preview generator (Phase 2): decodes the candidate's real
+ * bytes through authorised ContentResolver access, applies EXIF
+ * orientation, samples down to the requested bound, and writes a JPEG
+ * into app-private cache. Results are cached per (candidate, width),
+ * generation is serialised per key, and the cache directory is pruned to
+ * a bounded size. All work runs on the injected IO dispatcher.
+ */
+class AndroidCandidatePreviewGenerator(
+    context: Context,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : CandidatePreviewGenerator {
+
+    private val appContext: Context = context.applicationContext
+    private val locks = ConcurrentHashMap<String, Mutex>()
+
+    override suspend fun generate(
+        candidate: RecoveryCandidate,
+        maxWidthPx: Int,
+    ): PreviewOutcome = withContext(ioDispatcher) {
+        val target = maxWidthPx.coerceIn(MIN_WIDTH_PX, MAX_WIDTH_PX)
+        val locator = candidate.locatorUri
+            ?: return@withContext PreviewOutcome(
+                candidateId = candidate.candidateId,
+                available = false,
+                reasonCode = REASON_NO_LOCATOR,
+            )
+        val dir = File(appContext.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
+        val file = File(dir, fileNameFor(candidate.candidateId, target))
+        val lock = locks.computeIfAbsent(file.absolutePath) { Mutex() }
+        lock.withLock {
+            existingPreview(candidate.candidateId, file)
+                ?: producePreview(candidate.candidateId, locator, target, file, dir)
+        }
+    }
+
+    private fun existingPreview(candidateId: String, file: File): PreviewOutcome? {
+        if (!file.exists() || file.length() <= 0L) return null
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        file.inputStream().use { BitmapFactory.decodeStream(it, null, options) }
+        val width = options.outWidth
+        val height = options.outHeight
+        if (width <= 0 || height <= 0) {
+            file.delete()
+            return null
+        }
+        return PreviewOutcome(
+            candidateId = candidateId,
+            available = true,
+            filePath = file.absolutePath,
+            widthPx = width,
+            heightPx = height,
+        )
+    }
+
+    private fun producePreview(
+        candidateId: String,
+        locatorUri: String,
+        targetWidthPx: Int,
+        file: File,
+        dir: File,
+    ): PreviewOutcome {
+        val uri = try {
+            Uri.parse(locatorUri)
+        } catch (e: Exception) {
+            return unavailable(candidateId, REASON_IO_ERROR)
+        }
+        val resolver = appContext.contentResolver
+
+        // Pass 1: bounds only (no allocation of pixel data).
+        var boundsWidth = 0
+        var boundsHeight = 0
+        try {
+            resolver.openInputStream(uri)?.use { input ->
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeStream(input, null, options)
+                boundsWidth = options.outWidth
+                boundsHeight = options.outHeight
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return unavailable(candidateId, REASON_IO_ERROR)
+        }
+        if (boundsWidth <= 0 || boundsHeight <= 0) {
+            return unavailable(candidateId, REASON_UNSUPPORTED_FORMAT)
+        }
+
+        // EXIF orientation from a separate stream (reading it consumes one).
+        val orientation = try {
+            resolver.openInputStream(uri)?.use { input ->
+                ExifInterface(input).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (e: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val sampleSize = ImageSampling.sampleSize(boundsWidth, boundsHeight, targetWidthPx)
+        var bitmap: Bitmap? = null
+        try {
+            resolver.openInputStream(uri)?.use { input ->
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                bitmap = BitmapFactory.decodeStream(input, null, options)
+            }
+            if (bitmap == null && Build.VERSION.SDK_INT >= 28) {
+                bitmap = decodeViaImageDecoder(uri, boundsWidth, boundsHeight, targetWidthPx)
+            }
+        } catch (e: OutOfMemoryError) {
+            return unavailable(candidateId, REASON_OUT_OF_MEMORY)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return unavailable(candidateId, REASON_IO_ERROR)
+        }
+        val decoded = bitmap ?: return unavailable(candidateId, REASON_DECODE_FAILED)
+
+        val oriented = applyOrientation(decoded, orientation)
+        return try {
+            file.outputStream().use { out ->
+                if (!oriented.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) {
+                    file.delete()
+                    return unavailable(candidateId, REASON_DECODE_FAILED)
+                }
+            }
+            pruneCache(dir)
+            PreviewOutcome(
+                candidateId = candidateId,
+                available = true,
+                filePath = file.absolutePath,
+                widthPx = oriented.width,
+                heightPx = oriented.height,
+            )
+        } catch (e: CancellationException) {
+            file.delete()
+            throw e
+        } catch (e: Exception) {
+            file.delete()
+            unavailable(candidateId, REASON_IO_ERROR)
+        } finally {
+            if (oriented !== decoded) oriented.recycle()
+            decoded.recycle()
+        }
+    }
+
+    private fun decodeViaImageDecoder(
+        uri: Uri,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        targetWidthPx: Int,
+    ): Bitmap? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        val longest = maxOf(sourceWidth, sourceHeight)
+        val scale = if (longest > targetWidthPx) {
+            targetWidthPx.toFloat() / longest.toFloat()
+        } else {
+            1f
+        }
+        val targetW = maxOf(1, (sourceWidth * scale).toInt())
+        val targetH = maxOf(1, (sourceHeight * scale).toInt())
+        return try {
+            val source = ImageDecoder.createSource(appContext.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSize(targetW, targetH)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun applyOrientation(source: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            else -> return source
+        }
+        val rotated = Bitmap.createBitmap(
+            source, 0, 0, source.width, source.height, matrix, true,
+        )
+        return rotated
+    }
+
+    private fun pruneCache(dir: File) {
+        try {
+            val files = dir.listFiles()?.filter { it.isFile } ?: return
+            val excess = files.size - MAX_CACHED_FILES
+            if (excess <= 0) return
+            files.sortedBy { it.lastModified() }
+                .take(excess)
+                .forEach { it.delete() }
+        } catch (e: Exception) {
+            // Best-effort pruning only.
+        }
+    }
+
+    private fun unavailable(candidateId: String, reasonCode: String): PreviewOutcome =
+        PreviewOutcome(candidateId = candidateId, available = false, reasonCode = reasonCode)
+
+    companion object {
+        const val MIN_WIDTH_PX = 96
+        const val MAX_WIDTH_PX = 1024
+        private const val CACHE_DIR_NAME = "candidate_previews"
+        private const val JPEG_QUALITY = 85
+        private const val MAX_CACHED_FILES = 150
+
+        private const val REASON_NO_LOCATOR = "no_locator"
+        private const val REASON_IO_ERROR = "io_error"
+        private const val REASON_UNSUPPORTED_FORMAT = "unsupported_format"
+        private const val REASON_DECODE_FAILED = "decode_failed"
+        private const val REASON_OUT_OF_MEMORY = "insufficient_memory"
+
+        /** Cache-safe file name (candidate ids are never used as raw paths). */
+        fun fileNameFor(candidateId: String, targetWidthPx: Int): String {
+            val safe = candidateId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            return "preview_" + safe + "_" + targetWidthPx + ".jpg"
+        }
+    }
+}

@@ -1,7 +1,9 @@
 package app.photorecovery.photo_recovery.engine.model
 
-/** Bridge/model contract version. Bump only with a schema change (see pigeons/recovery_api.dart). */
-const val RECOVERY_CONTRACT_VERSION: Int = 1
+/** Bridge/model contract version (v2 in Phase 2: candidate trash expiry,
+ * diagnostics counters, candidate previews). Bump only with a schema
+ * change (see pigeons/recovery_api.dart). */
+const val RECOVERY_CONTRACT_VERSION: Int = 2
 
 /**
  * Immutable snapshot of *authorised* access at a moment in time.

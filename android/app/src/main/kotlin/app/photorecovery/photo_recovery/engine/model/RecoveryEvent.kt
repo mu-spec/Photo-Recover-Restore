@@ -48,6 +48,13 @@ data class SourceOutcome(
     val failureReason: FailureReason = FailureReason.NONE,
     /** Machine-readable detail (e.g. exception simple class name). Never contains paths/metadata. */
     val detailCode: String? = null,
+    // Phase 2 accounting reported by the source (published count is
+    // [candidatesEmitted], finalised by the coordinator).
+    val recordsInspected: Int = 0,
+    val verifiedDeletedCandidates: Int = 0,
+    val rejectedOrdinaryPhotos: Int = 0,
+    val duplicateCandidates: Int = 0,
+    val invalidOrInaccessibleCount: Int = 0,
 )
 
 /** Immutable per-session diagnostics snapshot (on-device only). */
@@ -64,4 +71,14 @@ data class RecoveryDiagnostics(
     val sources: List<SourceOutcome> = emptyList(),
     val failureReason: FailureReason = FailureReason.NONE,
     val detailCode: String? = null,
+    // Aggregated Phase 2 counters across source outcomes at finish time.
+    // Restoration counters are merged live from the restore outcome log.
+    val recordsInspected: Int = 0,
+    val verifiedDeletedCandidates: Int = 0,
+    val rejectedOrdinaryPhotos: Int = 0,
+    val duplicateCandidates: Int = 0,
+    val invalidOrInaccessibleCount: Int = 0,
+    val publishedCandidates: Int = 0,
+    val restorationVerifiedCount: Int = 0,
+    val restorationFailedCount: Int = 0,
 )

@@ -47,6 +47,24 @@ class _FakeBridgeApi extends bridge.RecoveryHostApi {
     return startResult;
   }
 
+  bridge.CandidatePreviewDto previewResult = bridge.CandidatePreviewDto(
+    candidateId: 'cand-1',
+    available: false,
+    reasonCode: 'test_unavailable',
+  );
+  Object? previewError;
+
+  @override
+  Future<bridge.CandidatePreviewDto> getCandidatePreview(
+    String sessionId,
+    String candidateId,
+    int maxWidthPx,
+  ) async {
+    final error = previewError;
+    if (error != null) throw error;
+    return previewResult;
+  }
+
   @override
   Future<bool> cancelScan(String sessionId) async {
     cancelledSessionId = sessionId;
@@ -105,6 +123,14 @@ Future<void> _injectTerminated(String sessionId) async {
       sources: const [],
       failureReason: bridge.FailureReason.sourceFailed,
       detailCode: 'no_sources_registered',
+      recordsInspected: 0,
+      verifiedDeletedCandidates: 0,
+      rejectedOrdinaryPhotos: 0,
+      duplicateCandidates: 0,
+      invalidOrInaccessibleCount: 0,
+      publishedCandidates: 0,
+      restorationVerifiedCount: 0,
+      restorationFailedCount: 0,
     ),
   ]);
   await messenger.handlePlatformMessage(
@@ -125,6 +151,39 @@ void main() {
       final snapshot = await service.getCapabilities();
       expect(snapshot.photoAccess, domain.PhotoAccessState.selectedAccess);
       expect(snapshot.sources, hasLength(1));
+    });
+
+    test('candidate preview passes through with honest availability', () async {
+      final api = _FakeBridgeApi()
+        ..previewResult = bridge.CandidatePreviewDto(
+          candidateId: 'cand-1',
+          available: true,
+          filePath: '/cache/preview_cand-1.jpg',
+          widthPx: 512,
+          heightPx: 384,
+        );
+      final service = RecoveryService(hostApi: api);
+      final preview = await service.getCandidatePreview('s1', 'cand-1');
+      expect(preview.available, isTrue);
+      expect(preview.filePath, '/cache/preview_cand-1.jpg');
+      expect(preview.widthPx, 512);
+      expect(preview.heightPx, 384);
+    });
+
+    test('candidate preview bridge errors keep their code', () async {
+      final api = _FakeBridgeApi()
+        ..previewError = PlatformException(code: 'engine_missing', message: 'x');
+      final service = RecoveryService(hostApi: api);
+      await expectLater(
+        service.getCandidatePreview('s1', 'cand-1'),
+        throwsA(
+          isA<RecoveryBridgeException>().having(
+            (e) => e.code,
+            'code',
+            'engine_missing',
+          ),
+        ),
+      );
     });
 
     test('contract mismatch fails loudly instead of misreading DTOs', () async {

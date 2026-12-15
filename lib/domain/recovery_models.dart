@@ -406,6 +406,7 @@ class RecoveryCandidate {
     this.displayName,
     this.exactDuplicateGroupId,
     this.perceptualGroupId,
+    this.trashExpiresAtEpochMs,
   });
 
   factory RecoveryCandidate.fromDto(bridge.CandidateDto dto) => RecoveryCandidate(
@@ -439,6 +440,7 @@ class RecoveryCandidate {
         displayName: dto.displayName,
         exactDuplicateGroupId: dto.exactDuplicateGroupId,
         perceptualGroupId: dto.perceptualGroupId,
+        trashExpiresAtEpochMs: dto.trashExpiresAtEpochMs,
       );
 
   final String candidateId;
@@ -471,6 +473,9 @@ class RecoveryCandidate {
   final String? displayName;
   final String? exactDuplicateGroupId;
   final String? perceptualGroupId;
+
+  /// MediaStore DATE_EXPIRES for trashed items (epoch ms); null otherwise.
+  final int? trashExpiresAtEpochMs;
 }
 
 class SourceOutcome {
@@ -481,6 +486,11 @@ class SourceOutcome {
     required this.candidatesEmitted,
     required this.failureReason,
     this.detailCode,
+    this.recordsInspected = 0,
+    this.verifiedDeletedCandidates = 0,
+    this.rejectedOrdinaryPhotos = 0,
+    this.duplicateCandidates = 0,
+    this.invalidOrInaccessibleCount = 0,
   });
 
   factory SourceOutcome.fromDto(bridge.SourceOutcomeDto dto) => SourceOutcome(
@@ -490,6 +500,11 @@ class SourceOutcome {
         candidatesEmitted: dto.candidatesEmitted,
         failureReason: dto.failureReason.toDomain(),
         detailCode: dto.detailCode,
+        recordsInspected: dto.recordsInspected,
+        verifiedDeletedCandidates: dto.verifiedDeletedCandidates,
+        rejectedOrdinaryPhotos: dto.rejectedOrdinaryPhotos,
+        duplicateCandidates: dto.duplicateCandidates,
+        invalidOrInaccessibleCount: dto.invalidOrInaccessibleCount,
       );
 
   final String sessionId;
@@ -498,6 +513,13 @@ class SourceOutcome {
   final int candidatesEmitted;
   final FailureReason failureReason;
   final String? detailCode;
+
+  /// Phase 2 per-source accounting (genuinely reported by the source).
+  final int recordsInspected;
+  final int verifiedDeletedCandidates;
+  final int rejectedOrdinaryPhotos;
+  final int duplicateCandidates;
+  final int invalidOrInaccessibleCount;
 }
 
 class Diagnostics {
@@ -512,6 +534,14 @@ class Diagnostics {
     required this.sources,
     required this.failureReason,
     this.detailCode,
+    this.recordsInspected = 0,
+    this.verifiedDeletedCandidates = 0,
+    this.rejectedOrdinaryPhotos = 0,
+    this.duplicateCandidates = 0,
+    this.invalidOrInaccessibleCount = 0,
+    this.publishedCandidates = 0,
+    this.restorationVerifiedCount = 0,
+    this.restorationFailedCount = 0,
   });
 
   factory Diagnostics.fromDto(bridge.DiagnosticsDto dto) => Diagnostics(
@@ -525,6 +555,14 @@ class Diagnostics {
         sources: dto.sources.map(SourceOutcome.fromDto).toList(),
         failureReason: dto.failureReason.toDomain(),
         detailCode: dto.detailCode,
+        recordsInspected: dto.recordsInspected,
+        verifiedDeletedCandidates: dto.verifiedDeletedCandidates,
+        rejectedOrdinaryPhotos: dto.rejectedOrdinaryPhotos,
+        duplicateCandidates: dto.duplicateCandidates,
+        invalidOrInaccessibleCount: dto.invalidOrInaccessibleCount,
+        publishedCandidates: dto.publishedCandidates,
+        restorationVerifiedCount: dto.restorationVerifiedCount,
+        restorationFailedCount: dto.restorationFailedCount,
       );
 
   final String sessionId;
@@ -537,6 +575,17 @@ class Diagnostics {
   final List<SourceOutcome> sources;
   final FailureReason failureReason;
   final String? detailCode;
+
+  /// Phase 2 accounting (all zero for sessions without a reporting source;
+  /// restoration counters merge live from the restore outcome log).
+  final int recordsInspected;
+  final int verifiedDeletedCandidates;
+  final int rejectedOrdinaryPhotos;
+  final int duplicateCandidates;
+  final int invalidOrInaccessibleCount;
+  final int publishedCandidates;
+  final int restorationVerifiedCount;
+  final int restorationFailedCount;
 }
 
 class CandidatePage {
@@ -618,6 +667,37 @@ class RestoreReport {
   final int failedCount;
   final int skippedCount;
   final List<RestoreItemResult> items;
+}
+
+/// Genuine preview of one candidate: a bounded JPEG of the candidate's own
+/// bytes in app-private cache, or an honest unavailable reason. Never a
+/// stock/decorative substitute.
+class CandidatePreview {
+  const CandidatePreview({
+    required this.candidateId,
+    required this.available,
+    this.filePath,
+    this.widthPx,
+    this.heightPx,
+    this.reasonCode,
+  });
+
+  factory CandidatePreview.fromDto(bridge.CandidatePreviewDto dto) =>
+      CandidatePreview(
+        candidateId: dto.candidateId,
+        available: dto.available,
+        filePath: dto.filePath,
+        widthPx: dto.widthPx,
+        heightPx: dto.heightPx,
+        reasonCode: dto.reasonCode,
+      );
+
+  final String candidateId;
+  final bool available;
+  final String? filePath;
+  final int? widthPx;
+  final int? heightPx;
+  final String? reasonCode;
 }
 
 
@@ -704,6 +784,14 @@ class ScanTerminatedEvent extends RecoveryEvent {
     required this.sources,
     required this.failureReason,
     this.detailCode,
+    this.recordsInspected = 0,
+    this.verifiedDeletedCandidates = 0,
+    this.rejectedOrdinaryPhotos = 0,
+    this.duplicateCandidates = 0,
+    this.invalidOrInaccessibleCount = 0,
+    this.publishedCandidates = 0,
+    this.restorationVerifiedCount = 0,
+    this.restorationFailedCount = 0,
   });
 
   factory ScanTerminatedEvent.fromDto(bridge.ScanTerminatedDto dto) =>
@@ -714,6 +802,14 @@ class ScanTerminatedEvent extends RecoveryEvent {
         sources: dto.sources.map(SourceOutcome.fromDto).toList(),
         failureReason: dto.failureReason.toDomain(),
         detailCode: dto.detailCode,
+        recordsInspected: dto.recordsInspected,
+        verifiedDeletedCandidates: dto.verifiedDeletedCandidates,
+        rejectedOrdinaryPhotos: dto.rejectedOrdinaryPhotos,
+        duplicateCandidates: dto.duplicateCandidates,
+        invalidOrInaccessibleCount: dto.invalidOrInaccessibleCount,
+        publishedCandidates: dto.publishedCandidates,
+        restorationVerifiedCount: dto.restorationVerifiedCount,
+        restorationFailedCount: dto.restorationFailedCount,
       );
 
   final ScanTerminalState state;
@@ -721,4 +817,14 @@ class ScanTerminatedEvent extends RecoveryEvent {
   final List<SourceOutcome> sources;
   final FailureReason failureReason;
   final String? detailCode;
+
+  /// Aggregated Phase 2 accounting at termination (mirrors Diagnostics).
+  final int recordsInspected;
+  final int verifiedDeletedCandidates;
+  final int rejectedOrdinaryPhotos;
+  final int duplicateCandidates;
+  final int invalidOrInaccessibleCount;
+  final int publishedCandidates;
+  final int restorationVerifiedCount;
+  final int restorationFailedCount;
 }

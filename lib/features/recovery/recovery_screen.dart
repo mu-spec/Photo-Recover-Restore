@@ -5,10 +5,17 @@
 // Advanced controls (folder-scoped SAF grants, manual refresh, storage
 // details) live in Settings; engineering detail (API levels, volume ids,
 // session ids, raw codes) lives in the separate Engineering Diagnostics
-// destination reached from Settings — never on this surface. With no
-// recovery engines registered yet (Phase 1), a scan terminates immediately
-// with an honest "under development" state; no fake progress, results, or
-// percentages are ever shown.
+// destination reached from Settings — never on this surface.
+//
+// Phase 2 results are genuine: every row is a photo the native engine
+// verified in the MediaStore system trash (IS_TRASHED evidence), shows a
+// real preview of its own bytes when readable, and restores only through
+// the Android system confirmation with post-restore verification. On
+// Android versions without a system trash the scan honestly reports that
+// limitation instead of inventing results. No fake progress, counts,
+// previews, or success is ever shown.
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -99,7 +106,7 @@ class RecoveryScreen extends StatelessWidget {
             ],
             if (c.candidates.isNotEmpty) ...[
               const SizedBox(height: 20),
-              _candidatesSection(c),
+              _candidatesSection(context, c),
             ],
             const SizedBox(height: 14),
             const Text(
@@ -374,12 +381,68 @@ class RecoveryScreen extends StatelessWidget {
         ),
       );
     }
+    if (state == ScanTerminalState.failed &&
+        terminal.detailCode == 'no_sources_authorised') {
+      // No authorised recovery source on this device. In Phase 2 that is
+      // the Android < 11 case: the MediaStore system trash this build can
+      // legitimately un-delete does not exist there. Stated plainly, with
+      // no claim that the device can never recover photos by other means.
+      return SurfacePanel(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceRaised,
+                borderRadius: AppRadius.smallBorder,
+              ),
+              child: const Icon(
+                Icons.info_outline,
+                size: 19,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('System trash isn’t available here', style: AppText.body),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'This Android version has no system photo trash to '
+                    'restore from. Deleted photos in the trash can be '
+                    'recovered on Android 11 and newer.',
+                    style: AppText.secondary,
+                  ),
+                  const SizedBox(height: 2),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextActionButton(
+                      label: 'View diagnostics',
+                      icon: Icons.tune_outlined,
+                      onPressed: onOpenDiagnostics,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final color = terminalStateColor(state);
     final (title, body, icon) = switch (state) {
       ScanTerminalState.completed => (
           'Search complete',
-          '${terminal.totalCandidates} ${_photoWord(terminal.totalCandidates)} found. '
-              'Review the labelled results below.',
+          terminal.totalCandidates == 0
+              ? 'No deleted photos were found in the system trash.'
+              : '${terminal.totalCandidates} ${_photoWord(terminal.totalCandidates)} found. '
+                  'Review the labelled results below.',
           Icons.check_circle_outline,
         ),
       ScanTerminalState.partial => (
@@ -438,11 +501,11 @@ class RecoveryScreen extends StatelessWidget {
 
   // -- candidates ----------------------------------------------------------------------
 
-  Widget _candidatesSection(ScanController c) {
-    final eligibleCount = c.candidates
-        .where((x) => x.restorationEligibility != RestorationEligibility.ineligible)
-        .length;
+  Widget _candidatesSection(BuildContext context, ScanController c) {
+    final restorableCount = c.restorableCandidates.length;
+    final selectedCount = c.selectedRestorable.length;
     final report = c.lastRestoreReport;
+    final restoreCount = selectedCount > 0 ? selectedCount : restorableCount;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -454,6 +517,26 @@ class RecoveryScreen extends StatelessWidget {
             maxWidth: 140,
           ),
         ),
+        if (restorableCount > 0 && !c.isScanning) ...[
+          const SizedBox(height: AppSpacing.tightGap),
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextActionButton(
+                label: 'Select all',
+                icon: Icons.check_circle_outline,
+                onPressed: c.selectAllRestorable,
+              ),
+              if (selectedCount > 0)
+                Text(
+                  '$selectedCount selected',
+                  style: AppText.caption,
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: AppSpacing.tightGap),
         SurfacePanel(
           padding: EdgeInsets.zero,
@@ -461,19 +544,33 @@ class RecoveryScreen extends StatelessWidget {
             children: [
               for (var i = 0; i < c.candidates.length; i++) ...[
                 if (i > 0) hairlineDivider,
-                _candidateRow(c.candidates[i]),
+                _candidateRow(context, c, c.candidates[i]),
               ],
             ],
           ),
         ),
-        if (eligibleCount > 0 && !c.isScanning) ...[
+        if (restoreCount > 0 && !c.isScanning) ...[
           const SizedBox(height: AppSpacing.blockGap),
           SecondaryButton(
             label: c.restoreInFlight
                 ? 'Restoring…'
-                : 'Restore $eligibleCount ${_photoWord(eligibleCount)}',
+                : selectedCount > 0
+                    ? 'Restore $selectedCount ${_photoWord(selectedCount)} selected'
+                    : 'Restore $restorableCount ${_photoWord(restorableCount)}',
             icon: Icons.restore_outlined,
-            onPressed: c.restoreInFlight ? null : c.restoreListedCandidates,
+            onPressed: c.restoreInFlight
+                ? null
+                : () {
+                    if (selectedCount > 0) {
+                      c.restoreCandidateIds(
+                        c.selectedRestorable
+                            .map((x) => x.candidateId)
+                            .toList(),
+                      );
+                    } else {
+                      c.restoreListedCandidates();
+                    }
+                  },
           ),
         ],
         if (report != null) ...[
@@ -488,7 +585,11 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
-  Widget _candidateRow(RecoveryCandidate candidate) {
+  Widget _candidateRow(
+    BuildContext context,
+    ScanController c,
+    RecoveryCandidate candidate,
+  ) {
     final (classLabel, classColor) = _classPresentation(candidate.recoveryClass);
     final meta = [
       _domainLabel(candidate.domain),
@@ -497,46 +598,375 @@ class RecoveryScreen extends StatelessWidget {
       if (candidate.widthPx != null)
         '${candidate.widthPx}×${candidate.heightPx}',
     ].join(' · ');
+    final restoreOutcome = c.restoreResultFor(candidate.candidateId);
+    final isRestored = restoreOutcome?.status == RestorationStatus.restored;
+    final restorable = c.restorableCandidates
+        .any((x) => x.candidateId == candidate.candidateId);
+    final displayTitle = candidate.displayName ?? candidate.candidateId;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceRaised,
-              borderRadius: AppRadius.smallBorder,
-            ),
-            child: const Icon(
-              Icons.photo_outlined,
-              size: 21,
-              color: AppColors.textSecondary,
-            ),
-          ),
+          _previewThumb(context, c, candidate),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  candidate.displayName ?? candidate.candidateId,
-                  style: AppText.bodySmall,
-                ),
+                Text(displayTitle, style: AppText.bodySmall),
                 const SizedBox(height: 1),
                 Text(meta, style: AppText.caption),
+                if (candidate.existingMediaRelationship ==
+                    ExistingMediaRelationship.identicalActiveCopyExists) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'A copy is still in your gallery',
+                    style: AppText.caption.copyWith(color: AppColors.accent),
+                  ),
+                ],
+                if (candidate.trashExpiresAtEpochMs != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'In trash until ${_expiryLabel(candidate.trashExpiresAtEpochMs!)}',
+                    style: AppText.caption.copyWith(
+                      color: AppColors.gold.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ],
+                if (restoreOutcome != null) ...[
+                  const SizedBox(height: 3),
+                  _restoreOutcomeLine(restoreOutcome),
+                ],
               ],
             ),
           ),
           const SizedBox(width: 10),
-          StatusPill(
-            label: classLabel,
-            color: classColor,
-            maxWidth: 150,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              StatusPill(
+                label: classLabel,
+                color: classColor,
+                maxWidth: 150,
+              ),
+              const SizedBox(height: 6),
+              if (isRestored)
+                const Icon(
+                  Icons.check_circle_outline,
+                  size: 20,
+                  color: AppColors.success,
+                )
+              else if (restorable)
+                _selectionToggle(c, candidate, displayTitle),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  /// Genuine preview: the candidate's own bytes, bounded by the native
+  /// generator. Loading and unavailable states are honest tiles — never a
+  /// stock or decorative substitute image.
+  Widget _previewThumb(
+    BuildContext context,
+    ScanController c,
+    RecoveryCandidate candidate,
+  ) {
+    final displayTitle = candidate.displayName ?? candidate.candidateId;
+    return Semantics(
+      button: true,
+      label: 'View photo details: $displayTitle',
+      child: InkWell(
+        borderRadius: AppRadius.smallBorder,
+        onTap: () => _showCandidateDetails(context, c, candidate),
+        child: Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            color: AppColors.surfaceRaised,
+            borderRadius: AppRadius.smallBorder,
+          ),
+          child: ClipRRect(
+            borderRadius: AppRadius.smallBorder,
+            child: FutureBuilder<CandidatePreview>(
+              future: c.previewFor(candidate.candidateId),
+              builder: (context, snapshot) {
+                final preview = snapshot.data;
+                if (preview != null &&
+                    preview.available &&
+                    preview.filePath != null) {
+                  return Image.file(
+                    File(preview.filePath!),
+                    width: 56,
+                    height: 56,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) =>
+                        _unavailablePreviewIcon(),
+                  );
+                }
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    preview == null) {
+                  return const Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  );
+                }
+                return _unavailablePreviewIcon();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _unavailablePreviewIcon() {
+    return const Center(
+      child: Icon(
+        Icons.broken_image_outlined,
+        size: 22,
+        color: AppColors.textMuted,
+      ),
+    );
+  }
+
+  Widget _selectionToggle(
+    ScanController c,
+    RecoveryCandidate candidate,
+    String displayTitle,
+  ) {
+    final selected = c.isSelected(candidate.candidateId);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: selected
+          ? 'Deselect $displayTitle'
+          : 'Select $displayTitle for restore',
+      child: InkWell(
+        borderRadius: AppRadius.pillBorder,
+        onTap: () => c.toggleSelection(candidate.candidateId),
+        child: Container(
+          width: 48,
+          height: 48,
+          alignment: Alignment.center,
+          child: Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: selected ? AppColors.primary : Colors.transparent,
+              border: Border.all(
+                color: selected ? AppColors.primary : AppColors.borderStrong,
+                width: 1.5,
+              ),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: selected
+                ? const Icon(Icons.check, size: 15, color: AppColors.onPrimary)
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _restoreOutcomeLine(RestoreItemResult outcome) {
+    final (text, color, icon) = switch (outcome.status) {
+      RestorationStatus.restored => (
+          'Restored to your gallery',
+          AppColors.success,
+          Icons.check_circle_outline,
+        ),
+      RestorationStatus.failed => (
+          'Restore failed — ${_failureWords(outcome.failureReason)}',
+          AppColors.error,
+          Icons.error_outline,
+        ),
+      RestorationStatus.skipped => (
+          outcome.failureReason == FailureReason.permissionDenied
+              ? 'Restore cancelled'
+              : 'Restore skipped — ${_failureWords(outcome.failureReason)}',
+          AppColors.warning,
+          Icons.info_outline,
+        ),
+      RestorationStatus.notRestored => (
+          'Not restored',
+          AppColors.textMuted,
+          Icons.info_outline,
+        ),
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 5),
+        Flexible(child: Text(text, style: AppText.caption.copyWith(color: color))),
+      ],
+    );
+  }
+
+  String _failureWords(FailureReason reason) => switch (reason) {
+        FailureReason.none => 'unknown reason',
+        FailureReason.permissionDenied => 'permission needed',
+        FailureReason.volumeUnmounted => 'storage unavailable',
+        FailureReason.sourceFailed => 'recovery error',
+        FailureReason.invalidImage => 'photo couldn’t be read',
+        FailureReason.decodeFailed => 'photo couldn’t be read',
+        FailureReason.ioError => 'storage error',
+        FailureReason.staleCandidate => 'no longer in the trash',
+        FailureReason.hashMismatch => 'photo changed',
+        FailureReason.userCancelled => 'cancelled',
+        FailureReason.restorationUnavailable => 'restore unavailable',
+        FailureReason.unknown => 'unknown reason',
+      };
+
+  String _expiryLabel(int epochMs) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final date = DateTime.fromMillisecondsSinceEpoch(
+      epochMs,
+      isUtc: true,
+    ).toLocal();
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  void _showCandidateDetails(
+    BuildContext context,
+    ScanController c,
+    RecoveryCandidate candidate,
+  ) {
+    final restoreOutcome = c.restoreResultFor(candidate.candidateId);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  candidate.displayName ?? 'Photo details',
+                  style: AppText.title,
+                ),
+                const SizedBox(height: 12),
+                Semantics(
+                  label: 'Preview of ${candidate.displayName ?? candidate.candidateId}',
+                  child: ClipRRect(
+                    borderRadius: AppRadius.mediumBorder,
+                    child: FutureBuilder<CandidatePreview>(
+                      future: c.previewFor(candidate.candidateId),
+                      builder: (context, snapshot) {
+                        final preview = snapshot.data;
+                        if (preview != null &&
+                            preview.available &&
+                            preview.filePath != null) {
+                          return Image.file(
+                            File(preview.filePath!),
+                            fit: BoxFit.contain,
+                            errorBuilder: (context, error, stackTrace) =>
+                                _detailsUnavailable(),
+                          );
+                        }
+                        return _detailsUnavailable();
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 6,
+                  children: [
+                    _fact('Type', _formatLabel(candidate.format)),
+                    _fact('Where', _domainLabel(candidate.domain)),
+                    if (candidate.sizeBytes != null)
+                      _fact('Size', _sizeLabel(candidate.sizeBytes!)),
+                    if (candidate.widthPx != null)
+                      _fact(
+                        'Dimensions',
+                        '${candidate.widthPx}×${candidate.heightPx}',
+                      ),
+                    if (candidate.trashExpiresAtEpochMs != null)
+                      _fact(
+                        'In trash until',
+                        _expiryLabel(candidate.trashExpiresAtEpochMs!),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Confirmed in the system trash. '
+                  'Restoring puts this exact photo back where it was.',
+                  style: AppText.secondary,
+                ),
+                if (candidate.existingMediaRelationship ==
+                    ExistingMediaRelationship.identicalActiveCopyExists) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'An identical copy is still in your gallery.',
+                    style: AppText.secondary,
+                  ),
+                ],
+                if (restoreOutcome != null) ...[
+                  const SizedBox(height: 10),
+                  _restoreOutcomeLine(restoreOutcome),
+                ],
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextActionButton(
+                    label: 'Close',
+                    icon: Icons.close,
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _detailsUnavailable() {
+    return Container(
+      height: 160,
+      color: AppColors.surfaceRaised,
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.broken_image_outlined,
+            size: 30,
+            color: AppColors.textMuted,
+          ),
+          const SizedBox(height: 8),
+          Text('Preview unavailable', style: AppText.secondary),
+        ],
+      ),
+    );
+  }
+
+  Widget _fact(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label.toUpperCase(), style: AppText.caption),
+        const SizedBox(height: 1),
+        Text(value, style: AppText.bodySmall),
+      ],
     );
   }
 

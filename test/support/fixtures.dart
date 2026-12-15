@@ -20,6 +20,10 @@ domain.RecoveryCandidate domainCandidate({
   domain.RestorationEligibility restorationEligibility =
       domain.RestorationEligibility.eligible,
   domain.ValidationStatus validationStatus = domain.ValidationStatus.valid,
+  String? displayName,
+  int? trashExpiresAtEpochMs,
+  domain.ExistingMediaRelationship existingMediaRelationship =
+      domain.ExistingMediaRelationship.none,
 }) {
   return domain.RecoveryCandidate(
     candidateId: candidateId,
@@ -36,7 +40,7 @@ domain.RecoveryCandidate domainCandidate({
     discoveredAtEpochMs: 1000,
     evidenceTier: evidenceTier,
     qualityClass: domain.QualityClass.fullSize,
-    existingMediaRelationship: domain.ExistingMediaRelationship.none,
+    existingMediaRelationship: existingMediaRelationship,
     sha256: 'a' * 64,
     validationStatus: validationStatus,
     accessibility: domain.CandidateAccessibility.accessible,
@@ -44,11 +48,13 @@ domain.RecoveryCandidate domainCandidate({
     restorationStatus: domain.RestorationStatus.notRestored,
     failureReason: domain.FailureReason.none,
     recoveryClass: recoveryClass,
+    displayName: displayName,
+    trashExpiresAtEpochMs: trashExpiresAtEpochMs,
   );
 }
 
 domain.CapabilitySnapshot domainSnapshot({
-  int contractVersion = 1,
+  int contractVersion = 2,
   domain.PhotoAccessState photoAccess = domain.PhotoAccessState.fullAccess,
   List<domain.SourceCapability> sources = const [],
   List<domain.VolumeInfo> volumes = const [],
@@ -74,7 +80,7 @@ domain.Diagnostics domainDiagnostics({
 }) {
   return domain.Diagnostics(
     sessionId: sessionId,
-    contractVersion: 1,
+    contractVersion: 2,
     state: state,
     totalCandidates: totalCandidates,
     progressEventsDropped: 0,
@@ -93,6 +99,7 @@ bridge.CandidateDto bridgeCandidateDto({
   bridge.RecoveryClass recoveryClass = bridge.RecoveryClass.verifiedDeleted,
   bridge.SourceDomain domainValue = bridge.SourceDomain.galleryCamera,
   String? sha256,
+  int? trashExpiresAtEpochMs,
 }) {
   return bridge.CandidateDto(
     candidateId: candidateId,
@@ -118,11 +125,12 @@ bridge.CandidateDto bridgeCandidateDto({
     restorationStatus: bridge.RestorationStatus.notRestored,
     failureReason: bridge.FailureReason.none,
     recoveryClass: recoveryClass,
+    trashExpiresAtEpochMs: trashExpiresAtEpochMs,
   );
 }
 
 bridge.CapabilitySnapshotDto bridgeCapabilitiesDto({
-  int contractVersion = 1,
+  int contractVersion = 2,
   bridge.PhotoAccessState photoAccess = bridge.PhotoAccessState.selectedAccess,
 }) {
   return bridge.CapabilitySnapshotDto(
@@ -157,9 +165,17 @@ bridge.CapabilitySnapshotDto bridgeCapabilitiesDto({
 }
 
 bridge.DiagnosticsDto bridgeDiagnosticsDto({
-  int contractVersion = 1,
+  int contractVersion = 2,
   bridge.ScanTerminalState state = bridge.ScanTerminalState.failed,
   String? detailCode = 'no_sources_registered',
+  int recordsInspected = 0,
+  int verifiedDeletedCandidates = 0,
+  int rejectedOrdinaryPhotos = 0,
+  int duplicateCandidates = 0,
+  int invalidOrInaccessibleCount = 0,
+  int publishedCandidates = 0,
+  int restorationVerifiedCount = 0,
+  int restorationFailedCount = 0,
 }) {
   return bridge.DiagnosticsDto(
     sessionId: kSessionId,
@@ -172,5 +188,13 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
     sources: const [],
     failureReason: bridge.FailureReason.sourceFailed,
     detailCode: detailCode,
+    recordsInspected: recordsInspected,
+    verifiedDeletedCandidates: verifiedDeletedCandidates,
+    rejectedOrdinaryPhotos: rejectedOrdinaryPhotos,
+    duplicateCandidates: duplicateCandidates,
+    invalidOrInaccessibleCount: invalidOrInaccessibleCount,
+    publishedCandidates: publishedCandidates,
+    restorationVerifiedCount: restorationVerifiedCount,
+    restorationFailedCount: restorationFailedCount,
   );
 }

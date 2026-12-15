@@ -108,6 +108,20 @@ class RecoveryHostApiImpl(
         return page.toDto()
     }
 
+    override suspend fun getCandidatePreview(
+        sessionId: String,
+        candidateId: String,
+        maxWidthPx: Long,
+    ): CandidatePreviewDto {
+        val candidate = engine.candidateStore.find(sessionId, candidateId)
+            ?: return CandidatePreviewDto(
+                candidateId = candidateId,
+                available = false,
+                reasonCode = "candidate_not_found",
+            )
+        return engine.previewGenerator.generate(candidate, maxWidthPx.toInt()).toDto()
+    }
+
     override suspend fun restoreCandidates(request: RestoreRequestDto): RestoreReportDto {
         val report = engine.restorationService.restore(
             RestoreRequest(

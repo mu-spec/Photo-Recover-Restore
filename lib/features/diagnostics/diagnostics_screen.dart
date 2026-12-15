@@ -384,7 +384,12 @@ class DiagnosticsScreen extends StatelessWidget {
               'finished ${outcome.sourceId}: ${outcome.status.name} '
               'emitted=${outcome.candidatesEmitted} '
               'failure=${outcome.failureReason.name}'
-              '${outcome.detailCode == null ? '' : ' / ${outcome.detailCode}'}',
+              '${outcome.detailCode == null ? '' : ' / ${outcome.detailCode}'} '
+              'records=${outcome.recordsInspected} '
+              'verifiedDeleted=${outcome.verifiedDeletedCandidates} '
+              'ordinaryRejected=${outcome.rejectedOrdinaryPhotos} '
+              'duplicates=${outcome.duplicateCandidates} '
+              'invalid=${outcome.invalidOrInaccessibleCount}',
               style: AppText.technical,
             ),
             const SizedBox(height: 4),
@@ -421,6 +426,32 @@ class DiagnosticsScreen extends StatelessWidget {
             label: 'Failure',
             value: '${diag.failureReason.name}'
                 '${diag.detailCode == null ? '' : ' / ${diag.detailCode}'}',
+          ),
+          InfoRow(label: 'Records inspected', value: '${diag.recordsInspected}'),
+          InfoRow(
+            label: 'Verified deleted',
+            value: '${diag.verifiedDeletedCandidates}',
+          ),
+          InfoRow(
+            label: 'Ordinary photos rejected',
+            value: '${diag.rejectedOrdinaryPhotos}',
+          ),
+          InfoRow(label: 'Duplicates rejected', value: '${diag.duplicateCandidates}'),
+          InfoRow(
+            label: 'Invalid or inaccessible',
+            value: '${diag.invalidOrInaccessibleCount}',
+          ),
+          InfoRow(
+            label: 'Published candidates',
+            value: '${diag.publishedCandidates}',
+          ),
+          InfoRow(
+            label: 'Restorations verified',
+            value: '${diag.restorationVerifiedCount}',
+          ),
+          InfoRow(
+            label: 'Restorations failed',
+            value: '${diag.restorationFailedCount}',
           ),
         ],
       ),

@@ -6,6 +6,7 @@ import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.RestorationEligibility
 import app.photorecovery.photo_recovery.engine.model.RestorationStatus
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Restoration contracts (architecture §8).
@@ -33,6 +34,31 @@ data class RestoreItemResult(
     val failureReason: FailureReason = FailureReason.NONE,
     val destinationUri: String? = null,
 )
+
+/** Cumulative verified/failed restoration outcomes for diagnostics. */
+data class RestoreStatsSnapshot(
+    val verifiedCount: Int = 0,
+    val failedCount: Int = 0,
+)
+
+/**
+ * Thread-safe cumulative restoration outcome counters. Recorded only from
+ * actually verified outcomes (restored-and-verified or failed), never from
+ * a consent-dialog acceptance alone.
+ */
+class RestoreOutcomeCounters {
+
+    private val verified = AtomicInteger(0)
+    private val failed = AtomicInteger(0)
+
+    fun recordVerified() { verified.incrementAndGet() }
+    fun recordFailed() { failed.incrementAndGet() }
+
+    fun snapshot(): RestoreStatsSnapshot = RestoreStatsSnapshot(
+        verifiedCount = verified.get(),
+        failedCount = failed.get(),
+    )
+}
 
 data class RestoreReport(
     val items: List<RestoreItemResult>,

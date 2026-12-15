@@ -51,6 +51,8 @@ data class RecoveryCandidate(
     val exactDuplicateGroupId: String? = null,
     val perceptualGroupId: String? = null,
     val recoveryClass: RecoveryClass = RecoveryClass.POSSIBLE_SURVIVING_COPY,
+    /** MediaStore DATE_EXPIRES for trashed items (ms since epoch), else null. */
+    val trashExpiresAtEpochMs: Long? = null,
 ) {
     init {
         require(candidateId.isNotBlank()) { "candidateId must not be blank" }
@@ -66,6 +68,9 @@ data class RecoveryCandidate(
             require(heightPx != null && heightPx > 0) { "heightPx must be > 0" }
         }
         if (sizeBytes != null) require(sizeBytes >= 0L) { "sizeBytes must be >= 0" }
+        if (trashExpiresAtEpochMs != null) {
+            require(trashExpiresAtEpochMs >= 0L) { "trashExpiresAtEpochMs must be >= 0" }
+        }
         when (locatorKind) {
             LocatorKind.MEDIA_STORE_URI,
             LocatorKind.FILE_PATH,

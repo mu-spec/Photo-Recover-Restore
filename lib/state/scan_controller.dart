@@ -155,6 +155,141 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   bool _restoreInFlight = false;
   bool get restoreInFlight => _restoreInFlight;
 
+  // -- Phase 2: selection, previews, restore outcomes ---------------------------
+
+  final Set<String> _selectedCandidateIds = <String>{};
+  Set<String> get selectedCandidateIds =>
+      Set<String>.unmodifiable(_selectedCandidateIds);
+
+  bool isSelected(String candidateId) =>
+      _selectedCandidateIds.contains(candidateId);
+
+  List<RecoveryCandidate> get selectedCandidates => _candidates
+      .where((c) => _selectedCandidateIds.contains(c.candidateId))
+      .toList();
+
+  /// Selected candidates that native restoration may still attempt
+  /// (eligible and not already verified-restored in this session).
+  List<RecoveryCandidate> get selectedRestorable => selectedCandidates
+      .where(
+        (c) =>
+            c.restorationEligibility != RestorationEligibility.ineligible &&
+            restoreResultFor(c.candidateId)?.status !=
+                RestorationStatus.restored,
+      )
+      .toList();
+
+  /// Candidates eligible for (re)selection-driven restore, for "select all".
+  List<RecoveryCandidate> get restorableCandidates => _candidates
+      .where(
+        (c) =>
+            c.restorationEligibility != RestorationEligibility.ineligible &&
+            restoreResultFor(c.candidateId)?.status !=
+                RestorationStatus.restored,
+      )
+      .toList();
+
+  void toggleSelection(String candidateId) {
+    if (_disposed) return;
+    if (!_selectedCandidateIds.remove(candidateId)) {
+      _selectedCandidateIds.add(candidateId);
+    }
+    notifyListeners();
+  }
+
+  void selectAllRestorable() {
+    if (_disposed) return;
+    for (final c in restorableCandidates) {
+      _selectedCandidateIds.add(c.candidateId);
+    }
+    notifyListeners();
+  }
+
+  void clearSelection() {
+    if (_disposed || _selectedCandidateIds.isEmpty) return;
+    _selectedCandidateIds.clear();
+    notifyListeners();
+  }
+
+  final Map<String, RestoreItemResult> _restoreResultsById =
+      <String, RestoreItemResult>{};
+  Map<String, RestoreItemResult> get restoreResultsById =>
+      Map<String, RestoreItemResult>.unmodifiable(_restoreResultsById);
+
+  RestoreItemResult? restoreResultFor(String candidateId) =>
+      _restoreResultsById[candidateId];
+
+  final Map<String, CandidatePreview> _previews = <String, CandidatePreview>{};
+  final Map<String, Future<CandidatePreview>> _previewInFlight =
+      <String, Future<CandidatePreview>>{};
+
+  Map<String, CandidatePreview> get previews =>
+      Map<String, CandidatePreview>.unmodifiable(_previews);
+
+  CandidatePreview? cachedPreview(String candidateId, {int maxWidthPx = 512}) =>
+      _previews['$candidateId@$maxWidthPx'];
+
+  /// Loads (or returns the cached/in-flight) genuine preview for a
+  /// candidate. Bridge failures resolve to an honest unavailable preview,
+  /// never a substitute image. Safe to call from lazy list tiles.
+  Future<CandidatePreview> previewFor(
+    String candidateId, {
+    int maxWidthPx = 512,
+  }) {
+    final key = '$candidateId@$maxWidthPx';
+    final cached = _previews[key];
+    if (cached != null) return Future<CandidatePreview>.value(cached);
+    final inFlight = _previewInFlight[key];
+    if (inFlight != null) return inFlight;
+    final sessionId = _sessionId ?? _lastSessionId;
+    if (sessionId == null) {
+      return Future<CandidatePreview>.value(
+        CandidatePreview(
+          candidateId: candidateId,
+          available: false,
+          reasonCode: 'no_session',
+        ),
+      );
+    }
+    late final Future<CandidatePreview> future;
+    future = _loadPreview(key, sessionId, candidateId, maxWidthPx)
+        .whenComplete(() {
+      if (identical(_previewInFlight[key], future)) {
+        _previewInFlight.remove(key);
+      }
+    });
+    _previewInFlight[key] = future;
+    return future;
+  }
+
+  Future<CandidatePreview> _loadPreview(
+    String key,
+    String sessionId,
+    String candidateId,
+    int maxWidthPx,
+  ) async {
+    CandidatePreview preview;
+    try {
+      preview = await _host.getCandidatePreview(
+        sessionId,
+        candidateId,
+        maxWidthPx: maxWidthPx,
+      );
+    } catch (_) {
+      // Honest unavailable state — never a fabricated/substitute image.
+      preview = CandidatePreview(
+        candidateId: candidateId,
+        available: false,
+        reasonCode: 'preview_failed',
+      );
+    }
+    if (!_disposed) {
+      _previews[key] = preview;
+      notifyListeners();
+    }
+    return preview;
+  }
+
   /// Last bridge error (code + message), null when healthy.
   String? _errorCode;
   String? get errorCode => _errorCode;
@@ -256,6 +391,10 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _candidateIds.clear();
     _progressBySource.clear();
     _outcomesBySource.clear();
+    _selectedCandidateIds.clear();
+    _restoreResultsById.clear();
+    _previews.clear();
+    _previewInFlight.clear();
     _terminal = null;
     _startupEvents.clear();
     _phase = ScanPhase.starting;
@@ -395,6 +534,14 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       sources: diag.sources,
       failureReason: diag.failureReason,
       detailCode: diag.detailCode,
+      recordsInspected: diag.recordsInspected,
+      verifiedDeletedCandidates: diag.verifiedDeletedCandidates,
+      rejectedOrdinaryPhotos: diag.rejectedOrdinaryPhotos,
+      duplicateCandidates: diag.duplicateCandidates,
+      invalidOrInaccessibleCount: diag.invalidOrInaccessibleCount,
+      publishedCandidates: diag.publishedCandidates,
+      restorationVerifiedCount: diag.restorationVerifiedCount,
+      restorationFailedCount: diag.restorationFailedCount,
     );
     _lastSessionId = diag.sessionId;
     _sessionId = null;
@@ -445,18 +592,20 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     }
   }
 
-  /// Exercises the restoration contract for currently listed eligible
-  /// candidates. In Phase 1 the native side has no restoration engines, so
-  /// an honest per-item RESTORATION_UNAVAILABLE report is expected; later
-  /// phases fill in real implementations behind the same contract.
-  Future<void> restoreListedCandidates() async {
-    if (_restoreInFlight || isScanning) return;
-    final ids = _candidates
-        .where(
-          (c) => c.restorationEligibility != RestorationEligibility.ineligible,
-        )
-        .map((c) => c.candidateId)
-        .toList();
+  /// Restores the given candidates through the native system-trash
+  /// consent flow and records verified per-item outcomes. Items already
+  /// verified-restored in this session are never re-requested.
+  Future<void> restoreCandidateIds(List<String> candidateIds) async {
+    if (_restoreInFlight || isScanning || _disposed) return;
+    final seen = <String>{};
+    final ids = <String>[];
+    for (final id in candidateIds) {
+      if (!seen.add(id)) continue;
+      if (restoreResultFor(id)?.status == RestorationStatus.restored) {
+        continue;
+      }
+      ids.add(id);
+    }
     if (ids.isEmpty) return;
     final sessionId = _sessionId ?? _lastSessionId;
     if (sessionId == null) return;
@@ -464,14 +613,37 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _restoreInFlight = true;
     notifyListeners();
     try {
-      _lastRestoreReport = await _host.restoreCandidates(sessionId, ids);
+      final report = await _host.restoreCandidates(sessionId, ids);
+      _lastRestoreReport = report;
+      for (final item in report.items) {
+        _restoreResultsById[item.candidateId] = item;
+      }
+      // Restored items leave the selection; failed/skipped stay for review.
+      _selectedCandidateIds.removeWhere(
+        (id) =>
+            _restoreResultsById[id]?.status == RestorationStatus.restored,
+      );
     } catch (e) {
       _recordError(e);
     } finally {
       _restoreInFlight = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
+
+  /// Restores currently listed eligible (not already restored) candidates.
+  Future<void> restoreListedCandidates() => restoreCandidateIds(
+        _candidates
+            .where(
+              (c) =>
+                  c.restorationEligibility !=
+                      RestorationEligibility.ineligible &&
+                  restoreResultFor(c.candidateId)?.status !=
+                      RestorationStatus.restored,
+            )
+            .map((c) => c.candidateId)
+            .toList(),
+      );
 
   // -- RecoveryEventSink ----------------------------------------------------------
 
@@ -572,6 +744,9 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   void dispose() {
     _disposed = true;
     _stopReconciliation();
+    _previews.clear();
+    _previewInFlight.clear();
+    _selectedCandidateIds.clear();
     _startupEvents.clear();
     final h = _host;
     if (h is RecoveryService && h.sink == this) {

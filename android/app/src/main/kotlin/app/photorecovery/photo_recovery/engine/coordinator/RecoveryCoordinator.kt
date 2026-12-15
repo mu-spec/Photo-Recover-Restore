@@ -83,6 +83,7 @@ class RecoveryCoordinator(
     private val candidateStore: CandidateStore,
     private val capabilityResolver: StorageCapabilityResolver,
     private val validator: CandidateValidator = InvariantCandidateValidator(),
+    private val restoreCounters: app.photorecovery.photo_recovery.engine.restore.RestoreOutcomeCounters? = null,
     private val classifier: CandidateClassifier = ConservativeCandidateClassifier(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
@@ -140,9 +141,13 @@ class RecoveryCoordinator(
             0L,
             System.currentTimeMillis() - stored.startedAtEpochMs,
         )
+        val restoreSnapshot = restoreCounters?.snapshot()
         return stored.copy(
             elapsedMs = elapsedMs,
             totalCandidates = candidateStore.count(sessionId),
+            publishedCandidates = candidateStore.count(sessionId),
+            restorationVerifiedCount = restoreSnapshot?.verifiedCount ?: 0,
+            restorationFailedCount = restoreSnapshot?.failedCount ?: 0,
         )
     }
 
@@ -468,6 +473,14 @@ class RecoveryCoordinator(
             sources = orderedOutcomes,
             failureReason = failureReason,
             detailCode = detailCode,
+            recordsInspected = orderedOutcomes.sumOf { it.recordsInspected },
+            verifiedDeletedCandidates = orderedOutcomes.sumOf { it.verifiedDeletedCandidates },
+            rejectedOrdinaryPhotos = orderedOutcomes.sumOf { it.rejectedOrdinaryPhotos },
+            duplicateCandidates = orderedOutcomes.sumOf { it.duplicateCandidates },
+            invalidOrInaccessibleCount = orderedOutcomes.sumOf { it.invalidOrInaccessibleCount },
+            publishedCandidates = orderedOutcomes.sumOf { it.candidatesEmitted },
+            restorationVerifiedCount = restoreCounters?.snapshot()?.verifiedCount ?: 0,
+            restorationFailedCount = restoreCounters?.snapshot()?.failedCount ?: 0,
         )
         diagnosticsBySession[session.sessionId] = diagnostics
         // Exactly-one terminal transition; stale duplicate finishes are no-ops.
@@ -486,6 +499,14 @@ class RecoveryCoordinator(
                     sources = orderedOutcomes,
                     failureReason = failureReason,
                     detailCode = detailCode,
+                    recordsInspected = diagnostics.recordsInspected,
+                    verifiedDeletedCandidates = diagnostics.verifiedDeletedCandidates,
+                    rejectedOrdinaryPhotos = diagnostics.rejectedOrdinaryPhotos,
+                    duplicateCandidates = diagnostics.duplicateCandidates,
+                    invalidOrInaccessibleCount = diagnostics.invalidOrInaccessibleCount,
+                    publishedCandidates = diagnostics.publishedCandidates,
+                    restorationVerifiedCount = diagnostics.restorationVerifiedCount,
+                    restorationFailedCount = diagnostics.restorationFailedCount,
                 ),
             )
         }

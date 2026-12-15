@@ -1,4 +1,14 @@
-// Pigeon schema for Photo Recovery & Restore — Phase 1.
+// Pigeon schema for Photo Recovery & Restore — Phase 2 (contract v2).
+//
+// v2 changes (additive, both generated sides regenerated together):
+//  * CandidateDto gains trashExpiresAtEpochMs (MediaStore DATE_EXPIRES).
+//  * DiagnosticsDto gains Phase 2 accounting counters (records inspected,
+//    verified deleted, rejected ordinary, duplicates, invalid/inaccessible,
+//    published, restoration verified/failed).
+//  * New CandidatePreviewDto + RecoveryHostApi.getCandidatePreview for the
+//    genuine per-candidate preview pipeline (native returns a bounded,
+//    correctly oriented preview file in app-private cache; no image bytes
+//    cross the bridge).
 //
 // This file is the single source of truth for the Flutter <-> Kotlin contract.
 // It contains declarations only (no method bodies). Generated code:
@@ -11,7 +21,7 @@
 // Design rules:
 //  * No image bytes and no complete result collections cross the bridge.
 //    Candidates move in bounded batches; the Dart side pulls pages on demand.
-//  * Every DTO carries contractVersion = 1 (see recoveryContractVersion).
+//  * Every versioned DTO carries contractVersion (see recoveryContractVersion).
 //  * Sensitive filesystem paths are never sent for logging; locator URIs are
 //    opaque authorised references used only for preview/restore in later phases.
 import 'package:pigeon/pigeon.dart';
@@ -29,7 +39,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 1;
+const int recoveryContractVersion = 2;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -263,6 +273,24 @@ class CandidateDto {
   String? displayName;
   String? exactDuplicateGroupId;
   String? perceptualGroupId;
+  /// MediaStore DATE_EXPIRES (ms since epoch) for trashed items; null when
+  /// the provider reports no expiry or for non-trash candidates.
+  int? trashExpiresAtEpochMs;
+}
+
+class CandidatePreviewDto {
+  CandidatePreviewDto({required this.candidateId, required this.available, this.filePath, this.widthPx, this.heightPx, this.reasonCode});
+  String candidateId;
+  /// True only when a genuine preview of this candidate was produced.
+  bool available;
+  /// App-private cache file containing the bounded JPEG preview. Null when
+  /// [available] is false. Never a stock/decorative substitute.
+  String? filePath;
+  int? widthPx;
+  int? heightPx;
+  /// Machine-readable reason when unavailable (not_found, inaccessible,
+  /// decode_failed, permission_denied, ...). No paths or photo content.
+  String? reasonCode;
 }
 
 class ScanProgressDto {
@@ -281,27 +309,42 @@ class CandidateBatchDto {
 }
 
 class SourceOutcomeDto {
-  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode});
+  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.duplicateCandidates, required this.invalidOrInaccessibleCount});
   String sessionId;
   String sourceId;
   SourceScanStatus status;
   int candidatesEmitted;
   FailureReason failureReason;
   String? detailCode;
+  // Phase 2 per-source accounting (genuinely reported by the source).
+  int recordsInspected;
+  int verifiedDeletedCandidates;
+  int rejectedOrdinaryPhotos;
+  int duplicateCandidates;
+  int invalidOrInaccessibleCount;
 }
 
 class ScanTerminatedDto {
-  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode});
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.duplicateCandidates, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount});
   String sessionId;
   ScanTerminalState state;
   int totalCandidates;
   List<SourceOutcomeDto> sources;
   FailureReason failureReason;
   String? detailCode;
+  // Phase 2 aggregated accounting at termination (mirrors DiagnosticsDto).
+  int recordsInspected;
+  int verifiedDeletedCandidates;
+  int rejectedOrdinaryPhotos;
+  int duplicateCandidates;
+  int invalidOrInaccessibleCount;
+  int publishedCandidates;
+  int restorationVerifiedCount;
+  int restorationFailedCount;
 }
 
 class DiagnosticsDto {
-  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode});
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.duplicateCandidates, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount});
   String sessionId;
   int contractVersion;
   ScanTerminalState state;
@@ -312,6 +355,15 @@ class DiagnosticsDto {
   List<SourceOutcomeDto> sources;
   FailureReason failureReason;
   String? detailCode;
+  /// Phase 2 accounting (all zero for sessions without a reporting source).
+  int recordsInspected;
+  int verifiedDeletedCandidates;
+  int rejectedOrdinaryPhotos;
+  int duplicateCandidates;
+  int invalidOrInaccessibleCount;
+  int publishedCandidates;
+  int restorationVerifiedCount;
+  int restorationFailedCount;
 }
 
 class CandidatePageDto {
@@ -390,6 +442,18 @@ abstract class RecoveryHostApi {
   /// store; byte-copying/un-trash mechanics land in Phases 2 and 8).
   @async
   RestoreReportDto restoreCandidates(RestoreRequestDto request);
+
+  /// Genuine preview for one validated candidate: loads the actual image
+  /// through authorised native access, generates a bounded correctly
+  /// oriented JPEG in app-private cache (lazy, cached, off the UI thread),
+  /// and returns its file path + dimensions. Unavailable/corrupt content
+  /// returns available=false with a reasonCode — never a substitute image.
+  @async
+  CandidatePreviewDto getCandidatePreview(
+    String sessionId,
+    String candidateId,
+    int maxWidthPx,
+  );
 }
 
 /// Typed scan-event stream implemented in Dart, called from Kotlin.

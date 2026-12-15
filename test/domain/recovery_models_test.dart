@@ -156,7 +156,7 @@ void main() {
     test('maps access state, sources and volumes', () {
       final snapshot =
           domain.CapabilitySnapshot.fromDto(bridgeCapabilitiesDto());
-      expect(snapshot.contractVersion, 1);
+      expect(snapshot.contractVersion, 2);
       expect(snapshot.photoAccess, domain.PhotoAccessState.selectedAccess);
       expect(snapshot.mediaStoreTrashSupported, isTrue);
       expect(snapshot.allFilesAccessGranted, isFalse);
@@ -173,7 +173,7 @@ void main() {
       expect(diagnostics.state, domain.ScanTerminalState.failed);
       expect(diagnostics.detailCode, 'no_sources_registered');
       expect(diagnostics.failureReason, domain.FailureReason.sourceFailed);
-      expect(diagnostics.contractVersion, 1);
+      expect(diagnostics.contractVersion, 2);
     });
   });
 
@@ -182,7 +182,7 @@ void main() {
       const request = domain.ScanRequest();
       expect(request.contractVersion, domain.recoveryContractVersion);
       final dto = request.toDto();
-      expect(dto.contractVersion, 1);
+      expect(dto.contractVersion, 2);
       expect(dto.batchSize, 50);
       expect(dto.maxConcurrency, 0);
       expect(dto.sourceIds, isNull);
@@ -222,15 +222,111 @@ void main() {
               candidatesEmitted: 0,
               failureReason: bridge.FailureReason.sourceFailed,
               detailCode: 'boom',
+              recordsInspected: 41,
+              verifiedDeletedCandidates: 3,
+              rejectedOrdinaryPhotos: 35,
+              duplicateCandidates: 1,
+              invalidOrInaccessibleCount: 2,
             ),
           ],
           failureReason: bridge.FailureReason.sourceFailed,
           detailCode: 'all_sources_failed',
+          recordsInspected: 41,
+          verifiedDeletedCandidates: 3,
+          rejectedOrdinaryPhotos: 35,
+          duplicateCandidates: 1,
+          invalidOrInaccessibleCount: 2,
+          publishedCandidates: 3,
+          restorationVerifiedCount: 0,
+          restorationFailedCount: 0,
         ),
       );
       expect(event.state, domain.ScanTerminalState.failed);
       expect(event.detailCode, 'all_sources_failed');
       expect(event.sources.single.detailCode, 'boom');
+      expect(event.recordsInspected, 41);
+      expect(event.verifiedDeletedCandidates, 3);
+      expect(event.publishedCandidates, 3);
+      expect(event.sources.single.rejectedOrdinaryPhotos, 35);
+      expect(event.sources.single.duplicateCandidates, 1);
+      expect(event.sources.single.invalidOrInaccessibleCount, 2);
+    });
+  });
+
+  group('Phase 2 contract v2 models', () {
+    test('RecoveryCandidate carries trash expiry when present', () {
+      final withExpiry = domain.RecoveryCandidate.fromDto(
+        bridgeCandidateDto(trashExpiresAtEpochMs: 1773000000000),
+      );
+      expect(withExpiry.trashExpiresAtEpochMs, 1773000000000);
+      final without = domain.RecoveryCandidate.fromDto(bridgeCandidateDto());
+      expect(without.trashExpiresAtEpochMs, isNull);
+    });
+
+    test('Diagnostics maps all Phase 2 counters', () {
+      final diagnostics = domain.Diagnostics.fromDto(
+        bridgeDiagnosticsDto(
+          recordsInspected: 120,
+          verifiedDeletedCandidates: 7,
+          rejectedOrdinaryPhotos: 100,
+          duplicateCandidates: 2,
+          invalidOrInaccessibleCount: 4,
+          publishedCandidates: 7,
+          restorationVerifiedCount: 3,
+          restorationFailedCount: 1,
+        ),
+      );
+      expect(diagnostics.recordsInspected, 120);
+      expect(diagnostics.verifiedDeletedCandidates, 7);
+      expect(diagnostics.rejectedOrdinaryPhotos, 100);
+      expect(diagnostics.duplicateCandidates, 2);
+      expect(diagnostics.invalidOrInaccessibleCount, 4);
+      expect(diagnostics.publishedCandidates, 7);
+      expect(diagnostics.restorationVerifiedCount, 3);
+      expect(diagnostics.restorationFailedCount, 1);
+    });
+
+    test('candidate domain defaults keep Phase 1 constructions valid', () {
+      const diagnostics = domain.Diagnostics(
+        sessionId: kSessionId,
+        contractVersion: 2,
+        state: domain.ScanTerminalState.running,
+        totalCandidates: 0,
+        progressEventsDropped: 0,
+        candidateBatchesDropped: 0,
+        elapsedMs: 0,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      );
+      expect(diagnostics.recordsInspected, 0);
+      expect(diagnostics.restorationVerifiedCount, 0);
+    });
+
+    test('CandidatePreview maps available and unavailable states', () {
+      final available = domain.CandidatePreview.fromDto(
+        bridge.CandidatePreviewDto(
+          candidateId: 'cand-1',
+          available: true,
+          filePath: '/data/cache/preview.jpg',
+          widthPx: 800,
+          heightPx: 600,
+        ),
+      );
+      expect(available.available, isTrue);
+      expect(available.filePath, '/data/cache/preview.jpg');
+      expect(available.widthPx, 800);
+      expect(available.reasonCode, isNull);
+
+      final unavailable = domain.CandidatePreview.fromDto(
+        bridge.CandidatePreviewDto(
+          candidateId: 'cand-2',
+          available: false,
+          reasonCode: 'decode_failed',
+        ),
+      );
+      expect(unavailable.available, isFalse);
+      expect(unavailable.filePath, isNull);
+      expect(unavailable.reasonCode, 'decode_failed');
     });
   });
 }

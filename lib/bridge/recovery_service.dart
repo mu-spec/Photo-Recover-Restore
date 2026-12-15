@@ -49,6 +49,14 @@ abstract interface class RecoveryHost {
     String sessionId,
     List<String> candidateIds,
   );
+
+  /// Genuine bounded preview for one candidate (app-private cache JPEG
+  /// path), or an honest unavailable result. Never a substitute image.
+  Future<CandidatePreview> getCandidatePreview(
+    String sessionId,
+    String candidateId, {
+    int maxWidthPx = 512,
+  });
 }
 
 /// Typed event surface emitted by the native coordinator.
@@ -352,6 +360,23 @@ class RecoveryService implements RecoveryHost {
               sessionId: sessionId,
               candidateIds: candidateIds,
             ),
+          ),
+        ),
+      );
+
+  @override
+  Future<CandidatePreview> getCandidatePreview(
+    String sessionId,
+    String candidateId, {
+    int maxWidthPx = 512,
+  }) =>
+      _guard(
+        'getCandidatePreview',
+        () async => CandidatePreview.fromDto(
+          await _hostApi.getCandidatePreview(
+            sessionId,
+            candidateId,
+            maxWidthPx,
           ),
         ),
       );

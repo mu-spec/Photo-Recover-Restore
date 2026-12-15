@@ -97,6 +97,23 @@ class _FakeHost implements RecoveryHost {
         skippedCount: 0,
         items: [],
       );
+
+  domain.CandidatePreview Function(String candidateId)? previewBuilder;
+
+  @override
+  Future<domain.CandidatePreview> getCandidatePreview(
+    String sessionId,
+    String candidateId, {
+    int maxWidthPx = 512,
+  }) async {
+    final builder = previewBuilder;
+    if (builder != null) return builder(candidateId);
+    return domain.CandidatePreview(
+      candidateId: candidateId,
+      available: false,
+      reasonCode: 'test_unavailable',
+    );
+  }
 }
 
 Widget _homeApp(ScanController controller) {
@@ -809,6 +826,133 @@ void main() {
     await tester.tap(find.text('Engineering diagnostics'));
     await tester.pump();
     expect(diagnosticsOpened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  // -- Phase 2 results: previews, selection, restore ---------------------------
+
+  Future<void> _seedVerifiedCandidate(
+    WidgetTester tester,
+    ScanController controller,
+  ) async {
+    controller.onCandidateBatch(
+      domain.CandidateBatchEvent('session-1', [
+        domainCandidate(
+          candidateId: 'cand-1',
+          evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+          recoveryClass: domain.RecoveryClass.verifiedDeleted,
+          displayName: 'IMG_2048.jpg',
+          trashExpiresAtEpochMs:
+              DateTime(2026, 3, 12).millisecondsSinceEpoch,
+          existingMediaRelationship:
+              domain.ExistingMediaRelationship.identicalActiveCopyExists,
+        ),
+      ]),
+    );
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 1,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  testWidgets('results show expiry, identical-copy note and selection', (
+    tester,
+  ) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+    );
+    await _seedVerifiedCandidate(tester, controller);
+
+    await _scrollToText(tester, 'Found photos');
+    expect(find.text('IMG_2048.jpg'), findsWidgets);
+    expect(find.text('Confirmed in Trash'), findsOneWidget);
+    await _scrollToText(tester, 'IMG_2048.jpg');
+    expect(
+      find.textContaining('In trash until 12 Mar 2026'),
+      findsOneWidget,
+    );
+    expect(find.text('A copy is still in your gallery'), findsOneWidget);
+    // Genuine preview is unavailable in tests: honest broken-image tile,
+    // never a substitute photo.
+    expect(find.byIcon(Icons.broken_image_outlined), findsWidgets);
+
+    await tester.tap(
+      find.bySemanticsLabel('Select IMG_2048.jpg for restore'),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(controller.isSelected('cand-1'), isTrue);
+    await _scrollToText(tester, '1 selected');
+    expect(find.text('1 selected'), findsOneWidget);
+    await _scrollToText(tester, 'Restore 1 photo selected');
+    expect(find.text('Restore 1 photo selected'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('photo details sheet shows facts and unavailable preview', (
+    tester,
+  ) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+    );
+    await _seedVerifiedCandidate(tester, controller);
+
+    await _scrollToText(tester, 'IMG_2048.jpg');
+    await tester.tap(
+      find.bySemanticsLabel('View photo details: IMG_2048.jpg'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Preview unavailable'), findsWidgets);
+    expect(
+      find.textContaining('Confirmed in the system trash'),
+      findsOneWidget,
+    );
+    expect(find.text('4000×3000'), findsWidgets);
+    expect(find.textContaining('In trash until 12 Mar 2026'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Close'), findsNothing);
+  });
+
+  testWidgets('completed scan with zero results says so plainly', (
+    tester,
+  ) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+    );
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 0,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await _scrollToText(tester, 'Search complete');
+    expect(
+      find.text('No deleted photos were found in the system trash.'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

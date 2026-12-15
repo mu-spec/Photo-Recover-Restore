@@ -24,7 +24,7 @@ import kotlin.coroutines.resumeWithException
  * Regeneration (from the project root, after `flutter pub get`):
  *   dart run pigeon --input pigeons/recovery_api.dart
  */
-const val recoveryContractVersion: Long = 1L
+const val recoveryContractVersion: Long = 2L
 private object RecoveryApiPigeonUtils {
 
   fun createConnectionError(channelName: String): FlutterError {
@@ -898,7 +898,12 @@ data class CandidateDto (
   val recoveryClass: RecoveryClass,
   val displayName: String? = null,
   val exactDuplicateGroupId: String? = null,
-  val perceptualGroupId: String? = null
+  val perceptualGroupId: String? = null,
+  /**
+   * MediaStore DATE_EXPIRES (ms since epoch) for trashed items; null when
+   * the provider reports no expiry or for non-trash candidates.
+   */
+  val trashExpiresAtEpochMs: Long? = null
 )
  {
   companion object {
@@ -933,7 +938,8 @@ data class CandidateDto (
       val displayName = pigeonVar_list[27] as String?
       val exactDuplicateGroupId = pigeonVar_list[28] as String?
       val perceptualGroupId = pigeonVar_list[29] as String?
-      return CandidateDto(candidateId, sessionId, sourceId, domain, volumeId, locatorKind, locatorUri, hostLocatorUri, containerOffset, containerLength, format, widthPx, heightPx, sizeBytes, capturedAtEpochMs, discoveredAtEpochMs, evidenceTier, qualityClass, existingMediaRelationship, sha256, perceptualHash, validationStatus, accessibility, restorationEligibility, restorationStatus, failureReason, recoveryClass, displayName, exactDuplicateGroupId, perceptualGroupId)
+      val trashExpiresAtEpochMs = pigeonVar_list[30] as Long?
+      return CandidateDto(candidateId, sessionId, sourceId, domain, volumeId, locatorKind, locatorUri, hostLocatorUri, containerOffset, containerLength, format, widthPx, heightPx, sizeBytes, capturedAtEpochMs, discoveredAtEpochMs, evidenceTier, qualityClass, existingMediaRelationship, sha256, perceptualHash, validationStatus, accessibility, restorationEligibility, restorationStatus, failureReason, recoveryClass, displayName, exactDuplicateGroupId, perceptualGroupId, trashExpiresAtEpochMs)
     }
   }
   fun toList(): List<Any?> {
@@ -968,6 +974,7 @@ data class CandidateDto (
       displayName,
       exactDuplicateGroupId,
       perceptualGroupId,
+      trashExpiresAtEpochMs,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -978,7 +985,7 @@ data class CandidateDto (
       return true
     }
     val other = other as CandidateDto
-    return RecoveryApiPigeonUtils.deepEquals(this.candidateId, other.candidateId) && RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.sourceId, other.sourceId) && RecoveryApiPigeonUtils.deepEquals(this.domain, other.domain) && RecoveryApiPigeonUtils.deepEquals(this.volumeId, other.volumeId) && RecoveryApiPigeonUtils.deepEquals(this.locatorKind, other.locatorKind) && RecoveryApiPigeonUtils.deepEquals(this.locatorUri, other.locatorUri) && RecoveryApiPigeonUtils.deepEquals(this.hostLocatorUri, other.hostLocatorUri) && RecoveryApiPigeonUtils.deepEquals(this.containerOffset, other.containerOffset) && RecoveryApiPigeonUtils.deepEquals(this.containerLength, other.containerLength) && RecoveryApiPigeonUtils.deepEquals(this.format, other.format) && RecoveryApiPigeonUtils.deepEquals(this.widthPx, other.widthPx) && RecoveryApiPigeonUtils.deepEquals(this.heightPx, other.heightPx) && RecoveryApiPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && RecoveryApiPigeonUtils.deepEquals(this.capturedAtEpochMs, other.capturedAtEpochMs) && RecoveryApiPigeonUtils.deepEquals(this.discoveredAtEpochMs, other.discoveredAtEpochMs) && RecoveryApiPigeonUtils.deepEquals(this.evidenceTier, other.evidenceTier) && RecoveryApiPigeonUtils.deepEquals(this.qualityClass, other.qualityClass) && RecoveryApiPigeonUtils.deepEquals(this.existingMediaRelationship, other.existingMediaRelationship) && RecoveryApiPigeonUtils.deepEquals(this.sha256, other.sha256) && RecoveryApiPigeonUtils.deepEquals(this.perceptualHash, other.perceptualHash) && RecoveryApiPigeonUtils.deepEquals(this.validationStatus, other.validationStatus) && RecoveryApiPigeonUtils.deepEquals(this.accessibility, other.accessibility) && RecoveryApiPigeonUtils.deepEquals(this.restorationEligibility, other.restorationEligibility) && RecoveryApiPigeonUtils.deepEquals(this.restorationStatus, other.restorationStatus) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.recoveryClass, other.recoveryClass) && RecoveryApiPigeonUtils.deepEquals(this.displayName, other.displayName) && RecoveryApiPigeonUtils.deepEquals(this.exactDuplicateGroupId, other.exactDuplicateGroupId) && RecoveryApiPigeonUtils.deepEquals(this.perceptualGroupId, other.perceptualGroupId)
+    return RecoveryApiPigeonUtils.deepEquals(this.candidateId, other.candidateId) && RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.sourceId, other.sourceId) && RecoveryApiPigeonUtils.deepEquals(this.domain, other.domain) && RecoveryApiPigeonUtils.deepEquals(this.volumeId, other.volumeId) && RecoveryApiPigeonUtils.deepEquals(this.locatorKind, other.locatorKind) && RecoveryApiPigeonUtils.deepEquals(this.locatorUri, other.locatorUri) && RecoveryApiPigeonUtils.deepEquals(this.hostLocatorUri, other.hostLocatorUri) && RecoveryApiPigeonUtils.deepEquals(this.containerOffset, other.containerOffset) && RecoveryApiPigeonUtils.deepEquals(this.containerLength, other.containerLength) && RecoveryApiPigeonUtils.deepEquals(this.format, other.format) && RecoveryApiPigeonUtils.deepEquals(this.widthPx, other.widthPx) && RecoveryApiPigeonUtils.deepEquals(this.heightPx, other.heightPx) && RecoveryApiPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && RecoveryApiPigeonUtils.deepEquals(this.capturedAtEpochMs, other.capturedAtEpochMs) && RecoveryApiPigeonUtils.deepEquals(this.discoveredAtEpochMs, other.discoveredAtEpochMs) && RecoveryApiPigeonUtils.deepEquals(this.evidenceTier, other.evidenceTier) && RecoveryApiPigeonUtils.deepEquals(this.qualityClass, other.qualityClass) && RecoveryApiPigeonUtils.deepEquals(this.existingMediaRelationship, other.existingMediaRelationship) && RecoveryApiPigeonUtils.deepEquals(this.sha256, other.sha256) && RecoveryApiPigeonUtils.deepEquals(this.perceptualHash, other.perceptualHash) && RecoveryApiPigeonUtils.deepEquals(this.validationStatus, other.validationStatus) && RecoveryApiPigeonUtils.deepEquals(this.accessibility, other.accessibility) && RecoveryApiPigeonUtils.deepEquals(this.restorationEligibility, other.restorationEligibility) && RecoveryApiPigeonUtils.deepEquals(this.restorationStatus, other.restorationStatus) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.recoveryClass, other.recoveryClass) && RecoveryApiPigeonUtils.deepEquals(this.displayName, other.displayName) && RecoveryApiPigeonUtils.deepEquals(this.exactDuplicateGroupId, other.exactDuplicateGroupId) && RecoveryApiPigeonUtils.deepEquals(this.perceptualGroupId, other.perceptualGroupId) && RecoveryApiPigeonUtils.deepEquals(this.trashExpiresAtEpochMs, other.trashExpiresAtEpochMs)
   }
 
   override fun hashCode(): Int {
@@ -1013,10 +1020,77 @@ data class CandidateDto (
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.displayName)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.exactDuplicateGroupId)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.perceptualGroupId)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.trashExpiresAtEpochMs)
     return result
   }
   override fun toString(): String {
-    return "CandidateDto(candidateId=$candidateId, sessionId=$sessionId, sourceId=$sourceId, domain=$domain, volumeId=$volumeId, locatorKind=$locatorKind, locatorUri=$locatorUri, hostLocatorUri=$hostLocatorUri, containerOffset=$containerOffset, containerLength=$containerLength, format=$format, widthPx=$widthPx, heightPx=$heightPx, sizeBytes=$sizeBytes, capturedAtEpochMs=$capturedAtEpochMs, discoveredAtEpochMs=$discoveredAtEpochMs, evidenceTier=$evidenceTier, qualityClass=$qualityClass, existingMediaRelationship=$existingMediaRelationship, sha256=$sha256, perceptualHash=$perceptualHash, validationStatus=$validationStatus, accessibility=$accessibility, restorationEligibility=$restorationEligibility, restorationStatus=$restorationStatus, failureReason=$failureReason, recoveryClass=$recoveryClass, displayName=$displayName, exactDuplicateGroupId=$exactDuplicateGroupId, perceptualGroupId=$perceptualGroupId)"
+    return "CandidateDto(candidateId=$candidateId, sessionId=$sessionId, sourceId=$sourceId, domain=$domain, volumeId=$volumeId, locatorKind=$locatorKind, locatorUri=$locatorUri, hostLocatorUri=$hostLocatorUri, containerOffset=$containerOffset, containerLength=$containerLength, format=$format, widthPx=$widthPx, heightPx=$heightPx, sizeBytes=$sizeBytes, capturedAtEpochMs=$capturedAtEpochMs, discoveredAtEpochMs=$discoveredAtEpochMs, evidenceTier=$evidenceTier, qualityClass=$qualityClass, existingMediaRelationship=$existingMediaRelationship, sha256=$sha256, perceptualHash=$perceptualHash, validationStatus=$validationStatus, accessibility=$accessibility, restorationEligibility=$restorationEligibility, restorationStatus=$restorationStatus, failureReason=$failureReason, recoveryClass=$recoveryClass, displayName=$displayName, exactDuplicateGroupId=$exactDuplicateGroupId, perceptualGroupId=$perceptualGroupId, trashExpiresAtEpochMs=$trashExpiresAtEpochMs)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class CandidatePreviewDto (
+  val candidateId: String,
+  /** True only when a genuine preview of this candidate was produced. */
+  val available: Boolean,
+  /**
+   * App-private cache file containing the bounded JPEG preview. Null when
+   * [available] is false. Never a stock/decorative substitute.
+   */
+  val filePath: String? = null,
+  val widthPx: Long? = null,
+  val heightPx: Long? = null,
+  /**
+   * Machine-readable reason when unavailable (not_found, inaccessible,
+   * decode_failed, permission_denied, ...). No paths or photo content.
+   */
+  val reasonCode: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CandidatePreviewDto {
+      val candidateId = pigeonVar_list[0] as String
+      val available = pigeonVar_list[1] as Boolean
+      val filePath = pigeonVar_list[2] as String?
+      val widthPx = pigeonVar_list[3] as Long?
+      val heightPx = pigeonVar_list[4] as Long?
+      val reasonCode = pigeonVar_list[5] as String?
+      return CandidatePreviewDto(candidateId, available, filePath, widthPx, heightPx, reasonCode)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      candidateId,
+      available,
+      filePath,
+      widthPx,
+      heightPx,
+      reasonCode,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CandidatePreviewDto
+    return RecoveryApiPigeonUtils.deepEquals(this.candidateId, other.candidateId) && RecoveryApiPigeonUtils.deepEquals(this.available, other.available) && RecoveryApiPigeonUtils.deepEquals(this.filePath, other.filePath) && RecoveryApiPigeonUtils.deepEquals(this.widthPx, other.widthPx) && RecoveryApiPigeonUtils.deepEquals(this.heightPx, other.heightPx) && RecoveryApiPigeonUtils.deepEquals(this.reasonCode, other.reasonCode)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.candidateId)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.available)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.filePath)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.widthPx)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.heightPx)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.reasonCode)
+    return result
+  }
+  override fun toString(): String {
+    return "CandidatePreviewDto(candidateId=$candidateId, available=$available, filePath=$filePath, widthPx=$widthPx, heightPx=$heightPx, reasonCode=$reasonCode)"
   }
 }
 
@@ -1121,7 +1195,12 @@ data class SourceOutcomeDto (
   val status: SourceScanStatus,
   val candidatesEmitted: Long,
   val failureReason: FailureReason,
-  val detailCode: String? = null
+  val detailCode: String? = null,
+  val recordsInspected: Long,
+  val verifiedDeletedCandidates: Long,
+  val rejectedOrdinaryPhotos: Long,
+  val duplicateCandidates: Long,
+  val invalidOrInaccessibleCount: Long
 )
  {
   companion object {
@@ -1132,7 +1211,12 @@ data class SourceOutcomeDto (
       val candidatesEmitted = pigeonVar_list[3] as Long
       val failureReason = pigeonVar_list[4] as FailureReason
       val detailCode = pigeonVar_list[5] as String?
-      return SourceOutcomeDto(sessionId, sourceId, status, candidatesEmitted, failureReason, detailCode)
+      val recordsInspected = pigeonVar_list[6] as Long
+      val verifiedDeletedCandidates = pigeonVar_list[7] as Long
+      val rejectedOrdinaryPhotos = pigeonVar_list[8] as Long
+      val duplicateCandidates = pigeonVar_list[9] as Long
+      val invalidOrInaccessibleCount = pigeonVar_list[10] as Long
+      return SourceOutcomeDto(sessionId, sourceId, status, candidatesEmitted, failureReason, detailCode, recordsInspected, verifiedDeletedCandidates, rejectedOrdinaryPhotos, duplicateCandidates, invalidOrInaccessibleCount)
     }
   }
   fun toList(): List<Any?> {
@@ -1143,6 +1227,11 @@ data class SourceOutcomeDto (
       candidatesEmitted,
       failureReason,
       detailCode,
+      recordsInspected,
+      verifiedDeletedCandidates,
+      rejectedOrdinaryPhotos,
+      duplicateCandidates,
+      invalidOrInaccessibleCount,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1153,7 +1242,7 @@ data class SourceOutcomeDto (
       return true
     }
     val other = other as SourceOutcomeDto
-    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.sourceId, other.sourceId) && RecoveryApiPigeonUtils.deepEquals(this.status, other.status) && RecoveryApiPigeonUtils.deepEquals(this.candidatesEmitted, other.candidatesEmitted) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode)
+    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.sourceId, other.sourceId) && RecoveryApiPigeonUtils.deepEquals(this.status, other.status) && RecoveryApiPigeonUtils.deepEquals(this.candidatesEmitted, other.candidatesEmitted) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode) && RecoveryApiPigeonUtils.deepEquals(this.recordsInspected, other.recordsInspected) && RecoveryApiPigeonUtils.deepEquals(this.verifiedDeletedCandidates, other.verifiedDeletedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && RecoveryApiPigeonUtils.deepEquals(this.duplicateCandidates, other.duplicateCandidates) && RecoveryApiPigeonUtils.deepEquals(this.invalidOrInaccessibleCount, other.invalidOrInaccessibleCount)
   }
 
   override fun hashCode(): Int {
@@ -1164,10 +1253,15 @@ data class SourceOutcomeDto (
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.candidatesEmitted)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.failureReason)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.detailCode)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.recordsInspected)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.verifiedDeletedCandidates)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.rejectedOrdinaryPhotos)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.duplicateCandidates)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.invalidOrInaccessibleCount)
     return result
   }
   override fun toString(): String {
-    return "SourceOutcomeDto(sessionId=$sessionId, sourceId=$sourceId, status=$status, candidatesEmitted=$candidatesEmitted, failureReason=$failureReason, detailCode=$detailCode)"
+    return "SourceOutcomeDto(sessionId=$sessionId, sourceId=$sourceId, status=$status, candidatesEmitted=$candidatesEmitted, failureReason=$failureReason, detailCode=$detailCode, recordsInspected=$recordsInspected, verifiedDeletedCandidates=$verifiedDeletedCandidates, rejectedOrdinaryPhotos=$rejectedOrdinaryPhotos, duplicateCandidates=$duplicateCandidates, invalidOrInaccessibleCount=$invalidOrInaccessibleCount)"
   }
 }
 
@@ -1178,7 +1272,15 @@ data class ScanTerminatedDto (
   val totalCandidates: Long,
   val sources: List<SourceOutcomeDto>,
   val failureReason: FailureReason,
-  val detailCode: String? = null
+  val detailCode: String? = null,
+  val recordsInspected: Long,
+  val verifiedDeletedCandidates: Long,
+  val rejectedOrdinaryPhotos: Long,
+  val duplicateCandidates: Long,
+  val invalidOrInaccessibleCount: Long,
+  val publishedCandidates: Long,
+  val restorationVerifiedCount: Long,
+  val restorationFailedCount: Long
 )
  {
   companion object {
@@ -1189,7 +1291,15 @@ data class ScanTerminatedDto (
       val sources = pigeonVar_list[3] as List<SourceOutcomeDto>
       val failureReason = pigeonVar_list[4] as FailureReason
       val detailCode = pigeonVar_list[5] as String?
-      return ScanTerminatedDto(sessionId, state, totalCandidates, sources, failureReason, detailCode)
+      val recordsInspected = pigeonVar_list[6] as Long
+      val verifiedDeletedCandidates = pigeonVar_list[7] as Long
+      val rejectedOrdinaryPhotos = pigeonVar_list[8] as Long
+      val duplicateCandidates = pigeonVar_list[9] as Long
+      val invalidOrInaccessibleCount = pigeonVar_list[10] as Long
+      val publishedCandidates = pigeonVar_list[11] as Long
+      val restorationVerifiedCount = pigeonVar_list[12] as Long
+      val restorationFailedCount = pigeonVar_list[13] as Long
+      return ScanTerminatedDto(sessionId, state, totalCandidates, sources, failureReason, detailCode, recordsInspected, verifiedDeletedCandidates, rejectedOrdinaryPhotos, duplicateCandidates, invalidOrInaccessibleCount, publishedCandidates, restorationVerifiedCount, restorationFailedCount)
     }
   }
   fun toList(): List<Any?> {
@@ -1200,6 +1310,14 @@ data class ScanTerminatedDto (
       sources,
       failureReason,
       detailCode,
+      recordsInspected,
+      verifiedDeletedCandidates,
+      rejectedOrdinaryPhotos,
+      duplicateCandidates,
+      invalidOrInaccessibleCount,
+      publishedCandidates,
+      restorationVerifiedCount,
+      restorationFailedCount,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1210,7 +1328,7 @@ data class ScanTerminatedDto (
       return true
     }
     val other = other as ScanTerminatedDto
-    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.state, other.state) && RecoveryApiPigeonUtils.deepEquals(this.totalCandidates, other.totalCandidates) && RecoveryApiPigeonUtils.deepEquals(this.sources, other.sources) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode)
+    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.state, other.state) && RecoveryApiPigeonUtils.deepEquals(this.totalCandidates, other.totalCandidates) && RecoveryApiPigeonUtils.deepEquals(this.sources, other.sources) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode) && RecoveryApiPigeonUtils.deepEquals(this.recordsInspected, other.recordsInspected) && RecoveryApiPigeonUtils.deepEquals(this.verifiedDeletedCandidates, other.verifiedDeletedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && RecoveryApiPigeonUtils.deepEquals(this.duplicateCandidates, other.duplicateCandidates) && RecoveryApiPigeonUtils.deepEquals(this.invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && RecoveryApiPigeonUtils.deepEquals(this.publishedCandidates, other.publishedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.restorationVerifiedCount, other.restorationVerifiedCount) && RecoveryApiPigeonUtils.deepEquals(this.restorationFailedCount, other.restorationFailedCount)
   }
 
   override fun hashCode(): Int {
@@ -1221,10 +1339,18 @@ data class ScanTerminatedDto (
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.sources)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.failureReason)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.detailCode)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.recordsInspected)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.verifiedDeletedCandidates)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.rejectedOrdinaryPhotos)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.duplicateCandidates)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.invalidOrInaccessibleCount)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.publishedCandidates)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.restorationVerifiedCount)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.restorationFailedCount)
     return result
   }
   override fun toString(): String {
-    return "ScanTerminatedDto(sessionId=$sessionId, state=$state, totalCandidates=$totalCandidates, sources=$sources, failureReason=$failureReason, detailCode=$detailCode)"
+    return "ScanTerminatedDto(sessionId=$sessionId, state=$state, totalCandidates=$totalCandidates, sources=$sources, failureReason=$failureReason, detailCode=$detailCode, recordsInspected=$recordsInspected, verifiedDeletedCandidates=$verifiedDeletedCandidates, rejectedOrdinaryPhotos=$rejectedOrdinaryPhotos, duplicateCandidates=$duplicateCandidates, invalidOrInaccessibleCount=$invalidOrInaccessibleCount, publishedCandidates=$publishedCandidates, restorationVerifiedCount=$restorationVerifiedCount, restorationFailedCount=$restorationFailedCount)"
   }
 }
 
@@ -1239,7 +1365,16 @@ data class DiagnosticsDto (
   val elapsedMs: Long,
   val sources: List<SourceOutcomeDto>,
   val failureReason: FailureReason,
-  val detailCode: String? = null
+  val detailCode: String? = null,
+  /** Phase 2 accounting (all zero for sessions without a reporting source). */
+  val recordsInspected: Long,
+  val verifiedDeletedCandidates: Long,
+  val rejectedOrdinaryPhotos: Long,
+  val duplicateCandidates: Long,
+  val invalidOrInaccessibleCount: Long,
+  val publishedCandidates: Long,
+  val restorationVerifiedCount: Long,
+  val restorationFailedCount: Long
 )
  {
   companion object {
@@ -1254,7 +1389,15 @@ data class DiagnosticsDto (
       val sources = pigeonVar_list[7] as List<SourceOutcomeDto>
       val failureReason = pigeonVar_list[8] as FailureReason
       val detailCode = pigeonVar_list[9] as String?
-      return DiagnosticsDto(sessionId, contractVersion, state, totalCandidates, progressEventsDropped, candidateBatchesDropped, elapsedMs, sources, failureReason, detailCode)
+      val recordsInspected = pigeonVar_list[10] as Long
+      val verifiedDeletedCandidates = pigeonVar_list[11] as Long
+      val rejectedOrdinaryPhotos = pigeonVar_list[12] as Long
+      val duplicateCandidates = pigeonVar_list[13] as Long
+      val invalidOrInaccessibleCount = pigeonVar_list[14] as Long
+      val publishedCandidates = pigeonVar_list[15] as Long
+      val restorationVerifiedCount = pigeonVar_list[16] as Long
+      val restorationFailedCount = pigeonVar_list[17] as Long
+      return DiagnosticsDto(sessionId, contractVersion, state, totalCandidates, progressEventsDropped, candidateBatchesDropped, elapsedMs, sources, failureReason, detailCode, recordsInspected, verifiedDeletedCandidates, rejectedOrdinaryPhotos, duplicateCandidates, invalidOrInaccessibleCount, publishedCandidates, restorationVerifiedCount, restorationFailedCount)
     }
   }
   fun toList(): List<Any?> {
@@ -1269,6 +1412,14 @@ data class DiagnosticsDto (
       sources,
       failureReason,
       detailCode,
+      recordsInspected,
+      verifiedDeletedCandidates,
+      rejectedOrdinaryPhotos,
+      duplicateCandidates,
+      invalidOrInaccessibleCount,
+      publishedCandidates,
+      restorationVerifiedCount,
+      restorationFailedCount,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1279,7 +1430,7 @@ data class DiagnosticsDto (
       return true
     }
     val other = other as DiagnosticsDto
-    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.contractVersion, other.contractVersion) && RecoveryApiPigeonUtils.deepEquals(this.state, other.state) && RecoveryApiPigeonUtils.deepEquals(this.totalCandidates, other.totalCandidates) && RecoveryApiPigeonUtils.deepEquals(this.progressEventsDropped, other.progressEventsDropped) && RecoveryApiPigeonUtils.deepEquals(this.candidateBatchesDropped, other.candidateBatchesDropped) && RecoveryApiPigeonUtils.deepEquals(this.elapsedMs, other.elapsedMs) && RecoveryApiPigeonUtils.deepEquals(this.sources, other.sources) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode)
+    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.contractVersion, other.contractVersion) && RecoveryApiPigeonUtils.deepEquals(this.state, other.state) && RecoveryApiPigeonUtils.deepEquals(this.totalCandidates, other.totalCandidates) && RecoveryApiPigeonUtils.deepEquals(this.progressEventsDropped, other.progressEventsDropped) && RecoveryApiPigeonUtils.deepEquals(this.candidateBatchesDropped, other.candidateBatchesDropped) && RecoveryApiPigeonUtils.deepEquals(this.elapsedMs, other.elapsedMs) && RecoveryApiPigeonUtils.deepEquals(this.sources, other.sources) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode) && RecoveryApiPigeonUtils.deepEquals(this.recordsInspected, other.recordsInspected) && RecoveryApiPigeonUtils.deepEquals(this.verifiedDeletedCandidates, other.verifiedDeletedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && RecoveryApiPigeonUtils.deepEquals(this.duplicateCandidates, other.duplicateCandidates) && RecoveryApiPigeonUtils.deepEquals(this.invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && RecoveryApiPigeonUtils.deepEquals(this.publishedCandidates, other.publishedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.restorationVerifiedCount, other.restorationVerifiedCount) && RecoveryApiPigeonUtils.deepEquals(this.restorationFailedCount, other.restorationFailedCount)
   }
 
   override fun hashCode(): Int {
@@ -1294,10 +1445,18 @@ data class DiagnosticsDto (
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.sources)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.failureReason)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.detailCode)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.recordsInspected)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.verifiedDeletedCandidates)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.rejectedOrdinaryPhotos)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.duplicateCandidates)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.invalidOrInaccessibleCount)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.publishedCandidates)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.restorationVerifiedCount)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.restorationFailedCount)
     return result
   }
   override fun toString(): String {
-    return "DiagnosticsDto(sessionId=$sessionId, contractVersion=$contractVersion, state=$state, totalCandidates=$totalCandidates, progressEventsDropped=$progressEventsDropped, candidateBatchesDropped=$candidateBatchesDropped, elapsedMs=$elapsedMs, sources=$sources, failureReason=$failureReason, detailCode=$detailCode)"
+    return "DiagnosticsDto(sessionId=$sessionId, contractVersion=$contractVersion, state=$state, totalCandidates=$totalCandidates, progressEventsDropped=$progressEventsDropped, candidateBatchesDropped=$candidateBatchesDropped, elapsedMs=$elapsedMs, sources=$sources, failureReason=$failureReason, detailCode=$detailCode, recordsInspected=$recordsInspected, verifiedDeletedCandidates=$verifiedDeletedCandidates, rejectedOrdinaryPhotos=$rejectedOrdinaryPhotos, duplicateCandidates=$duplicateCandidates, invalidOrInaccessibleCount=$invalidOrInaccessibleCount, publishedCandidates=$publishedCandidates, restorationVerifiedCount=$restorationVerifiedCount, restorationFailedCount=$restorationFailedCount)"
   }
 }
 
@@ -1627,45 +1786,50 @@ private open class RecoveryApiPigeonCodec : StandardMessageCodec() {
       }
       155.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanProgressDto.fromList(it)
+          CandidatePreviewDto.fromList(it)
         }
       }
       156.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CandidateBatchDto.fromList(it)
+          ScanProgressDto.fromList(it)
         }
       }
       157.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SourceOutcomeDto.fromList(it)
+          CandidateBatchDto.fromList(it)
         }
       }
       158.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanTerminatedDto.fromList(it)
+          SourceOutcomeDto.fromList(it)
         }
       }
       159.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DiagnosticsDto.fromList(it)
+          ScanTerminatedDto.fromList(it)
         }
       }
       160.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CandidatePageDto.fromList(it)
+          DiagnosticsDto.fromList(it)
         }
       }
       161.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RestoreRequestDto.fromList(it)
+          CandidatePageDto.fromList(it)
         }
       }
       162.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RestoreItemResultDto.fromList(it)
+          RestoreRequestDto.fromList(it)
         }
       }
       163.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          RestoreItemResultDto.fromList(it)
+        }
+      }
+      164.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           RestoreReportDto.fromList(it)
         }
@@ -1779,40 +1943,44 @@ private open class RecoveryApiPigeonCodec : StandardMessageCodec() {
         stream.write(154)
         writeValue(stream, value.toList())
       }
-      is ScanProgressDto -> {
+      is CandidatePreviewDto -> {
         stream.write(155)
         writeValue(stream, value.toList())
       }
-      is CandidateBatchDto -> {
+      is ScanProgressDto -> {
         stream.write(156)
         writeValue(stream, value.toList())
       }
-      is SourceOutcomeDto -> {
+      is CandidateBatchDto -> {
         stream.write(157)
         writeValue(stream, value.toList())
       }
-      is ScanTerminatedDto -> {
+      is SourceOutcomeDto -> {
         stream.write(158)
         writeValue(stream, value.toList())
       }
-      is DiagnosticsDto -> {
+      is ScanTerminatedDto -> {
         stream.write(159)
         writeValue(stream, value.toList())
       }
-      is CandidatePageDto -> {
+      is DiagnosticsDto -> {
         stream.write(160)
         writeValue(stream, value.toList())
       }
-      is RestoreRequestDto -> {
+      is CandidatePageDto -> {
         stream.write(161)
         writeValue(stream, value.toList())
       }
-      is RestoreItemResultDto -> {
+      is RestoreRequestDto -> {
         stream.write(162)
         writeValue(stream, value.toList())
       }
-      is RestoreReportDto -> {
+      is RestoreItemResultDto -> {
         stream.write(163)
+        writeValue(stream, value.toList())
+      }
+      is RestoreReportDto -> {
+        stream.write(164)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1856,6 +2024,14 @@ interface RecoveryHostApi {
    * store; byte-copying/un-trash mechanics land in Phases 2 and 8).
    */
   suspend fun restoreCandidates(request: RestoreRequestDto): RestoreReportDto
+  /**
+   * Genuine preview for one validated candidate: loads the actual image
+   * through authorised native access, generates a bounded correctly
+   * oriented JPEG in app-private cache (lazy, cached, off the UI thread),
+   * and returns its file path + dimensions. Unavailable/corrupt content
+   * returns available=false with a reasonCode — never a substitute image.
+   */
+  suspend fun getCandidatePreview(sessionId: String, candidateId: String, maxWidthPx: Long): CandidatePreviewDto
 
   companion object {
     /** The codec used by RecoveryHostApi. */
@@ -2025,6 +2201,27 @@ interface RecoveryHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.restoreCandidates(requestArg))
+              } catch (exception: Throwable) {
+                RecoveryApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.photo_recovery.RecoveryHostApi.getCandidatePreview$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sessionIdArg = args[0] as String
+            val candidateIdArg = args[1] as String
+            val maxWidthPxArg = args[2] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.getCandidatePreview(sessionIdArg, candidateIdArg, maxWidthPxArg))
               } catch (exception: Throwable) {
                 RecoveryApiPigeonUtils.wrapError(exception)
               }
