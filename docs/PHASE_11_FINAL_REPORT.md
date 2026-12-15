@@ -22,9 +22,14 @@ Phase 12 has not started.
   `1c1f9ab301f6304fee55ee2ad236ced0a6e44a96`.
 - Phase 8 implementation:
   `668be7bc73c0c88a621622a00f84598b814bed74`.
-- Phase 11 implementation commit: recorded in the Phase 11 report-hash
-  follow-up after the implementation commit is created.
-- Phase 11 report-hash follow-up: recorded in the final handoff.
+- Phase 11 implementation commit: `2db6d73a8a451c0c2912df9c7a58fa2675f9e479`
+  (`Implement Phase 11 design system and visual identity`). This commit is a
+  direct child of the Phase 10 base above; the previous local commit chain is
+  preserved.
+- Phase 11 report-hash follow-up: this documentation-only follow-up records the
+  implementation hash and final source-review status. Its own exact commit hash
+  is provided in the final handoff (self-recording its hash would require a
+  further documentation commit).
 
 No reset, rebase, remote-main checkout, deletion of previous commits, push,
 fetch, or credential request was performed. Unrelated untracked `.dart-tool/`,
@@ -325,9 +330,11 @@ was changed.
 
 No Flutter analysis, Flutter tests, Kotlin tests, Gradle, APK/AAB build, emulator,
 physical device, CI, benchmark, rendered screenshot or store artifact was run.
-No successful compile or rendered visual approval is claimed. The only static
-check permitted for the phase is repository diff whitespace/source inspection
-before commit. Local Phase 11 commit(s) remain unpushed; remote synchronization
+No successful compile or rendered visual approval is claimed. Source-level
+inspection was completed; `git diff --cached --check` passed before the
+implementation commit, and Python's XML parser successfully parsed the touched
+Android manifest/adaptive-icon XML resources. These are not app/build
+verification. Local Phase 11 commit(s) remain unpushed; remote synchronization
 is not performed. No GitHub credentials were requested. The owner's continuous-
 development workflow v1.4 remains mandatory. **Stop after Phase 11; Phase 12 has
 not begun and requires authorization.**
