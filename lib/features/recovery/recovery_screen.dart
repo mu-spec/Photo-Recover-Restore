@@ -25,6 +25,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../assistant/recovery_assistant.dart';
 import '../../components/app_components.dart';
 import '../../domain/recovery_models.dart';
 import '../../state/scan_controller.dart';
@@ -359,6 +360,9 @@ class RecoveryScreen extends StatelessWidget {
 
   Widget _scanSection(BuildContext context, ScanController c) {
     final scanning = c.isScanning;
+    final guidance = const RecoveryGuidanceEngine().evaluate(
+      c.recoveryGuidanceContext,
+    );
     const categories = <(String, ScanScope, FileCategory)>[
       ('Photos', ScanScope.photo, FileCategory.photo),
       ('Videos', ScanScope.video, FileCategory.video),
@@ -377,6 +381,13 @@ class RecoveryScreen extends StatelessWidget {
               ? null
               : () => _startCategoryScan(context, c, ScanScope.all),
         ),
+        if (guidance != null) ...[
+          const SizedBox(height: AppSpacing.tightGap),
+          RecoveryGuidanceCard(
+            recommendation: guidance,
+            onAction: (action) => _handleGuidanceAction(context, c, action),
+          ),
+        ],
         const SizedBox(height: AppSpacing.x1),
         const Center(
           child: Text(
@@ -411,19 +422,6 @@ class RecoveryScreen extends StatelessWidget {
             );
           },
         ),
-        if (!scanning && _incompleteCoverage(c)) ...[
-          const SizedBox(height: AppSpacing.tightGap),
-          SecondaryButton(
-            label: 'Continue incomplete scan',
-            icon: Icons.playlist_play_outlined,
-            onPressed: () => c.startScan(continueIncomplete: true),
-          ),
-          const SizedBox(height: AppSpacing.x1),
-          const Text(
-            'Resumes the areas this scan could not finish; it does not guarantee more results.',
-            style: AppText.secondary,
-          ),
-        ],
         if (scanning) ...[
           const SizedBox(height: AppSpacing.blockGap),
           Row(
@@ -1728,25 +1726,8 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
-  String _restorationEligibilityLabel(RecoveryCandidate candidate) {
-    if (candidate.accessibility == CandidateAccessibility.permissionDenied) {
-      return 'Unavailable — access is not authorized';
-    }
-    if (candidate.accessibility == CandidateAccessibility.volumeUnmounted) {
-      return 'Unavailable — storage is not connected';
-    }
-    if (candidate.encrypted) return 'Encrypted — contents cannot be restored here';
-    if (candidate.locatorKind == LocatorKind.embeddedInContainer) {
-      return 'Embedded copy — not eligible for restoration';
-    }
-    if (candidate.qualityClass == QualityClass.thumbnailSize) {
-      return 'Reduced-size thumbnail — original quality is not available';
-    }
-    if (candidate.restorationEligibility == RestorationEligibility.ineligible) {
-      return 'Not eligible for restoration';
-    }
-    return 'Restore unavailable for this source';
-  }
+  String _restorationEligibilityLabel(RecoveryCandidate candidate) =>
+      RecoveryGuidanceCopy.eligibility(candidate);
 
   Widget _restoreOutcomeLine(
     BuildContext context,
@@ -1864,25 +1845,8 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
-  String _failureWords(FailureReason reason) => switch (reason) {
-        FailureReason.none => 'unknown reason',
-        FailureReason.permissionDenied => 'permission needed',
-        FailureReason.volumeUnmounted => 'storage unavailable',
-        FailureReason.sourceFailed => 'recovery error',
-        FailureReason.invalidImage => 'file couldn’t be read',
-        FailureReason.decodeFailed => 'file couldn’t be read',
-        FailureReason.ioError => 'storage error',
-        FailureReason.staleCandidate => 'no longer in the trash',
-        FailureReason.hashMismatch => 'file changed',
-        FailureReason.userCancelled => 'cancelled',
-        FailureReason.restorationUnavailable => 'restore unavailable',
-        FailureReason.insufficientSpace => 'not enough storage space',
-        FailureReason.destinationUnavailable => 'destination unavailable',
-        FailureReason.sourceChanged => 'file changed since the scan',
-        FailureReason.integrityVerificationFailed =>
-          'saved copy failed verification',
-        FailureReason.unknown => 'unknown reason',
-      };
+  String _failureWords(FailureReason reason) =>
+      RecoveryGuidanceCopy.failure(reason);
 
   String _expiryLabel(int epochMs) {
     const months = [
@@ -1920,20 +1884,10 @@ class RecoveryScreen extends StatelessWidget {
   String _restoredWords(
     RecoveryCandidate? candidate, [
     RestoreItemResult? outcome,
-  ]) =>
-      switch (outcome?.restorationMethod) {
-        RestorationMethod.recoveredCopy =>
-          'Recovered copy saved to File Recovery',
-        RestorationMethod.thumbnailCopy => 'Recovered thumbnail saved',
-        RestorationMethod.cacheCopy => 'Recovered cached copy saved',
-        RestorationMethod.embeddedExtraction =>
-          'Recovered embedded image saved',
-        _ => switch (candidate?.category) {
-            FileCategory.video => 'Restored to your videos',
-            FileCategory.audio => 'Restored to your music',
-            _ => 'Restored to your gallery',
-          },
-      };
+  ]) => RecoveryGuidanceCopy.restoredOutcome(
+        candidate?.category,
+        outcome?.restorationMethod ?? RestorationMethod.none,
+      );
 
   /// Last path segment of a destination locator, for honest reporting
   /// of where a recovered copy was actually saved.
@@ -2616,39 +2570,44 @@ class RecoveryScreen extends StatelessWidget {
   /// confirmed-deletion wording; E3/E4 walk discoveries state plainly
   /// that deletion was NOT confirmed — a hidden name, a `.nomedia` file
   /// or a missing gallery entry is not proof a photo was deleted.
-  String _evidenceDescription(RecoveryCandidate candidate) {
-    final kind = _kindWord(candidate.category);
-    return switch (candidate.evidenceTier) {
-      EvidenceTier.e1MediaStoreTrashed =>
-        'Confirmed in the system trash. '
-            'Restoring puts this exact $kind back where it was.',
-      EvidenceTier.e2OemBin =>
-        'Found in a system recovery bin. '
-            'Restoring puts this exact $kind back where it was.',
-      EvidenceTier.e3SurvivingCopy =>
-        'A surviving copy of a $kind found in storage. It was not '
-            'confirmed as deleted — it may be a remaining copy.',
-      EvidenceTier.e4ThumbnailQuality =>
-        candidate.qualityClass == QualityClass.thumbnailSize
-            ? 'A smaller thumbnail copy found in a cache or thumbnail '
-                'store. This is a reduced-size copy, not the original '
-                '$kind.'
-            : 'A copy found in a cache or thumbnail store, shown at '
-                'its measured size.',
-      EvidenceTier.none => 'Found in storage. Deletion was not confirmed.',
-    };
-  }
+  String _evidenceDescription(RecoveryCandidate candidate) =>
+      RecoveryGuidanceCopy.evidenceFor(candidate);
 
-  /// True when the last terminal explicitly reports budget-truncated
-  /// coverage (Phase 4): a continuation scan can resume those walks.
-  /// Never inferred from candidate counts or elapsed time.
-  bool _incompleteCoverage(ScanController c) {
-    final terminal = c.terminal;
-    if (terminal == null) return false;
-    if (terminal.detailCode == 'walk_budget_reached') return true;
-    return terminal.sources.any(
-      (o) => o.detailCode == 'walk_budget_reached',
-    );
+  Future<void> _handleGuidanceAction(
+    BuildContext context,
+    ScanController c,
+    RecoveryGuidanceAction action,
+  ) async {
+    final engine = const RecoveryGuidanceEngine();
+    final freshContext = c.recoveryGuidanceContext;
+    final current = engine.evaluate(freshContext);
+    if (current?.action != action ||
+        !engine.isActionAvailable(action, freshContext)) {
+      return;
+    }
+    switch (action.kind) {
+      case GuidanceActionKind.openSettings:
+        onOpenSettings();
+      case GuidanceActionKind.requestPhotoAccess:
+        await c.requestAccessForScopes(const [ScanScope.photo]);
+      case GuidanceActionKind.requestVideoAccess:
+        await c.requestAccessForScopes(const [ScanScope.video]);
+      case GuidanceActionKind.requestAudioAccess:
+        await c.requestAccessForScopes(const [ScanScope.audio]);
+      case GuidanceActionKind.selectFolder:
+        await c.requestSafAccess();
+      case GuidanceActionKind.refreshDeviceStatus:
+        await c.refreshCapabilities();
+      case GuidanceActionKind.continueIncompleteScan:
+        if (c.canContinueIncomplete) {
+          await c.startScan(continueIncomplete: true);
+        }
+      case GuidanceActionKind.retryCurrentScope:
+        final scope = action.scope;
+        if (scope != null && c.lastScanScope == scope && !c.isScanning) {
+          await c.startScan(scope: scope);
+        }
+    }
   }
 
   String _domainLabel(SourceDomain domain) => switch (domain) {

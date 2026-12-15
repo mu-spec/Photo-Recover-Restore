@@ -18,6 +18,7 @@ import '../support/fixtures.dart';
 
 class _FakeHost implements RecoveryHost {
   domain.CapabilitySnapshot capabilitiesResult = domainSnapshot();
+  final capabilityRefreshes = <Completer<domain.CapabilitySnapshot>>[];
   List<domain.SafGrant> safGrantsResult = const [];
   Object? startError;
   int startCalls = 0;
@@ -47,8 +48,12 @@ class _FakeHost implements RecoveryHost {
   int restoreCalls = 0;
 
   @override
-  Future<domain.CapabilitySnapshot> getCapabilities() async =>
-      capabilitiesResult;
+  Future<domain.CapabilitySnapshot> getCapabilities() async {
+    if (capabilityRefreshes.isNotEmpty) {
+      return capabilityRefreshes.removeAt(0).future;
+    }
+    return capabilitiesResult;
+  }
 
   @override
   Future<domain.PermissionResult> requestPhotoAccess() async =>
@@ -202,6 +207,27 @@ domain.SourceOutcome _outcome(
 
 void main() {
   group('capability state is separate from scan state', () {
+    test('older capability refresh cannot overwrite a newer snapshot', () async {
+      final host = _FakeHost();
+      final older = Completer<domain.CapabilitySnapshot>();
+      final newer = Completer<domain.CapabilitySnapshot>();
+      host.capabilityRefreshes
+        ..add(older)
+        ..add(newer);
+      final controller = ScanController(host: host);
+
+      final firstRequest = controller.refreshCapabilities();
+      final secondRequest = controller.refreshCapabilities();
+      newer.complete(domainSnapshot(photoAccess: domain.PhotoAccessState.denied));
+      await secondRequest;
+      older.complete(domainSnapshot(photoAccess: domain.PhotoAccessState.fullAccess));
+      await firstRequest;
+
+      expect(controller.photoAccess, domain.PhotoAccessState.denied);
+      expect(controller.capabilitiesLoading, isFalse);
+      controller.dispose();
+    });
+
     test('refreshCapabilities populates sources and SAF grants', () async {
       final host = _FakeHost()
         ..capabilitiesResult = domainSnapshot(

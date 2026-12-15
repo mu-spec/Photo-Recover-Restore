@@ -25,6 +25,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../assistant/recovery_guidance_context.dart';
 import '../bridge/recovery_service.dart';
 import '../domain/recovery_models.dart';
 
@@ -92,6 +93,8 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   bool _capabilitiesLoading = false;
   bool get capabilitiesLoading => _capabilitiesLoading;
+  bool _capabilityRefreshFailed = false;
+  int _capabilityRefreshGeneration = 0;
 
   // -- scan state --------------------------------------------------------------
 
@@ -142,6 +145,63 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   };
 
   final List<RecoveryCandidate> _candidates = <RecoveryCandidate>[];
+  GuidanceCandidateSummary? _guidanceCandidateSummaryCache;
+
+  GuidanceCandidateSummary get guidanceCandidateSummary =>
+      _guidanceCandidateSummaryCache ??=
+          GuidanceCandidateSummary.fromCandidates(_candidates);
+
+  void _adjustGuidanceCandidateSummary({
+    RecoveryCandidate? previous,
+    RecoveryCandidate? next,
+  }) {
+    final cached = _guidanceCandidateSummaryCache;
+    if (cached == null) return;
+    _guidanceCandidateSummaryCache = cached.replace(previous: previous, next: next);
+  }
+
+  RecoveryGuidanceContext get recoveryGuidanceContext {
+    final capabilities = _capabilities;
+    final sessionId = _sessionId ?? _lastSessionId;
+    final restoreIsCurrent = !_restoreInFlight &&
+        sessionId != null &&
+        sessionId == _restoreReportSessionId &&
+        _guidanceRestoreSummary != null;
+    return RecoveryGuidanceContext(
+      sdkInt: capabilities?.sdkInt,
+      capabilitiesKnown: capabilities != null,
+      capabilitiesLoading: _capabilitiesLoading,
+      hasCapabilityError: _capabilityRefreshFailed,
+      photoAccess: capabilities?.photoAccess,
+      videoAccess: capabilities?.videoAccess,
+      audioAccess: capabilities?.audioAccess,
+      categoryAccess: capabilities?.categoryAccess ?? const <CategoryAccess>[],
+      sourceCapabilities: capabilities?.sources ?? const <SourceCapability>[],
+      volumes: capabilities?.volumes ?? const <VolumeInfo>[],
+      safAccess: capabilities?.safAccess,
+      safGrantCount: _safGrants.length,
+      removableAccess: capabilities?.removableAccess,
+      mediaStoreTrashSupported: capabilities?.mediaStoreTrashSupported,
+      currentScope: _lastScanScope,
+      sessionId: sessionId,
+      scanInProgress: isScanning,
+      restoreInProgress: _restoreInFlight,
+      scanTerminalState: _terminal?.state,
+      scanFailureReason: _terminal?.failureReason,
+      scanDetailCode: _terminal?.detailCode,
+      sourceOutcomes: List<SourceOutcome>.unmodifiable(_outcomesBySource.values),
+      candidates: guidanceCandidateSummary,
+      repeatedPhysicalDiscoveriesSuppressed:
+          _terminal?.repeatedPhysicalDiscoveriesSuppressed ?? 0,
+      restorableCandidateCount: restorableCandidates.length,
+      restore: restoreIsCurrent
+          ? _guidanceRestoreSummary!
+          : GuidanceRestoreSummary.empty,
+      hasRestoreReport: restoreIsCurrent,
+      canContinueIncomplete: canContinueIncomplete,
+    );
+  }
+
   List<RecoveryCandidate>? _candidateSnapshotCache;
   List<RecoveryCandidate> get candidates => _candidateSnapshotCache ??=
       List<RecoveryCandidate>.unmodifiable(_candidates);
@@ -326,11 +386,27 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   ScanTerminatedEvent? _terminal;
   ScanTerminatedEvent? get terminal => _terminal;
 
+  ScanScope? _lastScanScope;
+  ScanScope? get lastScanScope => _lastScanScope;
+
+  /// Continuation is available only for an explicit engine checkpoint; a
+  /// partial label or non-zero elapsed time is not enough.
+  bool get canContinueIncomplete {
+    final terminal = _terminal;
+    if (terminal == null || isScanning) return false;
+    if (terminal.detailCode == 'walk_budget_reached') return true;
+    return terminal.sources.any(
+      (outcome) => outcome.detailCode == 'walk_budget_reached',
+    );
+  }
+
   Diagnostics? _lastDiagnostics;
   Diagnostics? get lastDiagnostics => _lastDiagnostics;
 
   RestoreReport? _lastRestoreReport;
   RestoreReport? get lastRestoreReport => _lastRestoreReport;
+  GuidanceRestoreSummary? _guidanceRestoreSummary;
+  String? _restoreReportSessionId;
 
   bool _restoreInFlight = false;
   bool get restoreInFlight => _restoreInFlight;
@@ -522,17 +598,28 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   // -- capability actions -------------------------------------------------------
 
   Future<void> refreshCapabilities() async {
+    final generation = ++_capabilityRefreshGeneration;
     _capabilitiesLoading = true;
+    _capabilityRefreshFailed = false;
     _clearError();
     notifyListeners();
     try {
-      _capabilities = await _host.getCapabilities();
-      _safGrants = await _host.getSafGrants();
+      final capabilities = await _host.getCapabilities();
+      final grants = await _host.getSafGrants();
+      if (generation == _capabilityRefreshGeneration) {
+        _capabilities = capabilities;
+        _safGrants = grants;
+      }
     } catch (e) {
-      _recordError(e);
+      if (generation == _capabilityRefreshGeneration) {
+        _capabilityRefreshFailed = true;
+        _recordError(e);
+      }
     } finally {
-      _capabilitiesLoading = false;
-      notifyListeners();
+      if (generation == _capabilityRefreshGeneration) {
+        _capabilitiesLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -680,6 +767,9 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
         allFilesAccessGranted: _capabilities!.allFilesAccessGranted,
         sources: _capabilities!.sources,
         volumes: fresh,
+        categoryAccess: _capabilities!.categoryAccess,
+        safAccess: _capabilities!.safAccess,
+        removableAccess: _capabilities!.removableAccess,
       );
     } catch (e) {
       _recordError(e);
@@ -699,6 +789,9 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       return false;
     }
     _clearError();
+    final previousScope = _lastScanScope;
+    final requestedScope = continueIncomplete ? (_lastScanScope ?? scope) : scope;
+    _lastScanScope = requestedScope;
     stopAudioPlayback();
     _categoryFilter = null;
     _sourceFilter = null;
@@ -706,6 +799,9 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _candidateSort = CandidateSort.discovery;
     _invalidateVisibleCandidates();
     _candidates.clear();
+    if (_guidanceCandidateSummaryCache != null) {
+      _guidanceCandidateSummaryCache = GuidanceCandidateSummary.empty;
+    }
     _candidateIds.clear();
     _candidateIndex.clear();
     _storeReconcileOffset = 0;
@@ -718,6 +814,8 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _previews.clear();
     _previewInFlight.clear();
     _terminal = null;
+    _guidanceRestoreSummary = null;
+    _restoreReportSessionId = null;
     _startupEvents.clear();
     _phase = ScanPhase.starting;
     _awaitingSessionId = true;
@@ -726,7 +824,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       final id = await _host.startScan(
         ScanRequest(
           sourceIds: sourceIds,
-          scope: scope,
+          scope: requestedScope,
           continueIncomplete: continueIncomplete,
         ),
       );
@@ -751,6 +849,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       _startupEvents.clear();
       _recordError(e);
       _phase = ScanPhase.idle;
+      _lastScanScope = previousScope;
       notifyListeners();
       return false;
     }
@@ -948,6 +1047,10 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       _candidates
         ..clear()
         ..addAll(accumulated);
+      if (_guidanceCandidateSummaryCache != null) {
+        _guidanceCandidateSummaryCache =
+            GuidanceCandidateSummary.fromCandidates(accumulated);
+      }
       _invalidateVisibleCandidates();
       _candidateIds
         ..clear()
@@ -969,13 +1072,16 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     for (final candidate in incoming) {
       final existingIndex = _candidateIndex[candidate.candidateId];
       if (existingIndex != null) {
-        if (_candidates[existingIndex] != candidate) {
+        final previous = _candidates[existingIndex];
+        if (previous != candidate) {
           _candidates[existingIndex] = candidate;
+          _adjustGuidanceCandidateSummary(previous: previous, next: candidate);
           changed = true;
         }
       } else if (_candidateIds.add(candidate.candidateId)) {
         _candidateIndex[candidate.candidateId] = _candidates.length;
         _candidates.add(candidate);
+        _adjustGuidanceCandidateSummary(next: candidate);
         changed = true;
       }
     }
@@ -1028,6 +1134,8 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     try {
       final report = await _host.restoreCandidates(sessionId, ids);
       _lastRestoreReport = report;
+      _guidanceRestoreSummary = GuidanceRestoreSummary.fromReport(report);
+      _restoreReportSessionId = sessionId;
       for (final item in report.items) {
         _restoreResultsById[item.candidateId] = item;
       }
@@ -1134,11 +1242,16 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
         // replay or a stronger-evidence update from the native
         // reconciler). Replace in place: no duplicate row, selection
         // and order preserved.
-        _candidates[existingIndex] = candidate;
-        changed = true;
+        final previous = _candidates[existingIndex];
+        if (previous != candidate) {
+          _candidates[existingIndex] = candidate;
+          _adjustGuidanceCandidateSummary(previous: previous, next: candidate);
+          changed = true;
+        }
       } else if (_candidateIds.add(candidate.candidateId)) {
         _candidateIndex[candidate.candidateId] = _candidates.length;
         _candidates.add(candidate);
+        _adjustGuidanceCandidateSummary(next: candidate);
         changed = true;
       }
     }

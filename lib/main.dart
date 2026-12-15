@@ -31,20 +31,32 @@ class PhotoRecoveryApp extends StatefulWidget {
   State<PhotoRecoveryApp> createState() => _PhotoRecoveryAppState();
 }
 
-class _PhotoRecoveryAppState extends State<PhotoRecoveryApp> {
+class _PhotoRecoveryAppState extends State<PhotoRecoveryApp>
+    with WidgetsBindingObserver {
   late final ScanController _controller;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller = ScanController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _controller.refreshCapabilities();
+      unawaited(_controller.refreshCapabilities());
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Permission revocation and SAF changes made in Android Settings are
+      // re-read from the existing capability bridge on return to the app.
+      unawaited(_controller.refreshCapabilities());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
