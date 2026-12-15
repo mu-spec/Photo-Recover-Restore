@@ -99,10 +99,8 @@ Color terminalStateColor(ScanTerminalState state) => switch (state) {
 
 // -- brand / header ---------------------------------------------------------------
 
-/// Compact universal recovery mark in a hairline-bordered raised tile. The tile carries a whisper-quiet diagonal gradient (raised ->
-/// surface) instead of a flat fill, and a stronger hairline than body
-/// panels, so the mark reads as a deliberate brand element at 44dp
-/// without competing with the hero artwork below it.
+/// Compact in-app rendering of the authored launcher/SVG mark, using the
+/// same file silhouette, folded corner and recovery arrow at UI scale.
 class AppLogoMark extends StatelessWidget {
   const AppLogoMark({super.key, this.size = AppSize.brandMark});
 
@@ -114,24 +112,65 @@ class AppLogoMark extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.surfaceRaised, AppColors.surface],
-        ),
+        color: AppColors.surfaceRaised,
         borderRadius: AppRadius.mediumBorder,
         border: Border.all(color: AppColors.borderStrong),
       ),
       alignment: Alignment.center,
       child: ExcludeSemantics(
-        child: Icon(
-          Icons.restore_page_outlined,
-          size: size * 0.5,
-          color: AppColors.gold,
+        child: CustomPaint(
+          size: Size.square(size * 0.9),
+          painter: const _RecoveryMarkPainter(),
         ),
       ),
     );
   }
+}
+
+class _RecoveryMarkPainter extends CustomPainter {
+  const _RecoveryMarkPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 108, size.height / 108);
+
+    Paint stroke(Color color, double width) => Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final file = Path()
+      ..moveTo(31, 24)
+      ..lineTo(55, 24)
+      ..lineTo(72, 41)
+      ..lineTo(72, 72)
+      ..lineTo(31, 72)
+      ..close();
+    canvas.drawPath(file, stroke(AppColors.textPrimary, 3.5));
+    final fold = Path()..moveTo(55, 25)..lineTo(55, 38)..quadraticBezierTo(55, 41, 58, 41)..lineTo(71, 41);
+    canvas.drawPath(fold, stroke(AppColors.primary, 3.5));
+    final lines = Path()..moveTo(38, 51)..lineTo(56, 51)..moveTo(38, 59)..lineTo(53, 59);
+    canvas.drawPath(lines, stroke(AppColors.textSecondary, 3));
+    final arrow = Path()
+      ..moveTo(50, 73)
+      ..cubicTo(51, 80, 57, 84, 64, 84)
+      ..cubicTo(73, 84, 80, 77, 80, 68)
+      ..cubicTo(80, 61, 76, 55, 69, 53);
+    canvas.drawPath(arrow, stroke(AppColors.primary, 4));
+    final arrowHead = Path()
+      ..moveTo(68, 53)
+      ..lineTo(69, 60)
+      ..moveTo(68, 53)
+      ..lineTo(75, 55);
+    canvas.drawPath(arrowHead, stroke(AppColors.primary, 4));
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _RecoveryMarkPainter oldDelegate) => false;
 }
 
 /// Refined compact header replacing the old oversized AppBar title:
@@ -684,20 +723,24 @@ class SecondaryButton extends StatelessWidget {
     this.icon,
     this.onPressed,
     this.color,
+    this.busy = false,
+    this.busyLabel = 'Working…',
   });
 
   final String label;
   final IconData? icon;
   final VoidCallback? onPressed;
   final Color? color;
+  final bool busy;
+  final String busyLabel;
 
   @override
   Widget build(BuildContext context) {
-    final foreground = onPressed == null
+    final foreground = onPressed == null || busy
         ? AppColors.disabledForeground
         : color ?? AppColors.textPrimary;
     return OutlinedButton(
-      onPressed: onPressed,
+      onPressed: busy ? null : onPressed,
       style: OutlinedButton.styleFrom(
         foregroundColor: foreground,
         backgroundColor: Colors.transparent,
@@ -710,14 +753,31 @@ class SecondaryButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x4, vertical: AppSpacing.x3),
         textStyle: AppText.buttonSecondary,
       ),
-      child: _ButtonLabel(
-        label: label,
-        icon: icon,
-        iconSize: 18,
-        iconColor: foreground,
-        gap: 8,
-        style: AppText.buttonSecondary.copyWith(color: foreground),
-      ),
+      child: busy
+          ? Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.x2,
+              children: [
+                SizedBox(
+                  width: AppIconSize.small,
+                  height: AppIconSize.small,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: foreground,
+                  ),
+                ),
+                Text(busyLabel, style: AppText.buttonSecondary.copyWith(color: foreground)),
+              ],
+            )
+          : _ButtonLabel(
+              label: label,
+              icon: icon,
+              iconSize: 18,
+              iconColor: foreground,
+              gap: 8,
+              style: AppText.buttonSecondary.copyWith(color: foreground),
+            ),
     );
   }
 }

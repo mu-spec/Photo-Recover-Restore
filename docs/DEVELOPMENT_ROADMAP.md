@@ -158,10 +158,18 @@ prepared tests are documented in `docs/PHASE_11_FINAL_REPORT.md`; build, tests, 
 physical accessibility and owner visual approval remain unverified/deferred.
 **Gate:** design foundation committed; owner review remains before release.
 
-## Phase 12 — Production screens & animations
-Apply the Phase 11 system across all screens, dialogs and detail sheets; resolve remaining
-feature-local visual values; validate responsive states and motion tied only to real engine events.
-**Gate:** owner review per screen + owner-run accessibility pass. Phase 12 has not started.
+## Phase 12 — Complete production UI and user experience
+Apply the Phase 11 system across Home, permissions/SAF, scanning, progressive results, filters,
+selection, file details/previews, restoration, Settings and Engineering Diagnostics. Preserve
+real engine outcomes and Phase 9 lazy/progressive behavior; use local source-domain/category
+filtering, stable candidate IDs, candidate-specific previews, and only genuine native progress.
+Screen inventory: `docs/PHASE_12_SCREEN_INVENTORY.md`; artwork review: `docs/PHASE_12_ARTWORK_REVIEW.md`;
+final source report: `docs/PHASE_12_FINAL_REPORT.md`.
+Phase 12 source changes are locally committed when their implementation/report hashes are recorded.
+No Flutter/Kotlin/Gradle/build/device/CI/benchmark verification is executed in this phase. Rendered
+artwork/launcher/screen approval remains deferred to owner review; Phase 13 has not begun.
+**Gate:** source inventory and tests prepared; owner rendered review + owner-run accessibility and
+final verification gates remain outstanding.
 
 ## Phase 13 — Recovery Assistant
 OEM-bin guides (from E-02 evidence), Google Photos rules, SD stop-writing guidance, backup checklist,

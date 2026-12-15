@@ -1,9 +1,6 @@
-// Settings — the quiet secondary destination behind the home header gear.
-//
-// Holds the advanced controls removed from the customer home surface:
-// folder-scoped SAF authorization, manual capability refresh, and the
-// route to Engineering Diagnostics. Nothing here changes recovery
-// behaviour; it only re-homes existing controller actions.
+// Settings — permissions, scoped folder access, privacy limits and diagnostics.
+// This screen exposes only existing controller actions; it does not add
+// preferences that have no implementation behind them.
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,6 +39,21 @@ class SettingsScreen extends StatelessWidget {
 
   Widget _buildBody(BuildContext context) {
     final c = controller;
+    final photo = _photoStatus(c);
+    final video = _mediaStatus(
+      c.videoAccess,
+      label: 'Video access',
+      mediaName: 'videos',
+      selected: 'Selected videos only',
+    );
+    final audio = _mediaStatus(
+      c.audioAccess,
+      label: 'Audio access',
+      mediaName: 'audio',
+      selected: 'Selected audio only',
+    );
+    final folders = _folderStatus(c);
+
     return AppContentFrame(
       child: ListView(
         padding: EdgeInsets.fromLTRB(
@@ -50,95 +62,269 @@ class SettingsScreen extends StatelessWidget {
           AppLayout.gutterFor(MediaQuery.sizeOf(context).width),
           AppSpacing.x6,
         ),
-          children: [
-            const SectionHeader('Access & storage'),
-            const SizedBox(height: AppSpacing.tightGap),
-            SurfacePanel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Folder access', style: AppText.body),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Grant access to one folder of files. A folder grant '
-                    'never gives access to the whole device.',
-                    style: AppText.secondary,
-                  ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: SecondaryButton(
-                      label: 'Grant folder access',
-                      icon: Icons.folder_open_outlined,
-                      onPressed: c.requestSafAccess,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  hairlineDivider,
-                  const SizedBox(height: 14),
-                  Text('Device status', style: AppText.body),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Re-read photo, video and audio permissions plus '
-                    'storage volumes.',
-                    style: AppText.secondary,
-                  ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: SecondaryButton(
-                      label: 'Refresh status',
-                      icon: Icons.refresh,
-                      color: AppColors.textSecondary,
-                      onPressed:
-                          c.capabilitiesLoading ? null : c.refreshCapabilities,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: SecondaryButton(
-                      label: 'Allow video & audio access',
-                      icon: Icons.lock_open_outlined,
-                      color: AppColors.textSecondary,
-                      onPressed: () => c.requestAccessForScopes(
-                        const [ScanScope.video, ScanScope.audio],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Detailed storage volumes are listed in Engineering '
-                    'Diagnostics.',
-                    style: AppText.caption,
-                  ),
-                ],
-              ),
+        children: [
+          const SectionHeader('Device access'),
+          const SizedBox(height: AppSpacing.tightGap),
+          SurfacePanel(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.x3,
+              vertical: AppSpacing.x3,
             ),
-            const SizedBox(height: 22),
-            const SectionHeader('Diagnostics'),
-            const SizedBox(height: AppSpacing.tightGap),
-            _diagnosticsRow(),
-            const SizedBox(height: 22),
-            const SectionHeader('Privacy'),
-            const SizedBox(height: AppSpacing.tightGap),
-            SurfacePanel(
-              child: Text(
-                'Offline only · Your files never leave this device. '
-                'No account is needed.',
-                style: AppText.secondary,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PermissionAccessRow(
+                  icon: photo.icon,
+                  title: photo.title,
+                  description: photo.meaning,
+                  tone: photo.color,
+                  actionLabel: photo.actionLabel,
+                  onAction: photo.onAction,
+                ),
+                hairlineDivider,
+                PermissionAccessRow(
+                  icon: video.icon,
+                  title: video.title,
+                  description: video.meaning,
+                  tone: video.color,
+                  actionLabel: video.actionLabel,
+                  onAction: video.onAction,
+                ),
+                hairlineDivider,
+                PermissionAccessRow(
+                  icon: audio.icon,
+                  title: audio.title,
+                  description: audio.meaning,
+                  tone: audio.color,
+                  actionLabel: audio.actionLabel,
+                  onAction: audio.onAction,
+                ),
+                hairlineDivider,
+                PermissionAccessRow(
+                  icon: folders.icon,
+                  title: folders.title,
+                  description: folders.meaning,
+                  tone: folders.color,
+                  actionLabel: folders.actionLabel,
+                  onAction: folders.onAction,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sectionGap),
+          const SectionHeader('Authorized folders'),
+          const SizedBox(height: AppSpacing.tightGap),
+          SurfacePanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  c.safGrants.isEmpty
+                      ? 'No folder has been authorized yet.'
+                      : '${c.safGrants.length} folder ${c.safGrants.length == 1 ? 'grant is' : 'grants are'} stored.',
+                  style: AppText.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.x1),
+                const Text(
+                  'A folder grant is limited to the folder tree you choose. It does not unlock all device storage.',
+                  style: AppText.secondary,
+                ),
+                const SizedBox(height: AppSpacing.x2),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SecondaryButton(
+                    label: 'Grant folder access',
+                    icon: RecoveryIcons.folder,
+                    onPressed: c.requestSafAccess,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sectionGap),
+          const SectionHeader('Recovery limits & privacy'),
+          const SizedBox(height: AppSpacing.tightGap),
+          SurfacePanel(
+            child: const Text(
+              'Recovery depends on data that remains accessible on this device. Permanently deleted files are not always recoverable, and Android may restrict protected locations or manufacturer recycle bins. A surviving copy, cache or thumbnail is not a confirmed deleted original. Thumbnails may be lower quality. Files are processed on this device; no account is required.',
+              style: AppText.secondary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sectionGap),
+          const SectionHeader('Device status'),
+          const SizedBox(height: AppSpacing.tightGap),
+          Text(
+            c.capabilitiesLoading
+                ? 'Refreshing the permissions and source availability reported by Android…'
+                : 'Re-read the access and storage state reported by Android.',
+            style: AppText.secondary,
+          ),
+          const SizedBox(height: AppSpacing.x2),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SecondaryButton(
+              label: c.capabilitiesLoading ? 'Refreshing…' : 'Refresh status',
+              icon: Icons.refresh,
+              busy: c.capabilitiesLoading,
+              busyLabel: 'Refreshing…',
+              onPressed: c.capabilitiesLoading ? null : c.refreshCapabilities,
+            ),
+          ),
+          if (c.hasError) ...[
+            const SizedBox(height: AppSpacing.x2),
+            ErrorBanner(
+              title: 'Couldn’t refresh device status',
+              message: c.errorMessage ?? 'Try again or view diagnostics.',
+              onRetry: c.refreshCapabilities,
             ),
           ],
+          const SizedBox(height: AppSpacing.sectionGap),
+          const SectionHeader('Engineering'),
+          const SizedBox(height: AppSpacing.tightGap),
+          AppNavigationRow(
+            icon: Icons.analytics_outlined,
+            title: 'Engineering diagnostics',
+            subtitle: 'Detailed capability, scan and restoration measurements',
+            tone: AppColors.gold,
+            onTap: onOpenDiagnostics,
+          ),
+          const SizedBox(height: AppSpacing.blockGap),
+          const Center(
+            child: Text(
+              'All File Recovery · Offline on-device processing',
+              style: AppText.caption,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _diagnosticsRow() => AppNavigationRow(
-        icon: Icons.analytics_outlined,
-        title: 'Engineering diagnostics',
-        subtitle: 'API level, storage volumes, session details',
-        tone: AppColors.gold,
-        onTap: onOpenDiagnostics,
+  ({String title, String meaning, Color color, IconData icon,
+      String? actionLabel, VoidCallback? onAction}) _photoStatus(ScanController c) {
+    final state = c.photoAccess;
+    if (state == null) {
+      return (
+        title: 'Checking photo access…',
+        meaning: 'Reading the permission state reported by Android.',
+        color: AppColors.neutral,
+        icon: Icons.photo_outlined,
+        actionLabel: null,
+        onAction: null,
       );
+    }
+    return switch (state) {
+      PhotoAccessState.fullAccess || PhotoAccessState.legacyFullAccess => (
+          title: 'Photo access enabled',
+          meaning: 'Searches photos the app is authorized to access.',
+          color: AppColors.success,
+          icon: RecoveryCategoryIcons.forCategory(FileCategory.photo),
+          actionLabel: null,
+          onAction: null,
+        ),
+      PhotoAccessState.selectedAccess => (
+          title: 'Selected photos only',
+          meaning: 'Only the photos you selected are available to search.',
+          color: AppColors.warning,
+          icon: RecoveryCategoryIcons.forCategory(FileCategory.photo),
+          actionLabel: 'Change selection',
+          onAction: c.requestPhotoAccess,
+        ),
+      PhotoAccessState.denied => (
+          title: 'Photo access not granted',
+          meaning: 'Photo search needs authorization. Other available sources remain separate.',
+          color: AppColors.error,
+          icon: Icons.lock_outline,
+          actionLabel: 'Allow photo access',
+          onAction: c.requestPhotoAccess,
+        ),
+      PhotoAccessState.unsupported => (
+          title: 'Photo access unavailable',
+          meaning: 'This access path is not available on this Android version.',
+          color: AppColors.neutral,
+          icon: Icons.info_outline,
+          actionLabel: null,
+          onAction: null,
+        ),
+    };
+  }
+
+  ({String title, String meaning, Color color, IconData icon,
+      String? actionLabel, VoidCallback? onAction}) _mediaStatus(
+    MediaAccessState? state, {
+    required String label,
+    required String mediaName,
+    required String selected,
+  }) {
+    final icon = label == 'Video access'
+        ? RecoveryCategoryIcons.forCategory(FileCategory.video)
+        : RecoveryCategoryIcons.forCategory(FileCategory.audio);
+    if (state == null) {
+      return (
+        title: 'Checking $mediaName access…',
+        meaning: 'Reading the permission state reported by Android.',
+        color: AppColors.neutral,
+        icon: icon,
+        actionLabel: null,
+        onAction: null,
+      );
+    }
+    return switch (state) {
+      MediaAccessState.fullAccess || MediaAccessState.legacyFullAccess => (
+          title: '$label enabled',
+          meaning: 'Searches $mediaName the app is authorized to access.',
+          color: AppColors.success,
+          icon: icon,
+          actionLabel: null,
+          onAction: null,
+        ),
+      MediaAccessState.selectedAccess => (
+          title: selected,
+          meaning: 'Only the selected $mediaName are available to search.',
+          color: AppColors.warning,
+          icon: icon,
+          actionLabel: 'Change selection',
+          onAction: () => controller.requestAccessForScopes([
+            label == 'Video access' ? ScanScope.video : ScanScope.audio,
+          ]),
+        ),
+      MediaAccessState.denied => (
+          title: '$label not granted',
+          meaning: '$mediaName search needs authorization; other scopes remain separate.',
+          color: AppColors.error,
+          icon: Icons.lock_outline,
+          actionLabel: 'Allow $mediaName access',
+          onAction: () => controller.requestAccessForScopes([
+            label == 'Video access' ? ScanScope.video : ScanScope.audio,
+          ]),
+        ),
+      MediaAccessState.unsupported => (
+          title: '$label unavailable',
+          meaning: 'This access path is not available on this Android version.',
+          color: AppColors.neutral,
+          icon: Icons.info_outline,
+          actionLabel: null,
+          onAction: null,
+        ),
+    };
+  }
+
+  ({String title, String meaning, Color color, IconData icon,
+      String? actionLabel, VoidCallback? onAction}) _folderStatus(ScanController c) {
+    final safStatus = c.capabilities?.safAccess.status;
+    final available = c.safGrants.isNotEmpty ||
+        safStatus == CapabilityStatus.available ||
+        safStatus == CapabilityStatus.limited;
+    return (
+      title: available ? 'Authorized folder access available' : 'Folder access not granted',
+      meaning: available
+          ? 'Scans are limited to the folder trees you authorized.'
+          : 'Grant a specific folder tree to search supported documents and archives.',
+      color: available ? AppColors.accent : AppColors.warning,
+      icon: RecoveryIcons.folder,
+      actionLabel: null,
+      onAction: null,
+    );
+  }
 }

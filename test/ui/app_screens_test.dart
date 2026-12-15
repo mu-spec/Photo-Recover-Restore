@@ -35,6 +35,16 @@ class _FakeHost implements RecoveryHost {
   int _sessionCounter = 0;
   Completer<void>? cancelCompleter;
   domain.ScanRequest? lastRequest;
+  domain.SafRequestOutcome safRequestResult =
+      const domain.SafRequestOutcome(granted: false);
+  int safRequestCount = 0;
+  List<domain.SafGrant> safGrantsResult = const [];
+  domain.RestoreReport restoreReportResult = const domain.RestoreReport(
+    restoredCount: 0,
+    failedCount: 0,
+    skippedCount: 0,
+    items: [],
+  );
 
   @override
   Future<domain.CapabilitySnapshot> getCapabilities() {
@@ -75,11 +85,13 @@ class _FakeHost implements RecoveryHost {
   void stopAudioPlayback() {}
 
   @override
-  Future<domain.SafRequestOutcome> requestSafTreeAccess() async =>
-      const domain.SafRequestOutcome(granted: false);
+  Future<domain.SafRequestOutcome> requestSafTreeAccess() async {
+    safRequestCount++;
+    return safRequestResult;
+  }
 
   @override
-  Future<List<domain.SafGrant>> getSafGrants() async => const [];
+  Future<List<domain.SafGrant>> getSafGrants() async => safGrantsResult;
 
   @override
   Future<List<domain.VolumeInfo>> getStorageVolumes() async =>
@@ -121,13 +133,7 @@ class _FakeHost implements RecoveryHost {
   Future<domain.RestoreReport> restoreCandidates(
     String sessionId,
     List<String> candidateIds,
-  ) async =>
-      const domain.RestoreReport(
-        restoredCount: 0,
-        failedCount: 0,
-        skippedCount: 0,
-        items: [],
-      );
+  ) async => restoreReportResult;
 
   domain.CandidatePreview Function(String candidateId)? previewBuilder;
 
@@ -191,7 +197,7 @@ Future<ScanController> _loadedController(_FakeHost host) async {
   return controller;
 }
 
-/// Both screens are lazy ListViews: content below the fold is not built
+/// Home and secondary screens are scrollable/lazy: content below the fold is not built
 /// until scrolled into the cache extent, so tests scroll first and
 /// assert afterwards. This never hides layout defects — every item
 /// scrolled through is built and any overflow still fails the test via
@@ -302,20 +308,17 @@ void main() {
       await tester.pump();
 
       expect(find.text('All File Recovery'), findsOneWidget);
-      expect(find.text('DEVICE ACCESS'), findsOneWidget);
-      // Above the fold: assert before scrolling down, because the lazy
-      // ListView stops building this section once it leaves the cache.
-      expect(find.text('Photo access enabled'), findsOneWidget);
-      // Compact branded header: Settings gear (diagnostics lives behind
-      // it, never as a home shortcut) and the photographic hero artwork.
+      // At 200% scaling the dominant all-files action must remain present;
+      // permission details and category actions remain reachable by scroll.
+      expect(find.text('Recover All Files'), findsOneWidget);
       expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
       expect(find.byType(Image), findsWidgets);
-      // Below the fold in the lazy ListView at this size/scale: scroll
-      // the real layout until each exists in the viewport, then assert.
-      await _scrollToText(tester, 'Recover All Files');
-      expect(find.text('Recover All Files'), findsOneWidget);
-      await _scrollToText(tester, 'No scan yet');
-      expect(find.text('No scan yet'), findsOneWidget);
+      expect(
+        find.text('Files stay on this device · no account · you choose what to restore'),
+        findsOneWidget,
+      );
+      await _scrollToText(tester, 'DEVICE ACCESS');
+      expect(find.text('Photo access enabled'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -330,6 +333,7 @@ void main() {
     final refresh = controller.refreshCapabilities();
     await tester.pumpWidget(_homeApp(controller));
     await tester.pump();
+    await _scrollToText(tester, 'Checking photo access…');
     expect(find.text('Checking photo access…'), findsOneWidget);
 
     completer.complete(domainSnapshot());
@@ -552,7 +556,7 @@ void main() {
           // Scroll to the very bottom so all lazily-built sections render.
           await _scrollToText(
             tester,
-            'Offline only · Your files never leave this device',
+            'Files stay on this device · no account · you choose what to restore',
           );
           expect(tester.takeException(), isNull);
         },
@@ -756,6 +760,7 @@ void main() {
     );
     await tester.pump();
 
+    await _scrollToText(tester, 'Photo access denied');
     expect(find.text('Photo access denied'), findsOneWidget);
     await _scrollToText(tester, 'Allow photo access');
     expect(find.text('Allow photo access'), findsOneWidget);
@@ -781,6 +786,7 @@ void main() {
     );
     await tester.pump();
 
+    await _scrollToText(tester, 'Photo access enabled');
     expect(find.text('Photo access enabled'), findsOneWidget);
     expect(find.text('Ready to search accessible photos.'), findsOneWidget);
     expect(find.textContaining('Legacy'), findsNothing);
@@ -1092,7 +1098,9 @@ void main() {
 
     await _scrollToText(tester, 'Search complete');
     expect(
-      find.text('No deleted files were found in the system trash.'),
+      find.text(
+        'No validated recovery candidates were found in the sources this scan could access.',
+      ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -1279,7 +1287,7 @@ void main() {
     await _scrollToText(tester, 'Search complete');
     expect(
       find.textContaining(
-        'no surviving or thumbnail copies were found in accessible storage',
+        'No validated recovery candidates were found in the sources this scan could access',
       ),
       findsOneWidget,
     );
@@ -1555,12 +1563,19 @@ void main() {
     ('Videos', domain.ScanScope.video),
     ('Audio', domain.ScanScope.audio),
     ('Documents', domain.ScanScope.document),
-    ('Other files', domain.ScanScope.other),
+    ('ZIP archives', domain.ScanScope.other),
   ]) {
     final (label, scope) = entry;
     testWidgets('$label entry requests its own scan scope', (tester) async {
       _setView(tester, const Size(390, 844));
       final host = _FakeHost();
+      if (scope == domain.ScanScope.document || scope == domain.ScanScope.other) {
+        host
+          ..safRequestResult = const domain.SafRequestOutcome(granted: true)
+          ..safGrantsResult = const [
+            domain.SafGrant(treeUri: 'content://tree/authorized', volumeId: 'primary'),
+          ];
+      }
       final controller = await _loadedController(host);
       await tester.pumpWidget(_homeApp(controller));
       await tester.pump();
@@ -1574,6 +1589,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'denying ZIP folder access does not disable the independent Photos scan',
+    (tester) async {
+      _setView(tester, const Size(390, 844));
+      final host = _FakeHost();
+      final controller = await _loadedController(host);
+      await tester.pumpWidget(_homeApp(controller));
+      await tester.pump();
+
+      await _scrollToText(tester, 'ZIP archives');
+      await tester.tap(find.text('ZIP archives'));
+      await tester.pump();
+      await tester.pump();
+      expect(host.safRequestCount, 1);
+      expect(host.lastRequest, isNull);
+      expect(
+        find.textContaining('No folder was authorized'),
+        findsOneWidget,
+      );
+
+      await _scrollToText(tester, 'Photos');
+      await tester.tap(find.text('Photos'));
+      await tester.pump();
+      await tester.pump();
+      expect(host.lastRequest?.scope, domain.ScanScope.photo);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   // -- multi-file home: independent per-category permission handling ---------
   testWidgets(
@@ -1602,6 +1646,7 @@ void main() {
       // Photo and audio rows report their own grants; only the denied
       // video plane offers its own Allow action. A photo grant never
       // implies video/audio access and vice versa.
+      await _scrollToText(tester, 'Photo access enabled');
       expect(find.text('Photo access enabled'), findsOneWidget);
       await _scrollToText(tester, 'Video access denied');
       expect(find.text('Video access denied'), findsOneWidget);
@@ -1718,6 +1763,237 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'search and source filters work over results; selection survives filter changes',
+    (tester) async {
+      final controller = await _startHomeScan(
+        tester,
+        width: 390,
+        textScale: 1.0,
+      );
+      controller.onCandidateBatch(
+        domain.CandidateBatchEvent('session-1', [
+          domainCandidate(
+            candidateId: 'photo-z',
+            displayName: 'zeta.jpg',
+            category: domain.FileCategory.photo,
+            domainValue: domain.SourceDomain.galleryCamera,
+            recoveryClass: domain.RecoveryClass.verifiedDeleted,
+            evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+          ),
+          domainCandidate(
+            candidateId: 'photo-a',
+            displayName: 'alpha.png',
+            category: domain.FileCategory.photo,
+            domainValue: domain.SourceDomain.screenshots,
+            recoveryClass: domain.RecoveryClass.verifiedDeleted,
+            evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+          ),
+          domainCandidate(
+            candidateId: 'audio-1',
+            displayName: 'voice-note.mp3',
+            category: domain.FileCategory.audio,
+            fileFormat: domain.FileFormat.mp3,
+            domainValue: domain.SourceDomain.downloadsSaved,
+            restorationEligibility: domain.RestorationEligibility.ineligible,
+          ),
+        ]),
+      );
+      controller.onScanTerminated(
+        const domain.ScanTerminatedEvent(
+          'session-1',
+          state: domain.ScanTerminalState.completed,
+          totalCandidates: 3,
+          sources: [],
+          failureReason: domain.FailureReason.none,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      await _scrollToText(tester, 'Search names or formats');
+      await tester.enterText(find.byType(TextField), 'voice-note');
+      await tester.pump();
+      expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['audio-1']);
+      expect(find.text('voice-note.mp3'), findsWidgets);
+
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pump();
+      await _scrollUpToFinder(tester, find.bySemanticsLabel('Show Photos results'));
+      await tester.tap(find.bySemanticsLabel('Show Photos results'));
+      await tester.pump();
+      expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['photo-z', 'photo-a']);
+
+      await tester.tap(find.bySemanticsLabel('Select zeta.jpg for restore'));
+      await tester.pump();
+      await _scrollUpToFinder(tester, find.text('Screenshots · 1'));
+      await tester.tap(find.text('Screenshots · 1'));
+      await tester.pump();
+      expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['photo-a']);
+      expect(controller.selectedRestorable.map((x) => x.candidateId).toList(), ['photo-z']);
+      expect(find.text('Restore 1 selected'), findsOneWidget);
+      expect(find.text('1 selected across results'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('continuation retains stable candidate selection ids', (tester) async {
+    final host = _FakeHost();
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+      host: host,
+    );
+    final firstSession = controller.sessionId!;
+    controller.onCandidateBatch(
+      domain.CandidateBatchEvent(firstSession, [
+        domainCandidate(candidateId: 'continue-selected', sessionId: firstSession),
+      ]),
+    );
+    controller.toggleSelection('continue-selected');
+    controller.onScanTerminated(
+      domain.ScanTerminatedEvent(
+        firstSession,
+        state: domain.ScanTerminalState.partial,
+        totalCandidates: 1,
+        sources: const [],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+
+    await controller.startScan(continueIncomplete: true);
+    final nextSession = controller.sessionId!;
+    controller.onCandidateBatch(
+      domain.CandidateBatchEvent(nextSession, [
+        domainCandidate(candidateId: 'continue-selected', sessionId: nextSession),
+      ]),
+    );
+    expect(controller.isSelected('continue-selected'), isTrue);
+    expect(controller.selectedRestorable.single.candidateId, 'continue-selected');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mixed restore report never presents unconditional success', (tester) async {
+    _setView(tester, const Size(390, 844));
+    final host = _FakeHost()
+      ..restoreReportResult = const domain.RestoreReport(
+        restoredCount: 1,
+        failedCount: 1,
+        skippedCount: 0,
+        items: [
+          domain.RestoreItemResult(
+            candidateId: 'restore-good',
+            status: domain.RestorationStatus.restored,
+            failureReason: domain.FailureReason.none,
+            hashVerificationState: domain.HashVerificationState.unverified,
+            destinationUri: 'content://media/external/file/1',
+          ),
+          domain.RestoreItemResult(
+            candidateId: 'restore-failed',
+            status: domain.RestorationStatus.failed,
+            failureReason: domain.FailureReason.ioError,
+          ),
+        ],
+      );
+    final controller = await _loadedController(host);
+    await tester.pumpWidget(_homeApp(controller));
+    await tester.pump();
+    await _scrollToText(tester, 'Recover All Files');
+    await tester.tap(find.text('Recover All Files'));
+    await tester.pump();
+    await tester.pump();
+    controller.onCandidateBatch(
+      domain.CandidateBatchEvent('session-1', [
+        domainCandidate(
+          candidateId: 'restore-good',
+          displayName: 'restored.jpg',
+          recoveryClass: domain.RecoveryClass.verifiedDeleted,
+          evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+        ),
+        domainCandidate(
+          candidateId: 'restore-failed',
+          displayName: 'failed.jpg',
+          recoveryClass: domain.RecoveryClass.verifiedDeleted,
+          evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+          locatorUri: 'content://media/external/images/media/2',
+        ),
+      ]),
+    );
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 2,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await _scrollToText(tester, 'Select all in this view');
+    await tester.tap(find.text('Select all in this view'));
+    await tester.pump();
+    await _scrollToText(tester, 'Restore 2 selected');
+    await tester.tap(find.text('Restore 2 selected'));
+    await tester.pump();
+    await tester.pump();
+    await _scrollToText(tester, 'Restored state changed; integrity not verified');
+    expect(find.text('Restored state changed; integrity not verified'), findsOneWidget);
+    expect(find.text('Unverified 1'), findsOneWidget);
+    expect(find.text('Failed 1'), findsOneWidget);
+    expect(find.text('All restored items verified'), findsNothing);
+    expect(find.textContaining('integrity not verified'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('audio playback controls reflect native lifecycle and stop on close', (tester) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+    );
+    controller.onCandidateBatch(
+      domain.CandidateBatchEvent('session-1', [
+        domainCandidate(
+          candidateId: 'audio-play',
+          displayName: 'voice-note.mp3',
+          category: domain.FileCategory.audio,
+          fileFormat: domain.FileFormat.mp3,
+          durationMs: 9200,
+        ),
+      ]),
+    );
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 1,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await _scrollToText(tester, 'voice-note.mp3');
+    await tester.tap(find.bySemanticsLabel('View audio details: voice-note.mp3'));
+    await tester.pumpAndSettle();
+    expect(find.text('Measured duration 0:09'), findsOneWidget);
+    await tester.tap(find.text('Play audio'));
+    await tester.pump();
+    await tester.pump();
+    expect(controller.isPlayingCandidate('audio-play'), isTrue);
+    expect(find.text('Stop playback'), findsOneWidget);
+    await tester.tap(find.text('Stop playback'));
+    await tester.pump();
+    expect(controller.isPlayingCandidate('audio-play'), isFalse);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(controller.isPlayingCandidate('audio-play'), isFalse);
+    expect(tester.takeException(), isNull);
+  });
 
   // -- candidate details sheet: bounded, scrollable, reachable ----------------
   // Regression coverage for the Correction Round 3 sheet fix: the sheet

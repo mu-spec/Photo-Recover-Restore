@@ -4,8 +4,8 @@
 // Recovery screen, Settings, and the Engineering Diagnostics destination
 // share it), applies edge-to-edge system bars, and installs the
 // charcoal/emerald theme.
-// Final branding/artwork refinement arrives in Phases 11–12; the design
-// system itself is established now (lib/theme, lib/components).
+// Phase 12 production surfaces consume the Phase 11 token/component system.
+// The Android splash and in-app mark share the authored local recovery icon.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

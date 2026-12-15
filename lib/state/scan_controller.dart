@@ -36,6 +36,9 @@ enum ScanPhase {
   terminated,
 }
 
+/// Presentation-only ordering over genuine retained candidates.
+enum CandidateSort { discovery, name, size, date, category }
+
 class SourceProgress {
   const SourceProgress({
     required this.itemsScanned,
@@ -139,30 +142,154 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   };
 
   final List<RecoveryCandidate> _candidates = <RecoveryCandidate>[];
-  List<RecoveryCandidate> get candidates =>
+  List<RecoveryCandidate>? _candidateSnapshotCache;
+  List<RecoveryCandidate> get candidates => _candidateSnapshotCache ??=
       List<RecoveryCandidate>.unmodifiable(_candidates);
 
-  /// Results category filter (Phase 4A): null = show every category.
-  /// Exactly one of photo/video/audio/document/archive/other, or null.
+  /// Results filters are presentation-only and never change the authoritative
+  /// candidate store or stable candidate identity. Selection is deliberately
+  /// retained when these values change.
   FileCategory? _categoryFilter;
   FileCategory? get categoryFilter => _categoryFilter;
+
+  SourceDomain? _sourceFilter;
+  SourceDomain? get sourceFilter => _sourceFilter;
+
+  String _candidateQuery = '';
+  String get candidateQuery => _candidateQuery;
+
+  CandidateSort _candidateSort = CandidateSort.discovery;
+  CandidateSort get candidateSort => _candidateSort;
+
+  List<RecoveryCandidate>? _visibleCandidatesCache;
+  List<SourceDomain>? _availableDomainsCache;
+  Map<FileCategory, int>? _categoryCountsCache;
+  Map<SourceDomain, int>? _domainCountsCache;
+  List<RecoveryCandidate>? _restorableCandidatesCache;
+  Set<String>? _restorableCandidateIdsCache;
+  List<RecoveryCandidate>? _selectedRestorableCache;
+  void _invalidateSelectionViews() => _selectedRestorableCache = null;
+  void _invalidateVisibleCandidates() {
+    _candidateSnapshotCache = null;
+    _visibleCandidatesCache = null;
+    _availableDomainsCache = null;
+    _categoryCountsCache = null;
+    _domainCountsCache = null;
+    _restorableCandidatesCache = null;
+    _restorableCandidateIdsCache = null;
+    _selectedRestorableCache = null;
+  }
+
+  void _ensureCandidateCounts() {
+    if (_categoryCountsCache != null && _domainCountsCache != null) return;
+    final categories = <FileCategory, int>{};
+    final domains = <SourceDomain, int>{};
+    for (final candidate in _candidates) {
+      categories.update(candidate.category, (count) => count + 1, ifAbsent: () => 1);
+      domains.update(candidate.domain, (count) => count + 1, ifAbsent: () => 1);
+    }
+    _categoryCountsCache = Map<FileCategory, int>.unmodifiable(categories);
+    _domainCountsCache = Map<SourceDomain, int>.unmodifiable(domains);
+  }
+
+  List<SourceDomain> get availableSourceDomains {
+    final cached = _availableDomainsCache;
+    if (cached != null) return cached;
+    _ensureCandidateCounts();
+    final domains = _domainCountsCache!.keys.toList()
+      ..sort((a, b) => a.index.compareTo(b.index));
+    return _availableDomainsCache = List<SourceDomain>.unmodifiable(domains);
+  }
 
   void setCategoryFilter(FileCategory? filter) {
     if (_disposed || _categoryFilter == filter) return;
     _categoryFilter = filter;
+    _invalidateVisibleCandidates();
     notifyListeners();
   }
 
-  /// Candidates visible under the current category filter, in scan order.
-  List<RecoveryCandidate> get visibleCandidates {
-    final filter = _categoryFilter;
-    if (filter == null) return candidates;
-    return _candidates.where((c) => c.category == filter).toList();
+  void setSourceFilter(SourceDomain? filter) {
+    if (_disposed || _sourceFilter == filter) return;
+    _sourceFilter = filter;
+    _invalidateVisibleCandidates();
+    notifyListeners();
   }
 
-  /// Retained candidates in one category (honest zero when none).
-  int candidateCountFor(FileCategory category) =>
-      _candidates.where((c) => c.category == category).length;
+  void setCandidateQuery(String query) {
+    if (_disposed || _candidateQuery == query) return;
+    _candidateQuery = query;
+    _invalidateVisibleCandidates();
+    notifyListeners();
+  }
+
+  void setCandidateSort(CandidateSort sort) {
+    if (_disposed || _candidateSort == sort) return;
+    _candidateSort = sort;
+    _invalidateVisibleCandidates();
+    notifyListeners();
+  }
+
+  /// Filter and sort over the entire authoritative candidate collection, not
+  /// the currently built sliver page. The immutable view is cached until a
+  /// candidate or filter changes, avoiding a fresh full-list copy on each
+  /// progress-only rebuild.
+  List<RecoveryCandidate> get visibleCandidates {
+    final cached = _visibleCandidatesCache;
+    if (cached != null) return cached;
+    final category = _categoryFilter;
+    final source = _sourceFilter;
+    final query = _candidateQuery.trim().toLowerCase();
+    final matches = <RecoveryCandidate>[];
+    for (final candidate in _candidates) {
+      if (category != null && candidate.category != category) continue;
+      if (source != null && candidate.domain != source) continue;
+      if (query.isNotEmpty) {
+        final searchable = <String>[
+          candidate.displayName ?? candidate.candidateId,
+          candidate.fileFormat.name,
+          candidate.mimeType ?? '',
+        ].join(' ').toLowerCase();
+        if (!searchable.contains(query)) continue;
+      }
+      matches.add(candidate);
+    }
+    if (_candidateSort != CandidateSort.discovery) {
+      matches.sort(_compareCandidateOrder);
+    }
+    return _visibleCandidatesCache = List<RecoveryCandidate>.unmodifiable(matches);
+  }
+
+  /// Distinct retained candidates in one category; it is never a group count.
+  int candidateCountFor(FileCategory category) {
+    _ensureCandidateCounts();
+    return _categoryCountsCache![category] ?? 0;
+  }
+
+  int candidateCountForDomain(SourceDomain domain) {
+    _ensureCandidateCounts();
+    return _domainCountsCache![domain] ?? 0;
+  }
+
+  int _compareCandidateOrder(RecoveryCandidate a, RecoveryCandidate b) {
+    final comparison = switch (_candidateSort) {
+      CandidateSort.discovery => 0,
+      CandidateSort.name => (a.displayName ?? a.candidateId)
+          .toLowerCase().compareTo((b.displayName ?? b.candidateId).toLowerCase()),
+      CandidateSort.size => _compareKnownFirstDescending(a.sizeBytes, b.sizeBytes),
+      CandidateSort.date => _compareKnownFirstDescending(
+          a.capturedAtEpochMs, b.capturedAtEpochMs),
+      CandidateSort.category => a.category.name.compareTo(b.category.name),
+    };
+    if (comparison != 0) return comparison;
+    return (_candidateIndex[a.candidateId] ?? 0)
+        .compareTo(_candidateIndex[b.candidateId] ?? 0);
+  }
+
+  int _compareKnownFirstDescending(int? a, int? b) {
+    if (a == null) return b == null ? 0 : 1;
+    if (b == null) return -1;
+    return b.compareTo(a);
+  }
 
   /// Selects every restorable candidate in the current filtered view.
   void selectAllVisibleRestorable() {
@@ -174,6 +301,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
         _selectedCandidateIds.add(c.candidateId);
       }
     }
+    _invalidateSelectionViews();
     notifyListeners();
   }
 
@@ -229,30 +357,44 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   /// Selected candidates that native restoration may still attempt
   /// (eligible and not already verified-restored in this session).
-  List<RecoveryCandidate> get selectedRestorable => selectedCandidates
-      .where(
-        (c) =>
-            c.restorationEligibility != RestorationEligibility.ineligible &&
-            restoreResultFor(c.candidateId)?.status !=
-                RestorationStatus.restored,
-      )
-      .toList();
+  List<RecoveryCandidate> get selectedRestorable =>
+      _selectedRestorableCache ??= List<RecoveryCandidate>.unmodifiable(
+        _candidates.where(
+          (candidate) =>
+              _selectedCandidateIds.contains(candidate.candidateId) &&
+              canRestoreCandidate(candidate),
+        ),
+      );
 
-  /// Candidates eligible for (re)selection-driven restore, for "select all".
-  List<RecoveryCandidate> get restorableCandidates => _candidates
-      .where(
-        (c) =>
-            c.restorationEligibility != RestorationEligibility.ineligible &&
-            restoreResultFor(c.candidateId)?.status !=
-                RestorationStatus.restored,
-      )
-      .toList();
+  /// Candidates eligible for (re)selection-driven restore, cached until the
+  /// retained candidate set or its genuine restoration outcomes change.
+  List<RecoveryCandidate> get restorableCandidates =>
+      _restorableCandidatesCache ??= List<RecoveryCandidate>.unmodifiable(
+        _candidates.where(
+          (candidate) =>
+              candidate.restorationEligibility !=
+                  RestorationEligibility.ineligible &&
+              restoreResultFor(candidate.candidateId)?.status !=
+                  RestorationStatus.restored,
+        ),
+      );
+
+  Set<String> get restorableCandidateIds =>
+      _restorableCandidateIdsCache ??= Set<String>.unmodifiable(
+        restorableCandidates.map((candidate) => candidate.candidateId),
+      );
+
+  bool canRestoreCandidate(RecoveryCandidate candidate) =>
+      candidate.restorationEligibility != RestorationEligibility.ineligible &&
+      restoreResultFor(candidate.candidateId)?.status !=
+          RestorationStatus.restored;
 
   void toggleSelection(String candidateId) {
     if (_disposed) return;
     if (!_selectedCandidateIds.remove(candidateId)) {
       _selectedCandidateIds.add(candidateId);
     }
+    _invalidateSelectionViews();
     notifyListeners();
   }
 
@@ -261,12 +403,14 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     for (final c in restorableCandidates) {
       _selectedCandidateIds.add(c.candidateId);
     }
+    _invalidateSelectionViews();
     notifyListeners();
   }
 
   void clearSelection() {
     if (_disposed || _selectedCandidateIds.isEmpty) return;
     _selectedCandidateIds.clear();
+    _invalidateSelectionViews();
     notifyListeners();
   }
 
@@ -422,6 +566,8 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   // -- audio playback (Phase 4A; user-initiated only) ---------------------------
 
   String? _playingCandidateId;
+  String? _audioStartingCandidateId;
+  int _audioRequestGeneration = 0;
 
   /// Candidate currently playing, or null. Playback starts only from an
   /// explicit Play action and stops on sheet close / replacement /
@@ -430,35 +576,58 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   bool get isAudioPlaying => _playingCandidateId != null;
   bool isPlayingCandidate(String candidateId) =>
       _playingCandidateId == candidateId;
+  bool isStartingAudioCandidate(String candidateId) =>
+      _audioStartingCandidateId == candidateId;
 
   /// Plays one audio candidate's own bytes. Returns true only when the
   /// native player actually started playback.
   Future<bool> playAudioFor(String candidateId) async {
-    if (_disposed) return false;
+    if (_disposed || _audioStartingCandidateId != null) return false;
     final sessionId = _sessionId ?? _lastSessionId;
     if (sessionId == null) return false;
+    final requestGeneration = ++_audioRequestGeneration;
     _clearError();
+    _audioStartingCandidateId = candidateId;
+    notifyListeners();
     try {
       final started = await _host.playAudio(sessionId, candidateId);
+      final currentSessionId = _sessionId ?? _lastSessionId;
+      if (_disposed ||
+          requestGeneration != _audioRequestGeneration ||
+          currentSessionId != sessionId) {
+        if (started) {
+          try {
+            _host.stopAudioPlayback();
+          } catch (_) {
+            // Best effort: never let stale playback outlive its session.
+          }
+        }
+        return false;
+      }
       if (!started) {
         clearAudioPlaying();
         return false;
       }
       _playingCandidateId = candidateId;
-      notifyListeners();
       return true;
     } catch (e) {
+      if (!_disposed) _recordError(e);
       clearAudioPlaying();
-      _recordError(e);
-      notifyListeners();
       return false;
+    } finally {
+      if (!_disposed && requestGeneration == _audioRequestGeneration) {
+        _audioStartingCandidateId = null;
+        notifyListeners();
+      }
     }
   }
 
   /// Explicit stop (details-sheet close, revoke, replacement).
   void stopAudioPlayback() {
-    if (_playingCandidateId == null) return;
+    if (_playingCandidateId == null && _audioStartingCandidateId == null) return;
+    _audioRequestGeneration++;
     clearAudioPlaying();
+    _audioStartingCandidateId = null;
     try {
       _host.stopAudioPlayback();
     } catch (_) {
@@ -469,11 +638,13 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   void clearAudioPlaying() {
     _playingCandidateId = null;
+    _audioStartingCandidateId = null;
   }
 
   @override
   void onAudioPlaybackFinished(String reasonCode) {
     if (_disposed || _playingCandidateId == null) return;
+    _audioRequestGeneration++;
     _playingCandidateId = null;
     notifyListeners();
   }
@@ -528,16 +699,22 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       return false;
     }
     _clearError();
-    _playingCandidateId = null;
+    stopAudioPlayback();
     _categoryFilter = null;
+    _sourceFilter = null;
+    _candidateQuery = '';
+    _candidateSort = CandidateSort.discovery;
+    _invalidateVisibleCandidates();
     _candidates.clear();
     _candidateIds.clear();
     _candidateIndex.clear();
     _storeReconcileOffset = 0;
     _progressBySource.clear();
     _outcomesBySource.clear();
-    _selectedCandidateIds.clear();
-    _restoreResultsById.clear();
+    if (!continueIncomplete) {
+      _selectedCandidateIds.clear();
+      _restoreResultsById.clear();
+    }
     _previews.clear();
     _previewInFlight.clear();
     _terminal = null;
@@ -771,6 +948,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       _candidates
         ..clear()
         ..addAll(accumulated);
+      _invalidateVisibleCandidates();
       _candidateIds
         ..clear()
         ..addAll(accumulated.map((candidate) => candidate.candidateId));
@@ -780,6 +958,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
           accumulated.length,
           (index) => MapEntry(accumulated[index].candidateId, index),
         ));
+      _invalidateVisibleCandidates();
     } else {
       _storeReconcileOffset = offset > total ? 0 : offset;
     }
@@ -800,6 +979,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
         changed = true;
       }
     }
+    if (changed) _invalidateVisibleCandidates();
     return changed;
   }
 
@@ -856,6 +1036,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
         (id) =>
             _restoreResultsById[id]?.status == RestorationStatus.restored,
       );
+      _invalidateVisibleCandidates();
     } catch (e) {
       _recordError(e);
     } finally {
@@ -961,7 +1142,10 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
         changed = true;
       }
     }
-    if (changed) notifyListeners();
+    if (changed) {
+      _invalidateVisibleCandidates();
+      notifyListeners();
+    }
   }
 
   @override

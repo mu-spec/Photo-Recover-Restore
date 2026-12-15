@@ -56,6 +56,11 @@ class DiagnosticsScreen extends StatelessWidget {
           AppSpacing.x6,
         ),
           children: [
+            const Text(
+              'Engineering-only live state from the recovery engine. These values do not imply additional storage access.',
+              style: AppText.caption,
+            ),
+            const SizedBox(height: AppSpacing.x2),
             if (c.hasError) ...[
               ErrorBanner(
                 title: 'Bridge error [${c.errorCode}]',
@@ -64,7 +69,7 @@ class DiagnosticsScreen extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sectionGap),
             ],
-            const SectionHeader('Device & contract'),
+            const SectionHeader('Device capabilities & bridge contract'),
             const SizedBox(height: AppSpacing.tightGap),
             SurfacePanel(
               child: caps == null
@@ -137,7 +142,7 @@ class DiagnosticsScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.sectionGap),
-            const SectionHeader('Recovery sources'),
+            const SectionHeader('Source availability and coverage'),
             const SizedBox(height: AppSpacing.tightGap),
             SurfacePanel(
               padding:
@@ -171,7 +176,7 @@ class DiagnosticsScreen extends StatelessWidget {
                 const SizedBox(height: AppSpacing.blockGap),
               ],
             const SizedBox(height: AppSpacing.sectionGap - 10),
-            const SectionHeader('SAF grants (read-only, persisted)'),
+            const SectionHeader('Authorized folder grants · read-only'),
             const SizedBox(height: AppSpacing.tightGap),
             SurfacePanel(
               child: c.safGrants.isEmpty
@@ -202,7 +207,7 @@ class DiagnosticsScreen extends StatelessWidget {
                     ),
             ),
             const SizedBox(height: AppSpacing.sectionGap),
-            const SectionHeader('Scan session'),
+            const SectionHeader('Scan session and controls'),
             const SizedBox(height: AppSpacing.tightGap),
             SurfacePanel(
               child: Column(
@@ -267,21 +272,21 @@ class DiagnosticsScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.sectionGap),
-            const SectionHeader('Source diagnostics'),
+            const SectionHeader('Source discovery, validation and reconciliation'),
             const SizedBox(height: AppSpacing.tightGap),
             _sourceDiagnostics(c),
             const SizedBox(height: AppSpacing.sectionGap),
-            const SectionHeader('Last diagnostics snapshot'),
+            const SectionHeader('Performance and session measurements'),
             const SizedBox(height: AppSpacing.tightGap),
             _diagnosticsSnapshot(c),
             if (c.lastRestoreReport != null) ...[
               const SizedBox(height: AppSpacing.sectionGap),
-              const SectionHeader('Last restore report'),
+              const SectionHeader('Restoration transaction report'),
               const SizedBox(height: AppSpacing.tightGap),
               _restoreReport(c),
             ],
             const SizedBox(height: AppSpacing.sectionGap),
-            const SectionHeader('Candidates (verification list)'),
+            const SectionHeader('Candidate identity and evidence'),
             const SizedBox(height: AppSpacing.tightGap),
             _candidatesList(c),
           ],
@@ -743,62 +748,96 @@ class DiagnosticsScreen extends StatelessWidget {
           InfoRow(label: 'Restored', value: '${report.restoredCount}'),
           InfoRow(label: 'Failed', value: '${report.failedCount}'),
           InfoRow(label: 'Skipped', value: '${report.skippedCount}'),
-          for (final item in report.items) ...[
-            const SizedBox(height: 4),
-            Text(
-              '${item.candidateId}: ${item.status.name} '
-              'failure=${item.failureReason.name}'
-              '${item.destinationUri == null ? '' : ' → ${item.destinationUri}'}',
-              style: AppText.technical,
+          InfoRow(label: 'Cancelled', value: '${report.cancelledCount}'),
+          const SizedBox(height: AppSpacing.x2),
+          SizedBox(
+            height: 280,
+            child: ListView.builder(
+              primary: false,
+              itemCount: report.items.length,
+              itemBuilder: (context, index) {
+                final item = report.items[index];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.x1),
+                  child: Text(
+                    '${item.candidateId}: ${item.status.name} · '
+                    'hash=${item.hashVerificationState.name} · '
+                    'method=${item.restorationMethod.name} · '
+                    'stage=${item.stage.isEmpty ? 'not supplied' : item.stage} · '
+                    'bytes=${item.bytesTransferred}'
+                    '${item.destinationUri == null ? '' : ' → ${item.destinationUri}'}',
+                    style: AppText.technical,
+                    softWrap: true,
+                  ),
+                );
+              },
             ),
-          ],
+          ),
         ],
       ),
     );
   }
 
   Widget _candidatesList(ScanController c) {
-    if (c.candidates.isEmpty) {
+    final candidates = c.candidates;
+    if (candidates.isEmpty) {
       return const Text(
         'No candidates in the current/last session.',
         style: AppText.secondary,
       );
     }
-    return SurfacePanel(
-      padding: EdgeInsets.zero,
-      child: Column(
-        children: [
-          for (var i = 0; i < c.candidates.length; i++) ...[
-            if (i > 0) hairlineDivider,
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
+    return Semantics(
+      label: 'Candidate verification list, ${candidates.length} items',
+      child: SurfacePanel(
+        padding: const EdgeInsets.all(AppSpacing.x2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${candidates.length} retained candidate identities. This bounded viewport builds rows only as they are scrolled into view.',
+              style: AppText.caption,
+            ),
+            const SizedBox(height: AppSpacing.x2),
+            SizedBox(
+              height: 360,
+              child: ListView.builder(
+                primary: false,
+                itemCount: candidates.length,
+                itemBuilder: (context, index) {
+                  final candidate = candidates[index];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.x2,
+                      vertical: AppSpacing.x2,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          c.candidates[i].displayName ??
-                              c.candidates[i].candidateId,
+                          candidate.displayName ?? candidate.candidateId,
                           style: AppText.bodySmall,
+                          softWrap: true,
                         ),
                         Text(
-                          'class=${c.candidates[i].recoveryClass.name} '
-                          'evidence=${c.candidates[i].evidenceTier.name} '
-                          'quality=${c.candidates[i].qualityClass.name} '
-                          'eligibility=${c.candidates[i].restorationEligibility.name}',
+                          'ID ${candidate.candidateId} · ${candidate.category.name} · ${candidate.domain.name}',
+                          style: AppText.technical,
+                        ),
+                        Text(
+                          'class=${candidate.recoveryClass.name} · '
+                          'evidence=${candidate.evidenceTier.name} · '
+                          'quality=${candidate.qualityClass.name} · '
+                          'validation=${candidate.validationStatus.name} · '
+                          'eligibility=${candidate.restorationEligibility.name}',
                           style: AppText.caption,
                         ),
                       ],
                     ),
-                  ),
-                ],
+                  );
+                },
               ),
             ),
           ],
-        ],
+        ),
       ),
     );
   }
