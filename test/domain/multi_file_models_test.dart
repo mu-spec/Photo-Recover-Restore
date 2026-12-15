@@ -151,7 +151,10 @@ void main() {
           activeComparisonBudgetExhausted: 0,
           budgetLimitEvents: 0,
           deferredHashCount: 0,
-          verifiedHashCount: 0,
+
+          messagingArtifactsValidated: 0,
+          backupArtifactsValidated: 0,
+          removableVolumeFilesInspected: 0,          verifiedHashCount: 0,
           categoryCounts: [
             bridge.CategoryCountDto(
               category: bridge.FileCategory.photo,

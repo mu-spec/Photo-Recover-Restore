@@ -4,7 +4,7 @@ package app.photorecovery.photo_recovery.engine.model
  * access states, video/audio trash engines, lazy-hash states, audio
  * playback). Bump only with a schema change (see
  * pigeons/recovery_api.dart). */
-const val RECOVERY_CONTRACT_VERSION: Int = 6
+const val RECOVERY_CONTRACT_VERSION: Int = 7
 
 /**
  * Immutable snapshot of *authorised* access at a moment in time.

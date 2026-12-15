@@ -2,6 +2,7 @@ package app.photorecovery.photo_recovery.engine.sources
 
 import app.photorecovery.photo_recovery.engine.model.EvidenceTier
 import app.photorecovery.photo_recovery.engine.model.RecoveryClass
+import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.SourceDomain
 
 /**
@@ -103,6 +104,10 @@ object WalkDomainClassifier {
             // 5 (by prose override) — cache/thumbnail quality truth first.
             hasSegment { it == "cache" || it == ".cache" || it == ".thumbnails" ||
                 "thumbnail" in it } -> SourceDomain.CACHE_THUMBNAILS
+            // User-visible backup locations — provenance only (E3 at most,
+            // exactly like a surviving copy; never deletion evidence).
+            hasSegment { "backup" in it || "migration" in it } ->
+                SourceDomain.BACKUP_SHARED
             // 3 — screenshots before generic gallery.
             hasSegment { "screenshot" in it } -> SourceDomain.SCREENSHOTS
             // 2 — downloads / saved documents.
@@ -125,6 +130,7 @@ object WalkDomainClassifier {
 
     private val MESSAGING_TOKENS = listOf(
         "whatsapp", "telegram", "signal", "kakao", "wechat",
+        "messenger", "orca", "viber", "threema",
     )
 }
 
@@ -223,6 +229,7 @@ object WalkPublicationLogic {
         hashMatchesActive: Boolean,
         thumbnailTiedToActive: Boolean,
         irrelevant: Boolean,
+        domain: SourceDomain = SourceDomain.UNKNOWN_SOURCE,
     ): WalkPublication {
         // Active-media exclusion is absolute for walk sources: a gallery
         // photo (or an exact copy of one) seen through a file path is an
@@ -255,8 +262,20 @@ object WalkPublicationLogic {
                     // an unindexed existing gallery photo (indexer lag,
                     // selected-photos exclusion, `.nomedia` elsewhere).
                     // Meaningful artifact provenance is required for
-                    // E3/E4 publication (Phase 4 correction).
-                    WalkPublication.RejectOrdinary
+                    // E3/E4 publication (Phase 4 correction). Known backup
+                    // locations are the one deliberate exception (Phase 5):
+                    // the classifier matched backup-location provenance, so
+                    // the file publishes honestly as a possible surviving
+                    // backup copy (E3) — never as deleted. Messaging-shared
+                    // ordinary files stay rejected here.
+                    if (domain == SourceDomain.BACKUP_SHARED) {
+                        WalkPublication.Publish(
+                            RecoveryClass.POSSIBLE_SURVIVING_COPY,
+                            EvidenceTier.E3_SURVIVING_COPY,
+                        )
+                    } else {
+                        WalkPublication.RejectOrdinary
+                    }
                 } else {
                     val cacheProvenance =
                         locationKind == WalkLocationKind.THUMBNAIL_DIR ||
@@ -279,6 +298,57 @@ object WalkPublicationLogic {
 }
 
 /** Bounded-walk budgets (Phase 3 §8): explicit, diagnostic-visible limits. */
+/**
+ * Phase 5 media magic routing for walk discoveries. Bytes decide the
+ * category lane — never the file name: photo headers route to the photo
+ * pipeline, BMFF/EBML/RIFF/FLAC/Ogg/ADTS/MP3 signatures route to the
+ * video/audio category validators, which remain the sole authority on
+ * validity (an audio-only MP4 routed as video is rejected by the video
+ * validator's track gate, and vice versa). Unknown magic routes to no
+ * category and the file is counted invalid, exactly as unrecognized
+ * bytes were before.
+ */
+object WalkMediaSniffer {
+
+    fun categoryOf(head: ByteArray): FileCategory? {
+        if (head.size < 4) return null
+        fun u8(i: Int): Int = head[i].toInt() and 0xFF
+        fun ascii(from: Int, until: Int): String =
+            if (head.size < until) "" else String(head, from, until - from, Charsets.US_ASCII)
+        // BMFF (MP4/MOV/M4A/3GP...): size(4) + "ftyp" + major brand.
+        if (ascii(4, 8) == "ftyp") {
+            val brand = ascii(8, 12).lowercase()
+            return if (brand.startsWith("m4a") || brand.startsWith("m4b") ||
+                brand.startsWith("m4p")
+            ) {
+                FileCategory.AUDIO
+            } else {
+                FileCategory.VIDEO
+            }
+        }
+        // EBML (MKV/WEBM): the video lane owns it (audio-only EBML is
+        // refused honestly by the category validators).
+        if (u8(0) == 0x1A && u8(1) == 0x45 && u8(2) == 0xDF && u8(3) == 0xA3) {
+            return FileCategory.VIDEO
+        }
+        if (ascii(0, 4) == "RIFF" && head.size >= 12) {
+            return when (ascii(8, 12)) {
+                "WAVE" -> FileCategory.AUDIO
+                "AVI " -> FileCategory.VIDEO
+                else -> null
+            }
+        }
+        if (ascii(0, 4) == "fLaC") return FileCategory.AUDIO
+        if (ascii(0, 4) == "OggS") return FileCategory.AUDIO
+        // ADTS sync: the top 12 bits are all ones.
+        if (u8(0) == 0xFF && (u8(1) and 0xF0) == 0xF0) return FileCategory.AUDIO
+        // MP3: ID3 tag or MPEG frame sync.
+        if (ascii(0, 3) == "ID3") return FileCategory.AUDIO
+        if (u8(0) == 0xFF && (u8(1) and 0xE0) == 0xE0) return FileCategory.AUDIO
+        return null
+    }
+}
+
 data class WalkBudgets(
     /** Maximum directory depth below a seed root (seed itself = depth 0). */
     val maxDepth: Int = 6,
@@ -294,6 +364,10 @@ data class WalkBudgets(
     val minFileBytes: Long = 32L,
     /** Files larger than this are counted invalid, never silently skipped. */
     val maxFileBytes: Long = 256L * 1024 * 1024,
+    /** Video/audio size ceiling for walk discoveries (Phase 5): large
+     * recordings are validated by structure + sampled decode with
+     * deferred hashing above the lazy-hash policy, never by full read. */
+    val maxMediaFileBytes: Long = 16L * 1024 * 1024 * 1024,
     /** Bounded active-hash comparisons per source per scan. */
     val maxActiveHashChecks: Int = 100,
     /** Active rows hashed per candidate (same-size bucket). */

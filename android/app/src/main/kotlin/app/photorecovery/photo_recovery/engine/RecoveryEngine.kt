@@ -116,10 +116,11 @@ class RecoveryEngine(
      * Per-scan active-media index shared by the walk sources and the
      * coordinator classifier (Phase 3). Invalidated at every scan start.
      */
-    val sharedActiveMediaIndex = SharedActiveMediaIndex {
+    val sharedActiveMediaIndex = SharedActiveMediaIndex { category ->
         ActiveMediaIndexer.build(
             contentResolver = appContext.contentResolver,
             volumes = volumeProvider.listVolumes(),
+            category = category,
         )
     }
 
@@ -173,6 +174,8 @@ class RecoveryEngine(
                 fileValidator = fileContentValidator,
                 volumeRootsProvider = volumeRoots,
                 checkpointStore = walkCheckpointStore,
+                videoValidator = videoContentValidator,
+                audioValidator = audioContentValidator,
             ),
         )
         register(
@@ -183,6 +186,8 @@ class RecoveryEngine(
                 fileValidator = fileContentValidator,
                 volumeRootsProvider = volumeRoots,
                 checkpointStore = walkCheckpointStore,
+                videoValidator = videoContentValidator,
+                audioValidator = audioContentValidator,
             ),
         )
         register(
@@ -195,6 +200,8 @@ class RecoveryEngine(
                 checkpointStore = walkCheckpointStore,
                 contentResolver = appContext.contentResolver,
                 safGrantManager = safGrantManager,
+                videoValidator = videoContentValidator,
+                audioValidator = audioContentValidator,
             ),
         )
         // Phase 4 bounded binary-artifact carving (E3/E4): streams

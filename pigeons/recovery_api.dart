@@ -78,7 +78,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 6;
+const int recoveryContractVersion = 7;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -138,6 +138,7 @@ enum SourceDomain {
   downloadsSaved,
   screenshots,
   messagingShared,
+  backupShared,
   cacheThumbnails,
   sdCardOtherStorage,
   unknownSource,
@@ -468,7 +469,7 @@ class CandidateBatchDto {
 }
 
 class SourceOutcomeDto {
-  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount});
+  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected});
   String sessionId;
   String sourceId;
   SourceScanStatus status;
@@ -532,11 +533,16 @@ class SourceOutcomeDto {
   /// Candidates published with a deferred (T-34) hash state — full
   /// hash verified at restore time, never presented as verified.
   int deferredHashCount;
+  // Phase 5 shared/backup/removable accounting (genuinely reported by
+  // walk sources; zero for sources that do not walk shared storage).
+  int messagingArtifactsValidated;
+  int backupArtifactsValidated;
+  int removableVolumeFilesInspected;
 
 }
 
 class ScanTerminatedDto {
-  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount});
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected});
   String sessionId;
   ScanTerminalState state;
   int totalCandidates;
@@ -592,11 +598,15 @@ class ScanTerminatedDto {
   // Phase 4A hash-state accounting (aggregated from retained candidates).
   int deferredHashCount;
   int verifiedHashCount;
+  // Phase 5 aggregated shared/backup/removable accounting.
+  int messagingArtifactsValidated;
+  int backupArtifactsValidated;
+  int removableVolumeFilesInspected;
 
 }
 
 class DiagnosticsDto {
-  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount});
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected});
   String sessionId;
   int contractVersion;
   ScanTerminalState state;
@@ -664,6 +674,10 @@ class DiagnosticsDto {
   // Phase 4A hash-state accounting (aggregated from retained candidates).
   int deferredHashCount;
   int verifiedHashCount;
+  // Phase 5 aggregated shared/backup/removable accounting.
+  int messagingArtifactsValidated;
+  int backupArtifactsValidated;
+  int removableVolumeFilesInspected;
 
 }
 

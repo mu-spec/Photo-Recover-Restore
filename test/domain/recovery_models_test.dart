@@ -255,7 +255,10 @@ void main() {
               activeComparisonBudgetExhausted: 3,
               budgetLimitEvents: 1,
               deferredHashCount: 0,
-            ),
+
+              messagingArtifactsValidated: 0,
+              backupArtifactsValidated: 0,
+              removableVolumeFilesInspected: 0,            ),
           ],
           failureReason: bridge.FailureReason.sourceFailed,
           detailCode: 'all_sources_failed',
@@ -288,7 +291,10 @@ void main() {
           activeComparisonBudgetExhausted: 3,
           budgetLimitEvents: 1,
           deferredHashCount: 0,
-          verifiedHashCount: 0,
+
+          messagingArtifactsValidated: 0,
+          backupArtifactsValidated: 0,
+          removableVolumeFilesInspected: 0,          verifiedHashCount: 0,
         ),
       );
       expect(event.state, domain.ScanTerminalState.failed);

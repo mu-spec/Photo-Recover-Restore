@@ -8,7 +8,12 @@ import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import app.photorecovery.photo_recovery.engine.model.CandidateAccessibility
+import app.photorecovery.photo_recovery.engine.model.ExistingMediaRelationship
 import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.FileFormat
+import app.photorecovery.photo_recovery.engine.model.ImageFormat
+import app.photorecovery.photo_recovery.engine.model.QualityClass
 import app.photorecovery.photo_recovery.engine.model.FileFormatRegistry
 import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
@@ -22,6 +27,7 @@ import app.photorecovery.photo_recovery.engine.model.toFileFormat
 import app.photorecovery.photo_recovery.engine.validation.AndroidDecodeProber
 import app.photorecovery.photo_recovery.engine.validation.CandidateContentValidator
 import app.photorecovery.photo_recovery.engine.validation.ContentOpener
+import app.photorecovery.photo_recovery.engine.validation.ContentValidator
 import app.photorecovery.photo_recovery.engine.validation.ImageHeaderParser
 import app.photorecovery.photo_recovery.engine.validation.ResolverCandidateContentValidator
 import app.photorecovery.photo_recovery.engine.volumes.StableVolumeIds
@@ -76,6 +82,11 @@ class WalkCounters(val sourceId: String) {
     var embeddedThumbnailsValidated: Int = 0
     var budgetLimitEvents: Int = 0
 
+    // Phase 5 shared/backup/removable accounting.
+    var messagingArtifactsValidated: Int = 0
+    var backupArtifactsValidated: Int = 0
+    var removableVolumeFilesInspected: Int = 0
+
     /** True when a hard budget stopped the walk early. */
     var budgetTruncated: Boolean = false
 
@@ -118,6 +129,9 @@ class WalkCounters(val sourceId: String) {
         embeddedThumbnailsValidated = embeddedThumbnailsValidated,
         activeComparisonBudgetExhausted = activeComparisonBudgetExhausted,
         budgetLimitEvents = budgetLimitEvents,
+        messagingArtifactsValidated = messagingArtifactsValidated,
+        backupArtifactsValidated = backupArtifactsValidated,
+        removableVolumeFilesInspected = removableVolumeFilesInspected,
     )
 }
 
@@ -212,97 +226,201 @@ class WalkFileProcessor(
     private val identityRegistry: WalkIdentityRegistry,
     private val fileValidator: CandidateContentValidator,
     private val uriValidator: CandidateContentValidator,
+    /** Phase 5 category validators for walk-discovered video/audio.
+     * Plane-agnostic (file paths and content URIs both validate); null
+     * keeps A/V lanes honestly unsupported instead of fake-publishing. */
+    private val videoValidator: ContentValidator? = null,
+    private val audioValidator: ContentValidator? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
 
     suspend fun process(item: WalkItem, emit: suspend (RecoveryCandidate) -> Unit) {
         counters.recordsInspected++
+        if (item.isRemovableVolume) counters.removableVolumeFilesInspected++
 
         val declaredSize = item.declaredSizeBytes
+        // Category-agnostic prefilter: bytes decide the category lane, so
+        // the photo-only size ceiling cannot be applied before sniffing.
         if (declaredSize >= 0 &&
-            (declaredSize < budgets.minFileBytes || declaredSize > budgets.maxFileBytes)
+            (declaredSize < budgets.minFileBytes || declaredSize > budgets.maxMediaFileBytes)
         ) {
             counters.invalidOrInaccessible++
             return
         }
 
-        // Magic sniff first: ≤64 KiB decides "could this be a photo" before
-        // any full streaming hash. Extensionless/hidden files are judged
-        // purely on bytes, exactly like named ones.
-        val sniffed = sniff(item) ?: run {
+        // Magic sniff first: ≤64 KiB decides the category lane before any
+        // full streaming hash. Extensionless/hidden files are judged purely
+        // on bytes, exactly like named ones.
+        val category = sniffCategory(item) ?: run {
             counters.invalidOrInaccessible++
             return
         }
-        if (!sniffed) {
+        // Per-category size ceiling (photos keep the Phase 3 bound).
+        if (category == FileCategory.PHOTO && declaredSize >= 0 &&
+            declaredSize > budgets.maxFileBytes
+        ) {
             counters.invalidOrInaccessible++
             return
         }
 
-        val validation = try {
-            val validator = if (item.locatorKind == LocatorKind.FILE_PATH) {
-                fileValidator
-            } else {
-                uriValidator
+        // Category-isolated validation. Photos keep the Phase 2 pipeline
+        // (measured dims + verified hash always); video/audio go through
+        // their category validators (structure + sampled decode; the hash
+        // may be legitimately deferred for large recordings — never
+        // fabricated, and a deferred hash never proves active equality).
+        var width: Int? = null
+        var height: Int? = null
+        var durationMs: Long? = null
+        var sha: String? = null
+        var hashState = HashVerificationState.UNVERIFIED
+        var sampledFrame = false
+        var photoFormat = ImageFormat.UNKNOWN
+        var validatedFormat = FileFormat.UNKNOWN
+        var validatedMime: String? = null
+        var validatedSize = 0L
+        when (category) {
+            FileCategory.PHOTO -> {
+                val validation = try {
+                    val validator = if (item.locatorKind == LocatorKind.FILE_PATH) {
+                        fileValidator
+                    } else {
+                        uriValidator
+                    }
+                    validator.validate(item.locatorUri)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                if (validation == null || !validation.isValid ||
+                    validation.widthPx == null || validation.heightPx == null ||
+                    validation.sha256 == null
+                ) {
+                    counters.invalidOrInaccessible++
+                    return
+                }
+                width = validation.widthPx
+                height = validation.heightPx
+                sha = validation.sha256
+                hashState = HashVerificationState.VERIFIED
+                photoFormat = validation.format
+                validatedFormat = validation.format.toFileFormat()
+                validatedSize = validation.sizeBytes
             }
-            validator.validate(item.locatorUri)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
+
+            FileCategory.VIDEO, FileCategory.AUDIO -> {
+                val validator = if (category == FileCategory.VIDEO) {
+                    videoValidator
+                } else {
+                    audioValidator
+                }
+                val result = try {
+                    validator?.validate(item.locatorUri)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                if (result == null || !result.isValid) {
+                    counters.invalidOrInaccessible++
+                    return
+                }
+                // Dimensions travel together or not at all (candidate
+                // invariant); unmeasured dims stay honestly null.
+                if (result.widthPx != null && result.heightPx != null) {
+                    width = result.widthPx
+                    height = result.heightPx
+                }
+                durationMs = result.durationMs
+                sha = result.sha256
+                hashState = result.hashVerificationState
+                sampledFrame = result.sampledFrameDecoded
+                validatedFormat = result.fileFormat
+                validatedMime = result.mimeType
+                validatedSize = result.sizeBytes
+            }
+
+            else -> {
+                counters.invalidOrInaccessible++
+                return
+            }
         }
-        if (validation == null || !validation.isValid ||
-            validation.widthPx == null || validation.heightPx == null ||
-            validation.sha256 == null
-        ) {
-            counters.invalidOrInaccessible++
-            return
-        }
-        val width = validation.widthPx!!
-        val height = validation.heightPx!!
-        val sha = validation.sha256!!
-        val longestEdge = maxOf(width, height)
+        val longestEdge = if (width != null && height != null) maxOf(width, height) else 0
 
         val fileNameLower = item.displayName.lowercase()
-        val irrelevant = WalkRelevanceLogic.isIrrelevant(
-            fileNameLower = fileNameLower,
-            pathSegmentsLower = item.pathSegmentsLower,
-            longestEdgePx = longestEdge,
-            applySizeRule = sourceKind != WalkSourceKind.THUMBNAIL_STORES,
-        )
+        // Photo dimension/asset relevance rules are photo-scoped by
+        // construction (Phase 5): video/audio are never filtered by them,
+        // and no photo rule is ever applied to another category.
+        val irrelevant = category == FileCategory.PHOTO &&
+            WalkRelevanceLogic.isIrrelevant(
+                fileNameLower = fileNameLower,
+                pathSegmentsLower = item.pathSegmentsLower,
+                longestEdgePx = longestEdge,
+                applySizeRule = sourceKind != WalkSourceKind.THUMBNAIL_STORES,
+            )
 
-        val index = activeIndex.get()
+        val index = activeIndex.get(category)
         val isActivePath = item.canonicalPathForIndex?.let { index.isActivePath(it) } == true
 
-        // Bounded same-size hash comparison against active media. Format
-        // is not an input: byte equality is the evidence.
+        // Bounded same-size hash comparison against active media of the
+        // SAME category. Format is not an input: byte equality is the
+        // evidence. A deferred hash proves nothing either way.
         var hashMatchesActive = false
+        var hashCheckIncomplete = false
         if (!isActivePath) {
-            val bucket = index.bySize[validation.sizeBytes]
-            if (!bucket.isNullOrEmpty()) {
-                if (counters.activeHashChecks >= budgets.maxActiveHashChecks) {
-                    // Relationship honestly unknown (Phase 4 correction):
-                    // disclosed in diagnostics, never assumed absent.
-                    counters.activeComparisonBudgetExhausted++
-                } else {
-                    val toExamine = minOf(bucket.size, budgets.maxActiveRowsPerCandidate)
-                    counters.activeHashChecks += toExamine
-                    hashMatchesActive = index.hasActiveHashMatch(
-                        sizeBytes = validation.sizeBytes,
-                        sha256 = sha,
-                        validator = uriValidator,
-                        maxRowsToHash = toExamine,
-                    )
+            if (sha == null) {
+                // Deferred hash: active byte-equality cannot be proven or
+                // disproven. The relationship stays honestly unknown —
+                // never presented as "no active copy".
+                hashCheckIncomplete = true
+            } else {
+                val bucket = index.bySize[validatedSize]
+                if (!bucket.isNullOrEmpty()) {
+                    if (counters.activeHashChecks >= budgets.maxActiveHashChecks) {
+                        // Relationship honestly unknown (Phase 4 correction):
+                        // disclosed in diagnostics, never assumed absent.
+                        counters.activeComparisonBudgetExhausted++
+                        hashCheckIncomplete = true
+                    } else {
+                        val toExamine = minOf(bucket.size, budgets.maxActiveRowsPerCandidate)
+                        counters.activeHashChecks += toExamine
+                        hashMatchesActive = if (category == FileCategory.PHOTO) {
+                            index.hasActiveHashMatch(
+                                sizeBytes = validatedSize,
+                                sha256 = sha,
+                                validator = uriValidator,
+                                maxRowsToHash = toExamine,
+                            )
+                        } else {
+                            val categoryValidator = if (category == FileCategory.VIDEO) {
+                                videoValidator
+                            } else {
+                                audioValidator
+                            }
+                            categoryValidator != null && index.hasActiveHashMatchGeneric(
+                                sizeBytes = validatedSize,
+                                sha256 = sha,
+                                validator = categoryValidator,
+                                maxRowsToHash = toExamine,
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        val tiedToActive = sourceKind == WalkSourceKind.THUMBNAIL_STORES &&
+        val tiedToActive = category == FileCategory.PHOTO &&
+            sourceKind == WalkSourceKind.THUMBNAIL_STORES &&
             index.thumbnailTiedToActive(fileNameLower, longestEdge)
 
         val locationKind = WalkLocationClassifier.kindOf(
             segments = item.pathSegmentsLower,
             inNomediaDir = item.inNomediaDir,
             extensionless = !item.hasUsableExtension,
+        )
+
+        val domain = WalkDomainClassifier.classifySegments(
+            item.pathSegmentsLower, item.isRemovableVolume,
         )
 
         when (
@@ -314,6 +432,7 @@ class WalkFileProcessor(
                 hashMatchesActive = hashMatchesActive,
                 thumbnailTiedToActive = tiedToActive,
                 irrelevant = irrelevant,
+                domain = domain,
             )
         ) {
             WalkPublication.ExcludeActive -> counters.activeMediaExcluded++
@@ -329,27 +448,40 @@ class WalkFileProcessor(
                     counters.identityDuplicatesSuppressed++
                     return
                 }
-                if (!counters.publishedHashes.add(sha)) {
+                if (sha != null && !counters.publishedHashes.add(sha)) {
                     counters.identicalContentExtraCopies++
                 }
                 val candidate = RecoveryCandidate(
-                    candidateId = candidateIdFor(item, sourceKind),
+                    candidateId = candidateIdFor(item, sourceKind) + when (category) {
+                        FileCategory.VIDEO -> ":v"
+                        FileCategory.AUDIO -> ":a"
+                        else -> ""
+                    },
                     sessionId = sessionId,
                     sourceId = sourceId,
-                    domain = WalkDomainClassifier.classifySegments(
-                        item.pathSegmentsLower, item.isRemovableVolume,
-                    ),
+                    domain = domain,
                     volumeId = item.volumeId,
                     locatorKind = item.locatorKind,
                     locatorUri = item.locatorUri,
-                    format = validation.format,
+                    format = photoFormat,
                     widthPx = width,
                     heightPx = height,
-                    sizeBytes = validation.sizeBytes,
+                    sizeBytes = validatedSize,
                     capturedAtEpochMs = item.lastModifiedMs.takeIf { it > 0L },
                     discoveredAtEpochMs = clock(),
                     evidenceTier = decision.evidenceTier,
-                    qualityClass = MediaStoreTrashLogic.qualityClass(width, height),
+                    // Quality classes are a photo concept; video/audio
+                    // honestly report UNKNOWN rather than borrowing one.
+                    qualityClass = if (category == FileCategory.PHOTO) {
+                        MediaStoreTrashLogic.qualityClass(width!!, height!!)
+                    } else {
+                        QualityClass.UNKNOWN
+                    },
+                    existingMediaRelationship = if (hashCheckIncomplete) {
+                        ExistingMediaRelationship.UNKNOWN
+                    } else {
+                        ExistingMediaRelationship.NONE
+                    },
                     sha256 = sha,
                     validationStatus = ValidationStatus.VALID,
                     accessibility = CandidateAccessibility.ACCESSIBLE,
@@ -360,12 +492,22 @@ class WalkFileProcessor(
                         app.photorecovery.photo_recovery.engine.model.RestorationEligibility.INELIGIBLE,
                     displayName = item.displayName,
                     recoveryClass = decision.recoveryClass,
-                    category = app.photorecovery.photo_recovery.engine.model.FileCategory.PHOTO,
-                    fileFormat = validation.format.toFileFormat(),
-                    mimeType = FileFormatRegistry.mimeTypeOf(validation.format.toFileFormat()),
-                    hashVerificationState = HashVerificationState.VERIFIED,
-                    previewAvailable = true,
-                    exactDuplicateGroupId = MediaStoreTrashLogic.identicalContentGroupId(sha),
+                    category = category,
+                    fileFormat = validatedFormat,
+                    mimeType = validatedMime ?: FileFormatRegistry.mimeTypeOf(validatedFormat),
+                    durationMs = durationMs,
+                    hashVerificationState = hashState,
+                    // Video previews exist only when the validator decoded
+                    // a genuine frame; audio has no still preview (explicit
+                    // playback only, never autoplay).
+                    previewAvailable = when (category) {
+                        FileCategory.PHOTO -> true
+                        FileCategory.VIDEO -> sampledFrame
+                        else -> false
+                    },
+                    exactDuplicateGroupId = sha?.let {
+                        MediaStoreTrashLogic.identicalContentGroupId(it)
+                    },
                 )
                 emit(candidate)
                 counters.published++
@@ -380,12 +522,23 @@ class WalkFileProcessor(
                 ) {
                     counters.hiddenArtifactsValidated++
                 }
+                when (domain) {
+                    SourceDomain.MESSAGING_SHARED -> counters.messagingArtifactsValidated++
+                    SourceDomain.BACKUP_SHARED -> counters.backupArtifactsValidated++
+                    else -> Unit
+                }
             }
         }
     }
 
-    /** True when the first bytes parse as a supported photo header. */
-    private fun sniff(item: WalkItem): Boolean? {
+    /**
+     * Category lane from the first bytes (Phase 5): photo headers first,
+     * then video/audio magic routing. Null = unreadable or unrecognized
+     * bytes; the caller counts invalid either way and never guesses.
+     * Routing is a heuristic only — the category validator is the sole
+     * authority on validity for its lane.
+     */
+    private fun sniffCategory(item: WalkItem): FileCategory? {
         val stream = try {
             item.opener()
         } catch (e: Exception) {
@@ -401,9 +554,16 @@ class WalkFileProcessor(
                     if (n == 0) continue
                     read += n
                 }
-                if (read <= 0) false else ImageHeaderParser.parse(
-                    if (read == buffer.size) buffer else buffer.copyOf(read),
-                ) != null
+                if (read <= 0) {
+                    null
+                } else {
+                    val head = if (read == buffer.size) buffer else buffer.copyOf(read)
+                    if (ImageHeaderParser.parse(head) != null) {
+                        FileCategory.PHOTO
+                    } else {
+                        WalkMediaSniffer.categoryOf(head)
+                    }
+                }
             }
         } catch (e: Exception) {
             null

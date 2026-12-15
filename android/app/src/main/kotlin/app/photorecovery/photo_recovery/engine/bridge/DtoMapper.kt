@@ -90,6 +90,7 @@ internal fun NativeSourceDomain.toDto(): SourceDomain = when (this) {
     NativeSourceDomain.DOWNLOADS_SAVED -> SourceDomain.DOWNLOADS_SAVED
     NativeSourceDomain.SCREENSHOTS -> SourceDomain.SCREENSHOTS
     NativeSourceDomain.MESSAGING_SHARED -> SourceDomain.MESSAGING_SHARED
+    NativeSourceDomain.BACKUP_SHARED -> SourceDomain.BACKUP_SHARED
     NativeSourceDomain.CACHE_THUMBNAILS -> SourceDomain.CACHE_THUMBNAILS
     NativeSourceDomain.SD_CARD_OTHER_STORAGE -> SourceDomain.SD_CARD_OTHER_STORAGE
     NativeSourceDomain.UNKNOWN_SOURCE -> SourceDomain.UNKNOWN_SOURCE
@@ -403,6 +404,9 @@ internal fun SourceOutcome.toDto(): SourceOutcomeDto = SourceOutcomeDto(
         activeComparisonBudgetExhausted = activeComparisonBudgetExhausted.toLong(),
         budgetLimitEvents = budgetLimitEvents.toLong(),
         deferredHashCount = deferredHashCount.toLong(),
+        messagingArtifactsValidated = messagingArtifactsValidated.toLong(),
+        backupArtifactsValidated = backupArtifactsValidated.toLong(),
+        removableVolumeFilesInspected = removableVolumeFilesInspected.toLong(),
 
 )
 
@@ -451,6 +455,9 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
         budgetLimitEvents = budgetLimitEvents.toLong(),
         deferredHashCount = deferredHashCount.toLong(),
         verifiedHashCount = verifiedHashCount.toLong(),
+        messagingArtifactsValidated = messagingArtifactsValidated.toLong(),
+        backupArtifactsValidated = backupArtifactsValidated.toLong(),
+        removableVolumeFilesInspected = removableVolumeFilesInspected.toLong(),
 
 )
 
@@ -495,6 +502,9 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
         budgetLimitEvents = budgetLimitEvents.toLong(),
         deferredHashCount = deferredHashCount.toLong(),
         verifiedHashCount = verifiedHashCount.toLong(),
+        messagingArtifactsValidated = messagingArtifactsValidated.toLong(),
+        backupArtifactsValidated = backupArtifactsValidated.toLong(),
+        removableVolumeFilesInspected = removableVolumeFilesInspected.toLong(),
 
 )
 

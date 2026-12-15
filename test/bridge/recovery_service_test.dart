@@ -188,7 +188,10 @@ Future<void> _injectTerminated(String sessionId) async {
       activeComparisonBudgetExhausted: 0,
       budgetLimitEvents: 0,
       deferredHashCount: 0,
-      verifiedHashCount: 0,
+
+      messagingArtifactsValidated: 0,
+      backupArtifactsValidated: 0,
+      removableVolumeFilesInspected: 0,      verifiedHashCount: 0,
     ),
   ]);
   await messenger.handlePlatformMessage(

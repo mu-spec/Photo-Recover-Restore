@@ -134,7 +134,10 @@ void main() {
           activeComparisonBudgetExhausted: 0,
           budgetLimitEvents: 0,
           deferredHashCount: 4,
-        ),
+
+          messagingArtifactsValidated: 0,
+          backupArtifactsValidated: 0,
+          removableVolumeFilesInspected: 0,        ),
       );
       expect(outcome.deferredHashCount, 4);
     });

@@ -435,6 +435,7 @@ extension SourceDomainBridgeX on SourceDomain {
         SourceDomain.downloadsSaved => bridge.SourceDomain.downloadsSaved,
         SourceDomain.screenshots => bridge.SourceDomain.screenshots,
         SourceDomain.messagingShared => bridge.SourceDomain.messagingShared,
+        SourceDomain.backupShared => bridge.SourceDomain.backupShared,
         SourceDomain.cacheThumbnails => bridge.SourceDomain.cacheThumbnails,
         SourceDomain.sdCardOtherStorage =>
           bridge.SourceDomain.sdCardOtherStorage,

@@ -4,9 +4,11 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.os.Build
 import android.provider.MediaStore
+import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.StorageVolumeInfo
 import app.photorecovery.photo_recovery.engine.model.VolumeState
 import app.photorecovery.photo_recovery.engine.validation.CandidateContentValidator
+import app.photorecovery.photo_recovery.engine.validation.ContentValidator
 import app.photorecovery.photo_recovery.engine.validation.ClassificationContext
 import java.io.File
 
@@ -117,6 +119,33 @@ data class ActiveMediaIndex(
         return false
     }
 
+    /**
+     * Phase 5 generic-category variant of [hasActiveHashMatch]: the same
+     * bounded same-size comparison through a category [ContentValidator].
+     * A deferred (null) active hash proves nothing and never matches —
+     * equality is only ever claimed on verified full hashes.
+     */
+    fun hasActiveHashMatchGeneric(
+        sizeBytes: Long,
+        sha256: String,
+        validator: ContentValidator,
+        maxRowsToHash: Int,
+    ): Boolean {
+        val bucket = bySize[sizeBytes] ?: return false
+        var examined = 0
+        for (entry in bucket) {
+            if (examined >= maxRowsToHash) return false
+            examined++
+            val activeSha = try {
+                validator.validate(entry.contentUri).sha256
+            } catch (e: Exception) {
+                null
+            }
+            if (activeSha != null && activeSha == sha256) return true
+        }
+        return false
+    }
+
     private companion object {
         /** Thumbnails tied to an active original are at most this long. */
         const val THUMBNAIL_TIE_MAX_EDGE_PX = 512
@@ -175,6 +204,7 @@ object ActiveMediaIndexer {
         contentResolver: ContentResolver,
         volumes: List<StorageVolumeInfo>,
         maxRows: Int = MAX_ROWS,
+        category: FileCategory = FileCategory.PHOTO,
     ): ActiveMediaIndex {
         val paths = LinkedHashSet<String>()
         val uris = LinkedHashSet<String>()
@@ -240,7 +270,8 @@ object ActiveMediaIndexer {
         if (indexable.isNotEmpty()) {
             for (volume in indexable) {
                 if (truncated) break
-                val collection = MediaStore.Images.Media.getContentUri(
+                val collection = collectionFor(
+                    category,
                     requireNotNull(volume.mediaStoreVolumeName),
                 )
                 queryInto(
@@ -253,8 +284,8 @@ object ActiveMediaIndexer {
             // names. Paths still index the primary (and SD) media set.
             queryInto(
                 contentResolver,
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                onCursor = { cursor, withData -> absorb(cursor, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, PRIMARY_FALLBACK_ID, withData) },
+                legacyCollection(category),
+                onCursor = { cursor, withData -> absorb(cursor, legacyCollection(category), PRIMARY_FALLBACK_ID, withData) },
             )
         }
 
@@ -320,6 +351,21 @@ object ActiveMediaIndexer {
         }
     }
 
+    /** Per-category active-media collection for a named volume. */
+    private fun collectionFor(category: FileCategory, volumeName: String): android.net.Uri =
+        when (category) {
+            FileCategory.VIDEO -> MediaStore.Video.Media.getContentUri(volumeName)
+            FileCategory.AUDIO -> MediaStore.Audio.Media.getContentUri(volumeName)
+            else -> MediaStore.Images.Media.getContentUri(volumeName)
+        }
+
+    /** Per-category legacy (API 24-28) external collection. */
+    private fun legacyCollection(category: FileCategory): android.net.Uri = when (category) {
+        FileCategory.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        FileCategory.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        else -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    }
+
     private const val PRIMARY_FALLBACK_ID = "primary"
 }
 
@@ -329,24 +375,22 @@ object ActiveMediaIndexer {
  * parallel walk sources share exactly one build.
  */
 class SharedActiveMediaIndex(
-    private val provider: () -> ActiveMediaIndex,
+    private val provider: (FileCategory) -> ActiveMediaIndex,
 ) {
-    @Volatile
-    private var cached: ActiveMediaIndex? = null
+    /** Phase 5: one lazily built index per media category (photo/video/
+     * audio), each with its own tri-state completeness; [invalidate]
+     * clears every category together at scan start. */
+    private val cache = java.util.concurrent.ConcurrentHashMap<FileCategory, ActiveMediaIndex>()
 
     @Volatile
     private var cachedContext: ClassificationContext? = null
 
-    fun get(): ActiveMediaIndex {
-        cached?.let { return it }
-        return synchronized(this) {
-            cached ?: provider().also { cached = it }
-        }
-    }
+    fun get(category: FileCategory = FileCategory.PHOTO): ActiveMediaIndex =
+        cache.computeIfAbsent(category) { provider(it) }
 
     fun invalidate() {
         synchronized(this) {
-            cached = null
+            cache.clear()
             cachedContext = null
         }
     }

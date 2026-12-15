@@ -424,7 +424,10 @@ class DiagnosticsScreen extends StatelessWidget {
               'embeddedThumbs=${outcome.embeddedThumbnailsValidated} '
               'activeCmpExhausted=${outcome.activeComparisonBudgetExhausted} '
               'budgetEvents=${outcome.budgetLimitEvents} '
-              'deferredHashes=${outcome.deferredHashCount}',
+              'deferredHashes=${outcome.deferredHashCount} '
+              'messaging=${outcome.messagingArtifactsValidated} '
+              'backupCopies=${outcome.backupArtifactsValidated} '
+              'removableFiles=${outcome.removableVolumeFilesInspected}',
               style: AppText.technical,
             ),
             const SizedBox(height: 4),
@@ -583,6 +586,18 @@ class DiagnosticsScreen extends StatelessWidget {
           InfoRow(
             label: 'Verified hashes',
             value: '${diag.verifiedHashCount}',
+          ),
+          InfoRow(
+            label: 'Messaging artifacts validated',
+            value: '${diag.messagingArtifactsValidated}',
+          ),
+          InfoRow(
+            label: 'Backup copies validated',
+            value: '${diag.backupArtifactsValidated}',
+          ),
+          InfoRow(
+            label: 'Files inspected on SD / removable volumes',
+            value: '${diag.removableVolumeFilesInspected}',
           ),
           InfoRow(
             label: 'Published candidates',

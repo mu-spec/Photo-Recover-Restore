@@ -1699,6 +1699,7 @@ class RecoveryScreen extends StatelessWidget {
         SourceDomain.downloadsSaved => 'Downloads',
         SourceDomain.screenshots => 'Screenshots',
         SourceDomain.messagingShared => 'Messaging',
+        SourceDomain.backupShared => 'Backup',
         SourceDomain.cacheThumbnails => 'Caches',
         SourceDomain.sdCardOtherStorage => 'SD card',
         SourceDomain.unknownSource => 'Unknown',

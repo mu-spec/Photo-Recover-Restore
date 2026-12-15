@@ -101,6 +101,10 @@ data class ScanTerminatedEvent(
     val deferredHashCount: Int = 0,
     /** Published candidates with an in-scan verified SHA-256. */
     val verifiedHashCount: Int = 0,
+    // Phase 5 aggregated shared/backup/removable accounting (contract v7).
+    val messagingArtifactsValidated: Int = 0,
+    val backupArtifactsValidated: Int = 0,
+    val removableVolumeFilesInspected: Int = 0,
 ) : RecoveryEvent
 
 /** Genuine per-category accounting derived from the retained candidate
@@ -176,6 +180,14 @@ data class SourceOutcome(
     // source published deferred-hash large media).
     /** Candidates published with a deferred (T-34) hash state. */
     val deferredHashCount: Int = 0,
+    // Phase 5 shared/backup/removable accounting (contract v7; zero for
+    // sources that do not walk shared storage).
+    /** Validated artifacts published from messaging-shared locations. */
+    val messagingArtifactsValidated: Int = 0,
+    /** Validated artifacts published from user backup locations. */
+    val backupArtifactsValidated: Int = 0,
+    /** Files inspected on removable volumes during walks. */
+    val removableVolumeFilesInspected: Int = 0,
 )
 
 /** Immutable per-session diagnostics snapshot (on-device only). */
@@ -246,4 +258,8 @@ data class RecoveryDiagnostics(
     val deferredHashCount: Int = 0,
     /** Published candidates with an in-scan verified SHA-256. */
     val verifiedHashCount: Int = 0,
+    // Phase 5 aggregated shared/backup/removable accounting (contract v7).
+    val messagingArtifactsValidated: Int = 0,
+    val backupArtifactsValidated: Int = 0,
+    val removableVolumeFilesInspected: Int = 0,
 )

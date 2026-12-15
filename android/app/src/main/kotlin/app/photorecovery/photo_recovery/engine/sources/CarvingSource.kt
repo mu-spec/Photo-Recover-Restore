@@ -78,11 +78,18 @@ class BinaryArtifactCarvingSource(
 
     private val carvingBudgets = CarvingBudgets()
 
+    // Phase 5 correction: carving lanes 1-2 (legacy seeds + user-granted
+    // SAF trees) need no photo permission. The inherited Phase 4 gating
+    // (MEDIA_STORE plane + ANY_PHOTO_ACCESS) wrongly blocked SAF-only
+    // recovery; the source now gates like the SAF walk (NONE), with the
+    // MediaStore-indexed lane degrading honestly when media access is
+    // absent. Carving itself remains photo-only in this build — no
+    // speculative video/audio binary carving.
     override val descriptor: SourceDescriptor = SourceDescriptor(
         sourceId = SOURCE_ID,
-        plane = AccessPlane.MEDIA_STORE,
+        plane = AccessPlane.SAF,
         minSdk = 24,
-        accessRequirement = AccessRequirement.ANY_PHOTO_ACCESS,
+        accessRequirement = AccessRequirement.NONE,
     )
 
     override fun createFileHandler(
@@ -330,6 +337,14 @@ class BinaryArtifactCarvingSource(
             "DCIM" to listOf("dcim"),
             "Pictures" to listOf("pictures"),
             "Android/media" to listOf("android", "media"),
+            // Phase 5: additional probed container homes (video/audio and
+            // messaging locations can hold genuine photo artifacts too).
+            "Movies" to listOf("movies"),
+            "Music" to listOf("music"),
+            "Android/media/com.whatsapp/WhatsApp/Media" to
+                listOf("android", "media", "com.whatsapp", "whatsapp", "media"),
+            "Android/media/org.telegram.messenger/Telegram" to
+                listOf("android", "media", "org.telegram.messenger", "telegram"),
         )
 
         private val MEDIASTORE_PROJECTION = arrayOf(

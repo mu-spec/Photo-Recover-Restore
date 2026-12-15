@@ -79,6 +79,8 @@ enum class SourceDomain {
     DOWNLOADS_SAVED,
     SCREENSHOTS,
     MESSAGING_SHARED,
+    /** User-visible backup locations (Phase 5 provenance, never evidence). */
+    BACKUP_SHARED,
     CACHE_THUMBNAILS,
     SD_CARD_OTHER_STORAGE,
     UNKNOWN_SOURCE,

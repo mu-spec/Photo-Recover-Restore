@@ -11,6 +11,7 @@ import app.photorecovery.photo_recovery.engine.model.SourceOutcome
 import app.photorecovery.photo_recovery.engine.model.SourceScanStatus
 import app.photorecovery.photo_recovery.engine.model.StorageVolumeInfo
 import app.photorecovery.photo_recovery.engine.validation.CandidateContentValidator
+import app.photorecovery.photo_recovery.engine.validation.ContentValidator
 import java.io.File
 import java.io.InputStream
 
@@ -45,6 +46,10 @@ abstract class BaseWalkPhotoSource(
     protected val fileValidator: CandidateContentValidator,
     protected val volumeRootsProvider: (List<StorageVolumeInfo>) -> List<VolumeRoot>,
     protected val checkpointStore: WalkCheckpointStore,
+    /** Phase 5: category validators for walk-discovered video/audio
+     * (plane-agnostic; null keeps those lanes honestly unsupported). */
+    protected val videoValidator: ContentValidator? = null,
+    protected val audioValidator: ContentValidator? = null,
 ) : RecoverySource {
 
     protected abstract val kind: WalkSourceKind
@@ -83,6 +88,8 @@ abstract class BaseWalkPhotoSource(
             identityRegistry = identityRegistry,
             fileValidator = fileValidator,
             uriValidator = uriValidator,
+            videoValidator = videoValidator,
+            audioValidator = audioValidator,
         )
         return { item ->
             processor.process(item, emit)
@@ -202,9 +209,11 @@ class HiddenSurvivorWalkSource(
     fileValidator: CandidateContentValidator,
     volumeRootsProvider: (List<StorageVolumeInfo>) -> List<VolumeRoot>,
     checkpointStore: WalkCheckpointStore,
+    videoValidator: ContentValidator? = null,
+    audioValidator: ContentValidator? = null,
 ) : BaseWalkPhotoSource(
     sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
-    volumeRootsProvider, checkpointStore,
+    volumeRootsProvider, checkpointStore, videoValidator, audioValidator,
 ) {
 
     override val kind: WalkSourceKind = WalkSourceKind.HIDDEN_SURVIVORS
@@ -265,6 +274,22 @@ class HiddenSurvivorWalkSource(
             "Download" to listOf("download"),
             "Documents" to listOf("documents"),
             "Android/media" to listOf("android", "media"),
+            // Phase 5: video/audio homes (walks are category-general now),
+            // verified messaging media roots (legacy + modern layouts;
+            // probed — absent seeds are silent, never assumed), and
+            // conventional user backup roots. Ordinary visible files in
+            // messaging locations are rejected by the publication gate;
+            // backup-location provenance publishes as E3 (see WalkLogic).
+            "Movies" to listOf("movies"),
+            "Music" to listOf("music"),
+            "Backup" to listOf("backup"),
+            "Backups" to listOf("backups"),
+            "Android/media/com.whatsapp/WhatsApp/Media" to
+                listOf("android", "media", "com.whatsapp", "whatsapp", "media"),
+            "Android/media/com.whatsapp.w4b/WhatsApp Business/Media" to
+                listOf("android", "media", "com.whatsapp.w4b", "whatsapp business", "media"),
+            "Android/media/org.telegram.messenger/Telegram" to
+                listOf("android", "media", "org.telegram.messenger", "telegram"),
         )
 
         /** Owned by the thumbnail/cache sources; never descended here. */
@@ -285,9 +310,11 @@ class ThumbnailStoreWalkSource(
     fileValidator: CandidateContentValidator,
     volumeRootsProvider: (List<StorageVolumeInfo>) -> List<VolumeRoot>,
     checkpointStore: WalkCheckpointStore,
+    videoValidator: ContentValidator? = null,
+    audioValidator: ContentValidator? = null,
 ) : BaseWalkPhotoSource(
     sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
-    volumeRootsProvider, checkpointStore,
+    volumeRootsProvider, checkpointStore, videoValidator, audioValidator,
 ) {
 
     override val kind: WalkSourceKind = WalkSourceKind.THUMBNAIL_STORES
@@ -429,6 +456,9 @@ class ThumbnailStoreWalkSource(
             "DCIM" to listOf("dcim"),
             "Pictures" to listOf("pictures"),
             "Android/media" to listOf("android", "media"),
+            // Phase 5: video/audio homes can hold genuine thumbnail stores too.
+            "Movies" to listOf("movies"),
+            "Music" to listOf("music"),
         )
     }
 }
@@ -449,9 +479,11 @@ class CacheSurvivorWalkSource(
     checkpointStore: WalkCheckpointStore,
     private val contentResolver: ContentResolver,
     private val safGrantManager: SafGrantManager,
+    videoValidator: ContentValidator? = null,
+    audioValidator: ContentValidator? = null,
 ) : BaseWalkPhotoSource(
     sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
-    volumeRootsProvider, checkpointStore,
+    volumeRootsProvider, checkpointStore, videoValidator, audioValidator,
 ) {
 
     override val kind: WalkSourceKind = WalkSourceKind.CACHE_SURVIVORS

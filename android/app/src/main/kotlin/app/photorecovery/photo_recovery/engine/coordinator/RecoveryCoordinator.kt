@@ -567,6 +567,12 @@ class RecoveryCoordinator(
             activeComparisonBudgetExhausted =
                 orderedOutcomes.sumOf { it.activeComparisonBudgetExhausted },
             budgetLimitEvents = orderedOutcomes.sumOf { it.budgetLimitEvents },
+            messagingArtifactsValidated =
+                orderedOutcomes.sumOf { it.messagingArtifactsValidated },
+            backupArtifactsValidated =
+                orderedOutcomes.sumOf { it.backupArtifactsValidated },
+            removableVolumeFilesInspected =
+                orderedOutcomes.sumOf { it.removableVolumeFilesInspected },
             publishedCandidates = orderedOutcomes.sumOf { it.candidatesEmitted },
             categoryCounts = categoryCountsFor(session.sessionId),
             deferredHashCount = deferredHashCountFor(session.sessionId),
@@ -624,6 +630,11 @@ class RecoveryCoordinator(
                     activeComparisonBudgetExhausted =
                         diagnostics.activeComparisonBudgetExhausted,
                     budgetLimitEvents = diagnostics.budgetLimitEvents,
+                    messagingArtifactsValidated =
+                        diagnostics.messagingArtifactsValidated,
+                    backupArtifactsValidated = diagnostics.backupArtifactsValidated,
+                    removableVolumeFilesInspected =
+                        diagnostics.removableVolumeFilesInspected,
                 ),
             )
         }

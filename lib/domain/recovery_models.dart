@@ -78,7 +78,7 @@ extension VolumeStateDtoX on bridge.VolumeState {
   };
 }
 
-enum SourceDomain { galleryCamera, downloadsSaved, screenshots, messagingShared, cacheThumbnails, sdCardOtherStorage, unknownSource }
+enum SourceDomain { galleryCamera, downloadsSaved, screenshots, messagingShared, backupShared, cacheThumbnails, sdCardOtherStorage, unknownSource }
 
 extension SourceDomainDtoX on bridge.SourceDomain {
   SourceDomain toDomain() => switch (this) {
@@ -86,6 +86,7 @@ extension SourceDomainDtoX on bridge.SourceDomain {
     bridge.SourceDomain.downloadsSaved => SourceDomain.downloadsSaved,
     bridge.SourceDomain.screenshots => SourceDomain.screenshots,
     bridge.SourceDomain.messagingShared => SourceDomain.messagingShared,
+    bridge.SourceDomain.backupShared => SourceDomain.backupShared,
     bridge.SourceDomain.cacheThumbnails => SourceDomain.cacheThumbnails,
     bridge.SourceDomain.sdCardOtherStorage => SourceDomain.sdCardOtherStorage,
     bridge.SourceDomain.unknownSource => SourceDomain.unknownSource,
@@ -745,6 +746,10 @@ class SourceOutcome {
     this.budgetLimitEvents = 0,
     // Phase 4A lazy-hash accounting (trash sources only; zero elsewhere).
     this.deferredHashCount = 0,
+    // Phase 5 shared/backup/removable accounting (walk sources only).
+    this.messagingArtifactsValidated = 0,
+    this.backupArtifactsValidated = 0,
+    this.removableVolumeFilesInspected = 0,
   });
 
   factory SourceOutcome.fromDto(bridge.SourceOutcomeDto dto) => SourceOutcome(
@@ -779,6 +784,9 @@ class SourceOutcome {
         activeComparisonBudgetExhausted: dto.activeComparisonBudgetExhausted,
         budgetLimitEvents: dto.budgetLimitEvents,
         deferredHashCount: dto.deferredHashCount,
+        messagingArtifactsValidated: dto.messagingArtifactsValidated,
+        backupArtifactsValidated: dto.backupArtifactsValidated,
+        removableVolumeFilesInspected: dto.removableVolumeFilesInspected,
       );
 
   final String sessionId;
@@ -856,6 +864,14 @@ class SourceOutcome {
   final int budgetLimitEvents;
   /// Candidates published with a deferred (T-34) hash by this source.
   final int deferredHashCount;
+  /// Validated artifacts published from messaging-shared locations
+  /// (Phase 5; zero for non-walk sources).
+  final int messagingArtifactsValidated;
+  /// Validated artifacts published from user backup locations
+  /// (Phase 5 possible surviving backup copies; never deleted).
+  final int backupArtifactsValidated;
+  /// Files inspected on removable volumes during walks (Phase 5).
+  final int removableVolumeFilesInspected;
 }
 
 class Diagnostics {
@@ -902,6 +918,10 @@ class Diagnostics {
     // Phase 4A hash-state accounting.
     this.deferredHashCount = 0,
     this.verifiedHashCount = 0,
+    // Phase 5 aggregated shared/backup/removable accounting.
+    this.messagingArtifactsValidated = 0,
+    this.backupArtifactsValidated = 0,
+    this.removableVolumeFilesInspected = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -945,6 +965,9 @@ class Diagnostics {
         budgetLimitEvents: dto.budgetLimitEvents,
         deferredHashCount: dto.deferredHashCount,
         verifiedHashCount: dto.verifiedHashCount,
+        messagingArtifactsValidated: dto.messagingArtifactsValidated,
+        backupArtifactsValidated: dto.backupArtifactsValidated,
+        removableVolumeFilesInspected: dto.removableVolumeFilesInspected,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1034,6 +1057,14 @@ class Diagnostics {
   final int deferredHashCount;
   /// Published candidates with an in-scan verified SHA-256.
   final int verifiedHashCount;
+  /// Validated artifacts published from messaging-shared locations
+  /// (Phase 5; zero for non-walk sources).
+  final int messagingArtifactsValidated;
+  /// Validated artifacts published from user backup locations
+  /// (Phase 5 possible surviving backup copies; never deleted).
+  final int backupArtifactsValidated;
+  /// Files inspected on removable volumes during walks (Phase 5).
+  final int removableVolumeFilesInspected;
 
   /// Per-category counts (terminal only; empty while running).
   final List<CategoryCount> categoryCounts;
@@ -1284,6 +1315,10 @@ class ScanTerminatedEvent extends RecoveryEvent {
     // Phase 4A hash-state accounting.
     this.deferredHashCount = 0,
     this.verifiedHashCount = 0,
+    // Phase 5 aggregated shared/backup/removable accounting.
+    this.messagingArtifactsValidated = 0,
+    this.backupArtifactsValidated = 0,
+    this.removableVolumeFilesInspected = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -1324,6 +1359,9 @@ class ScanTerminatedEvent extends RecoveryEvent {
         budgetLimitEvents: dto.budgetLimitEvents,
         deferredHashCount: dto.deferredHashCount,
         verifiedHashCount: dto.verifiedHashCount,
+        messagingArtifactsValidated: dto.messagingArtifactsValidated,
+        backupArtifactsValidated: dto.backupArtifactsValidated,
+        removableVolumeFilesInspected: dto.removableVolumeFilesInspected,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1405,6 +1443,14 @@ class ScanTerminatedEvent extends RecoveryEvent {
   final int budgetLimitEvents;
   final int deferredHashCount;
   final int verifiedHashCount;
+  /// Validated artifacts published from messaging-shared locations
+  /// (Phase 5; zero for non-walk sources).
+  final int messagingArtifactsValidated;
+  /// Validated artifacts published from user backup locations
+  /// (Phase 5 possible surviving backup copies; never deleted).
+  final int backupArtifactsValidated;
+  /// Files inspected on removable volumes during walks (Phase 5).
+  final int removableVolumeFilesInspected;
 
   /// Per-category counts at termination (mirrors Diagnostics).
   final List<CategoryCount> categoryCounts;

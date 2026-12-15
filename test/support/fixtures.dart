@@ -257,6 +257,10 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
   int budgetLimitEvents = 0,
   int deferredHashCount = 0,
   int verifiedHashCount = 0,
+  // Phase 5 counters (contract v7).
+  int messagingArtifactsValidated = 0,
+  int backupArtifactsValidated = 0,
+  int removableVolumeFilesInspected = 0,
 }) {
   return bridge.DiagnosticsDto(
     sessionId: kSessionId,
@@ -298,6 +302,10 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
     activeComparisonBudgetExhausted: activeComparisonBudgetExhausted,
     budgetLimitEvents: budgetLimitEvents,
     deferredHashCount: deferredHashCount,
+
+    messagingArtifactsValidated: messagingArtifactsValidated,
+    backupArtifactsValidated: backupArtifactsValidated,
+    removableVolumeFilesInspected: removableVolumeFilesInspected,
     verifiedHashCount: verifiedHashCount,
   );
 }
