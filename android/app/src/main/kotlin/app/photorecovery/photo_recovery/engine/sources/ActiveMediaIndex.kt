@@ -370,7 +370,11 @@ object ActiveMediaIndexer {
         FileCategory.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         FileCategory.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         FileCategory.DOCUMENT, FileCategory.ARCHIVE, FileCategory.OTHER ->
-            MediaStore.Files.EXTERNAL_CONTENT_URI
+            // MediaStore.Files defines no EXTERNAL_CONTENT_URI constant
+            // (unlike Images/Video/Audio); the legacy external Files
+            // collection is addressed by this well-known URI (the same
+            // collection getContentUri("external") returns on API 29+).
+            android.net.Uri.parse("content://media/external/file")
 
         else -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     }

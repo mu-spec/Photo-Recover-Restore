@@ -111,7 +111,7 @@ returns the affected rows to outstanding until the owner re-runs and reports.
 | L-01 | `flutter analyze` (full project) | Owner runs: R1 = 13 issues (10 errors, 1 warning, 2 lints) at `37a59a6`; R2/R3 = clean except 2 lint notices (private-helper names) at `14132ec`/`f0a279f` | **OUTSTANDING re-run** after Round 4 renames |
 | L-02 | `flutter test` (full Dart suite) | Owner runs: 62 passed/3 suites compile-failed (R1) → 114/31 (R2) → 149/4 of 153 (R3) → 152/7 of 159, all `Bad state: No element` (R4 pre-fix at `f0a279f`) | **OUTSTANDING re-run** after Round 4 fixes |
 | L-03 | Kotlin unit tests (`:app:testDebugUnitTest`, all prepared suites §2) | None reported | **NOT EXECUTED** |
-| L-04 | **APK compilation check** (`assembleDebug` at minimum; Kotlin compile of all new validators/sources) | Designated current checkpoint; awaiting owner run on corrected tree | **NOT EXECUTED** |
+| L-04 | **APK compilation check** (`flutter build apk --release --target-platform android-arm64`; Kotlin compile of all new validators/sources) | Owner run on pre-correction tree: **FAILED** — `:app:compileReleaseKotlin`, 62 errors across 13 Kotlin files. Native Kotlin compilation correction round applied at source level (see correction commit); owner re-run outstanding | **OUTSTANDING re-run** after Kotlin corrections |
 | L-05 | Full Gradle build configuration (release/AAB path) | Deferred to Phase 10/15 milestones | **NOT EXECUTED** |
 | L-06 | Bridge v8 runtime integration (Pigeon channel on Android runtime) | None reported | **NOT EXECUTED** |
 | L-07 | Physical-device matrix configurations A–F (§3) | None reported | **NOT EXECUTED** |

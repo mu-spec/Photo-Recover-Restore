@@ -83,7 +83,7 @@ class MediaStoreFilesTrashSource(
         }
         val volumes = MediaStoreTrashLogic.queryableVolumes(context.capabilities.volumes)
         if (volumes.isEmpty()) {
-            return outcome(context, counters, SourceScanStatus.COMPLETED, null, DETAIL_NO_VOLUMES)
+            return outcome(context, counters, SourceScanStatus.COMPLETED, FailureReason.NONE, DETAIL_NO_VOLUMES)
         }
         var probeSucceeded = false
         var probeFailed = false

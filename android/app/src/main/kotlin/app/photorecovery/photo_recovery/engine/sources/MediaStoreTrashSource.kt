@@ -72,10 +72,17 @@ object MediaStoreTrashLogic {
         nowEpochMs: Long,
         contentValid: Boolean,
         sha256: String?,
+        hashDeferred: Boolean = false,
     ): PublicationDecision = when {
         isTrashedValue != 1 -> PublicationDecision.REJECT_NOT_TRASHED
         isExpired(expiryEpochMs, nowEpochMs) -> PublicationDecision.REJECT_EXPIRED
-        !contentValid || sha256.isNullOrBlank() -> PublicationDecision.REJECT_INVALID_CONTENT
+        !contentValid -> PublicationDecision.REJECT_INVALID_CONTENT
+        // T-34 lazy hashing: a deferred (not-yet-computed) hash may
+        // publish ONLY on independent IS_TRASHED evidence (checked
+        // above) plus genuine content validity. A missing hash that
+        // is NOT an honest deferral stays a rejection — partial or
+        // fabricated hashes never pass here.
+        sha256.isNullOrBlank() && !hashDeferred -> PublicationDecision.REJECT_INVALID_CONTENT
         else -> PublicationDecision.PUBLISH
     }
 

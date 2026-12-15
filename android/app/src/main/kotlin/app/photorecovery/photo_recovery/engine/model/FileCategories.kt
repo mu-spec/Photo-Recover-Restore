@@ -62,6 +62,8 @@ object FileFormatRegistry {
         FileFormat.M4A -> "audio/mp4"
         FileFormat.FLAC -> "audio/flac"
         FileFormat.OGG -> "audio/ogg"
+        FileFormat.AMR -> "audio/amr"
+        FileFormat.AWB -> "audio/amr-wb"
         FileFormat.PDF -> "application/pdf"
         FileFormat.DOC -> "application/msword"
         FileFormat.DOCX ->

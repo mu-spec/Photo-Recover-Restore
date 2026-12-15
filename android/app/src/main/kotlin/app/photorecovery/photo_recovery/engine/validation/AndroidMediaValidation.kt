@@ -171,7 +171,7 @@ class AndroidAudioDecodeProber(context: Context) : AudioDecodeProber {
             if (path != null) {
                 extractor.setDataSource(path)
             } else {
-                extractor.setDataSource(appContext, Uri.parse(locatorUri))
+                extractor.setDataSource(appContext, Uri.parse(locatorUri), emptyMap())
             }
             var trackIndex = -1
             var trackFormat: MediaFormat? = null

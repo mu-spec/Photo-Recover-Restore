@@ -139,6 +139,68 @@ class MediaStoreTrashLogicTest {
         )
     }
 
+    // -- T-34 deferred hashing -------------------------------------------------
+    // A large file whose SHA-256 is honestly deferred may publish only
+    // with independent IS_TRASHED evidence plus genuine content
+    // validity. Deferral never bypasses trash/expiry/content gates,
+    // and a missing hash without deferral stays rejected.
+
+    @Test
+    fun deferredHashPublishesWithTrashEvidenceAndValidContent() {
+        assertEquals(
+            MediaStoreTrashLogic.PublicationDecision.PUBLISH,
+            MediaStoreTrashLogic.decidePublication(
+                isTrashedValue = 1,
+                expiryEpochMs = null,
+                nowEpochMs = 1_000L,
+                contentValid = true,
+                sha256 = null,
+                hashDeferred = true,
+            ),
+        )
+    }
+
+    @Test
+    fun deferredHashWithoutTrashEvidenceIsRejected() {
+        assertEquals(
+            MediaStoreTrashLogic.PublicationDecision.REJECT_NOT_TRASHED,
+            MediaStoreTrashLogic.decidePublication(
+                isTrashedValue = 0,
+                expiryEpochMs = null,
+                nowEpochMs = 1_000L,
+                contentValid = true,
+                sha256 = null,
+                hashDeferred = true,
+            ),
+        )
+    }
+
+    @Test
+    fun deferredHashDoesNotBypassExpiryOrInvalidContent() {
+        assertEquals(
+            MediaStoreTrashLogic.PublicationDecision.REJECT_EXPIRED,
+            MediaStoreTrashLogic.decidePublication(
+                isTrashedValue = 1,
+                expiryEpochMs = 500L,
+                nowEpochMs = 1_000L,
+                contentValid = true,
+                sha256 = null,
+                hashDeferred = true,
+            ),
+        )
+        assertEquals(
+            MediaStoreTrashLogic.PublicationDecision.REJECT_INVALID_CONTENT,
+            MediaStoreTrashLogic.decidePublication(
+                isTrashedValue = 1,
+                expiryEpochMs = null,
+                nowEpochMs = 1_000L,
+                contentValid = false,
+                sha256 = null,
+                hashDeferred = true,
+            ),
+        )
+    }
+
     // -- domain classification (presentation only) ----------------------------------
 
     @Test

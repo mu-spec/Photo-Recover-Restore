@@ -244,33 +244,48 @@ class BinaryArtifactCarvingSource(
     ): List<WalkItem> {
         val items = mutableListOf<WalkItem>()
         val volumes = ActiveMediaIndexLogic.indexableVolumes(context.capabilities.volumes)
-        val collections: List<Pair<Uri, String>> = if (volumes.isNotEmpty()) {
-            volumes.mapNotNull { volume ->
-                val name = volume.mediaStoreVolumeName ?: return@mapNotNull null
-                try {
-                    MediaStore.Files.getContentUri(name) to volume.volumeId
-                } catch (e: Exception) {
-                    null
+        // MediaStore.Files.getContentUri(volume) is API 29+ only; the
+        // per-volume lane is taken only where the overload exists
+        // (calling it pre-29 would throw NoSuchMethodError, an Error
+        // no Exception catch can isolate). Pre-29 uses the well-known
+        // legacy external Files URI. RELATIVE_PATH likewise exists
+        // only on API 29+; pre-29 the DATA column carries the absolute
+        // path and the same LIKE filtering applies there.
+        val collections: List<Pair<Uri, String>> = if (Build.VERSION.SDK_INT >= 29) {
+            if (volumes.isNotEmpty()) {
+                volumes.mapNotNull { volume ->
+                    val name = volume.mediaStoreVolumeName ?: return@mapNotNull null
+                    try {
+                        MediaStore.Files.getContentUri(name) to volume.volumeId
+                    } catch (e: Exception) {
+                        null
+                    }
                 }
+            } else {
+                emptyList()
             }
-        } else if (Build.VERSION.SDK_INT < 29) {
-            // The volume-name overload is API 29+; pre-29 the no-arg form
-            // is the external-volume collection. RELATIVE_PATH filtering
-            // simply yields nothing there (query failure is isolated).
-            @Suppress("DEPRECATION")
-            listOf(MediaStore.Files.getContentUri() to "primary")
         } else {
-            emptyList()
+            listOf(Uri.parse("content://media/external/file") to "primary")
         }
+        val pathColumn = if (Build.VERSION.SDK_INT >= 29) {
+            MediaStore.MediaColumns.RELATIVE_PATH
+        } else {
+            MediaStore.MediaColumns.DATA
+        }
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            pathColumn,
+        )
         val cap = budgets.maxFilesInspected
         for ((collection, volumeId) in collections) {
             if (items.size >= cap) break
             try {
                 val cursor = contentResolver.query(
                     collection,
-                    MEDIASTORE_PROJECTION,
-                    "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? OR " +
-                        "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                    projection,
+                    "$pathColumn LIKE ? OR $pathColumn LIKE ?",
                     arrayOf("%thumbnails%", "%cache%"),
                     null,
                 ) ?: continue
@@ -278,7 +293,7 @@ class BinaryArtifactCarvingSource(
                     val idIdx = it.getColumnIndex(MediaStore.MediaColumns._ID)
                     val nameIdx = it.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                     val sizeIdx = it.getColumnIndex(MediaStore.MediaColumns.SIZE)
-                    val relIdx = it.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                    val relIdx = it.getColumnIndex(pathColumn)
                     if (idIdx < 0) return@use
                     while (it.moveToNext() && items.size < cap) {
                         val uri = ContentUris.withAppendedId(
@@ -345,13 +360,6 @@ class BinaryArtifactCarvingSource(
                 listOf("android", "media", "com.whatsapp", "whatsapp", "media"),
             "Android/media/org.telegram.messenger/Telegram" to
                 listOf("android", "media", "org.telegram.messenger", "telegram"),
-        )
-
-        private val MEDIASTORE_PROJECTION = arrayOf(
-            MediaStore.MediaColumns._ID,
-            MediaStore.MediaColumns.DISPLAY_NAME,
-            MediaStore.MediaColumns.SIZE,
-            MediaStore.MediaColumns.RELATIVE_PATH,
         )
     }
 }

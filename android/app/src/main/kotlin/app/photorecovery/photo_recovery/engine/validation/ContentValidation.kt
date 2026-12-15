@@ -9,8 +9,10 @@ import android.os.Build
 import app.photorecovery.photo_recovery.engine.model.FailureReason
 import app.photorecovery.photo_recovery.engine.model.ImageFormat
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
+import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /**
@@ -226,6 +228,23 @@ class AndroidCandidateContentValidator(context: Context) :
         ),
     )
 
+private const val MAX_DECODER_SOURCE_BYTES = 256 * 1024 * 1024
+
+/** Reads [input] fully but fails (null) past [maxBytes] instead of allocating without bound. */
+private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
+
 /**
  * Sampled decode probe: bounds first (true dimensions + MIME), then a
  * power-of-two sampled decode capped at [ImageSampling.PROBE_MAX_EDGE_PX].
@@ -297,7 +316,15 @@ class AndroidDecodeProber(
         ) {
             return try {
                 val source = opener.open(locatorUri)?.use { input ->
-                    val decoderSource = ImageDecoder.createSource(input)
+                    // ImageDecoder has no InputStream source overload.
+                    // This fallback (the streaming BitmapFactory path
+                    // above already failed) copies a strictly bounded
+                    // byte buffer and fails closed beyond the cap
+                    // instead of materialising an arbitrarily large
+                    // file in memory.
+                    val bytes = readBoundedBytes(input, MAX_DECODER_SOURCE_BYTES)
+                        ?: return DecodeProbeResult(success = false, format = format)
+                    val decoderSource = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
                     var decodedWidth = 0
                     var decodedHeight = 0
                     val bitmap = ImageDecoder.decodeBitmap(decoderSource) { decoder, info, _ ->

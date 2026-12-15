@@ -140,13 +140,13 @@ class DocumentContentValidator(
         val tailText = String(tail, Charsets.ISO_8859_1)
 
         val eofIndex = tailText.lastIndexOf("%%EOF")
-        if (eofIndex < 0) return invalid()
+        if (eofIndex < 0) return invalid(FailureReason.INVALID_IMAGE)
 
         val sxIndexRel = tailText.lastIndexOf("startxref", eofIndex)
-        if (sxIndexRel < 0) return invalid()
+        if (sxIndexRel < 0) return invalid(FailureReason.INVALID_IMAGE)
         val offset = parseLongAfter(tailText, sxIndexRel + "startxref".length)
-            ?: return invalid()
-        if (offset < 0 || (sizeBytes > 0 && offset >= sizeBytes)) return invalid()
+            ?: return invalid(FailureReason.INVALID_IMAGE)
+        if (offset < 0 || (sizeBytes > 0 && offset >= sizeBytes)) return invalid(FailureReason.INVALID_IMAGE)
 
         val xrefHead = BoundedStreamReader.captureRange(opener, locatorUri, offset, 64)
             ?: return invalid(FailureReason.IO_ERROR)
@@ -155,7 +155,7 @@ class DocumentContentValidator(
         val isXrefStream = XREF_OBJECT_HEADER.matches(
             xrefText.takeWhile { it != '\n' && it != '\r' }.trim(),
         )
-        if (!isXrefTable && !isXrefStream) return invalid()
+        if (!isXrefTable && !isXrefStream) return invalid(FailureReason.INVALID_IMAGE)
 
         val encrypted = tailText.contains("/Encrypt")
 
@@ -220,7 +220,7 @@ class DocumentContentValidator(
             OleDirectoryReader(opener).streamNames(locatorUri, sizeBytes)
         } catch (e: Exception) {
             return invalid(FailureReason.IO_ERROR)
-        } ?: return invalid()
+        } ?: return invalid(FailureReason.INVALID_IMAGE)
         val format = when {
             "WordDocument" in streamNames -> FileFormat.DOC
             "Workbook" in streamNames || "Book" in streamNames -> FileFormat.XLS
@@ -244,7 +244,7 @@ class DocumentContentValidator(
         val info = try {
             reader.inspect(locatorUri, if (sizeBytes > 0) sizeBytes else null)
         } catch (e: ZipFormatException) {
-            return invalid()
+            return invalid(FailureReason.INVALID_IMAGE)
         } catch (e: Exception) {
             return invalid(FailureReason.IO_ERROR)
         }
@@ -277,21 +277,20 @@ class DocumentContentValidator(
         }
         // CRC-verify the package-declaring parts (bounded reads). A
         // corrupt declared part means a corrupt package — never a pass.
+        val mainPartName = when (kind) {
+            ZipPackageKind.DOCX -> "word/document.xml"
+            ZipPackageKind.XLSX -> "xl/workbook.xml"
+            ZipPackageKind.PPTX -> "ppt/presentation.xml"
+            else -> null
+        }
         val partsToVerify = listOfNotNull(
-            info.entryNamed("[ContentTypes].xml"),
+            info.entryNamed("[Content_Types].xml"),
             info.entryNamed("META-INF/manifest.xml"),
-            info.entryNamed(
-                when (kind) {
-                    ZipPackageKind.DOCX -> "word/document.xml"
-                    ZipPackageKind.XLSX -> "xl/workbook.xml"
-                    ZipPackageKind.PPTX -> "ppt/presentation.xml"
-                    else -> null
-                },
-            ),
+            mainPartName?.let { info.entryNamed(it) },
         )
         for (part in partsToVerify) {
             reader.readEntryBytes(locatorUri, part, MAX_PACKAGE_PART_BYTES, retain = false)
-                ?: return invalid()
+                ?: return invalid(FailureReason.INVALID_IMAGE)
         }
         return valid(format, null, false)
     }
@@ -305,7 +304,7 @@ class DocumentContentValidator(
         invalid: (FailureReason) -> ContentValidationResult,
         unsupported: (FileFormat, Boolean) -> ContentValidationResult,
     ): ContentValidationResult {
-        val text = decodePlausibleText(head) ?: return invalid()
+        val text = decodePlausibleText(head) ?: return invalid(FailureReason.INVALID_IMAGE)
         val firstNonWhitespace = text.firstOrNull { !it.isWhitespace() }
         if (firstNonWhitespace == '{' && !text.trimStart().startsWith("{\\rtf")) {
             // JSON-shaped or brace-led content: not a plain-text document

@@ -184,6 +184,9 @@ internal fun ByteArray.be32(index: Int): Long =
     (u8(index).toLong() shl 24) or (u8(index + 1).toLong() shl 16) or
         (u8(index + 2).toLong() shl 8) or u8(index + 3).toLong()
 
+internal fun ByteArray.le16(index: Int): Long =
+    (u8(index).toLong() or (u8(index + 1).toLong() shl 8))
+
 internal fun ByteArray.le32(index: Int): Long =
     u8(index).toLong() or (u8(index + 1).toLong() shl 8) or
         (u8(index + 2).toLong() shl 16) or (u8(index + 3).toLong() shl 24)
@@ -669,9 +672,6 @@ object EbmlParser {
                 // caps/EOF terminate the walk. Stop descending siblings.
                 return
             }
-            // elementStart is retained for readability of the accounting;
-            // consumed-bytes is the authoritative deduction above.
-            @Suppress("UNUSED_EXPRESSION") elementStart
         }
     }
 
@@ -850,7 +850,7 @@ object RiffParser {
         return state.toFacts()
     }
 
-    private class State(private val form: String) {
+    private class State(val form: String) {
         var hasVideo = false
         var hasAudio = false
         var width: Int? = null
@@ -951,8 +951,8 @@ object RiffParser {
                     val fmt = state.fmtChunk
                     if (state.form == "WAVE" && fmt != null && !unknownSize) {
                         val sampleRate = fmt.le32(4)
-                        val blockAlign = fmt.le32(12)
-                        val channels = fmt.le32(2)
+                        val blockAlign = fmt.le16(12)
+                        val channels = fmt.le16(2)
                         val bytesPerSecond = if (blockAlign > 0) {
                             sampleRate * blockAlign
                         } else {
@@ -985,11 +985,11 @@ object RiffParser {
     }
 
     private fun wavFormatValid(fmt: ByteArray): Boolean {
-        val formatTag = fmt.le32(0)
-        val channels = fmt.le32(2)
+        val formatTag = fmt.le16(0)
+        val channels = fmt.le16(2)
         val sampleRate = fmt.le32(4)
         val tagOk = formatTag == 1L || formatTag == 3L || formatTag == 6L ||
-            formatTag == 7L || formatTag == 0xFFFE_L
+            formatTag == 7L || formatTag == 0xFFFEL
         return tagOk && channels in 1..64 && sampleRate > 0
     }
 
@@ -1103,11 +1103,11 @@ object AudioHeadParser {
             if (id == "fmt ") {
                 if (offset + 8 + 16 <= head.size) {
                     val fmt = head.copyOfRange(offset + 8, offset + 8 + 16)
-                    val tag = fmt.le32(0)
-                    val channels = fmt.le32(2)
+                    val tag = fmt.le16(0)
+                    val channels = fmt.le16(2)
                     val sampleRate = fmt.le32(4)
                     val tagOk = tag == 1L || tag == 3L || tag == 6L ||
-                        tag == 7L || tag == 0xFFFE_L
+                        tag == 7L || tag == 0xFFFEL
                     return tagOk && channels in 1..64 && sampleRate > 0
                 }
                 return false

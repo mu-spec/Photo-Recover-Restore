@@ -67,6 +67,8 @@ dependencies {
     // Kotlin coroutines (background I/O + scan orchestration). The Pigeon-
     // generated Kotlin also depends on kotlinx-coroutines.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // SAF tree traversal (DocumentFile) for granted-folder walks/carving.
+    implementation("androidx.documentfile:documentfile:1.0.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")

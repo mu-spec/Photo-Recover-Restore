@@ -80,13 +80,14 @@ object SourceCapabilityEvaluator {
         // the VIDEO grant, an audio source by AUDIO, never by the photo
         // grant — denials stay independent per category.
         val (denied, limited, deniedReason, limitedReason) = when (descriptor.category) {
-            FileCategory.VIDEO -> Triple(
-                videoAccess == MediaAccessState.DENIED ||
+            FileCategory.VIDEO -> MediaStoreVerdict(
+                denied = videoAccess == MediaAccessState.DENIED ||
                     videoAccess == MediaAccessState.UNSUPPORTED,
-                requiresFull(descriptor) && !MediaAccessDecider.hasFullAccess(videoAccess),
-                "video_access_denied",
-                "selected_media_access",
-            ).let { MediaStoreVerdict(it.first, it.second, it.third, it.fourth()) }
+                limited = requiresFull(descriptor) &&
+                    !MediaAccessDecider.hasFullAccess(videoAccess),
+                deniedReason = "video_access_denied",
+                limitedReason = "selected_media_access",
+            )
             FileCategory.AUDIO -> MediaStoreVerdict(
                 denied = audioAccess == MediaAccessState.DENIED ||
                     audioAccess == MediaAccessState.UNSUPPORTED,

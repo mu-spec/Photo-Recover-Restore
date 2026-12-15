@@ -117,6 +117,14 @@ internal class LeCursor(private val bytes: ByteArray) {
     var pos: Int = 0
         private set
 
+    /** Bounds-checked repositioning (the only external way to move [pos]). */
+    fun seek(newPos: Int) {
+        require(newPos in 0..bytes.size) {
+            "cursor seek out of bounds: $newPos of ${bytes.size}"
+        }
+        pos = newPos
+    }
+
     fun remaining(): Int = bytes.size - pos
 
     fun u16(): Int {
@@ -173,7 +181,7 @@ internal object ZipSignatures {
     const val ZIP64_LOCATOR = 0x07064b50L
 }
 
-object BoundedStreamReader {
+internal object BoundedStreamReader {
 
     /** Reads up to [length] bytes starting at [offset] (fewer at EOF). */
     fun captureRange(
@@ -259,7 +267,7 @@ object BoundedStreamReader {
 }
 
 /** Central-directory-first ZIP package reader (see file header). */
-class ZipPackageReader(
+internal class ZipPackageReader(
     private val opener: ContentOpener,
 ) {
 
@@ -271,7 +279,7 @@ class ZipPackageReader(
 
         val eocdRel = findEocd(tail)
         val eocd = LeCursor(tail)
-        eocd.pos = eocdRel
+        eocd.seek(eocdRel)
         if (eocd.u32() != ZipSignatures.EOCD) throw ZipFormatException("bad EOCD signature")
         eocd.skip(6) // disk numbers + entries on this disk
         var entriesTotal = eocd.u16().toLong()
@@ -283,7 +291,7 @@ class ZipPackageReader(
             zip64 = true
             if (eocdRel < 20) throw ZipFormatException("zip64 locator missing")
             val locator = LeCursor(tail)
-            locator.pos = eocdRel - 20
+            locator.seek(eocdRel - 20)
             if (locator.u32() != ZipSignatures.ZIP64_LOCATOR) {
                 throw ZipFormatException("bad zip64 locator")
             }
@@ -400,7 +408,7 @@ class ZipPackageReader(
      */
     fun classifyPackage(locatorUri: String, info: ZipPackageInfo): ZipPackageKind {
         val names = info.entryNames
-        if ("[ContentTypes].xml" in names) {
+        if ("[Content_Types].xml" in names) {
             return when {
                 "word/document.xml" in names -> ZipPackageKind.DOCX
                 "xl/workbook.xml" in names -> ZipPackageKind.XLSX
