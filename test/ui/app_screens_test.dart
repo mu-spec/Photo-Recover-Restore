@@ -771,9 +771,13 @@ void main() {
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Grant folder access'), findsOneWidget);
     expect(find.text('Refresh status'), findsOneWidget);
-    expect(find.text('Engineering Diagnostics'), findsOneWidget);
+    // The Settings row label is sentence-case in the production UI
+    // ("Engineering diagnostics"); the Diagnostics screen's own title
+    // is capitalised differently and is asserted elsewhere.
+    await _scrollToText(tester, 'Engineering diagnostics');
+    expect(find.text('Engineering diagnostics'), findsOneWidget);
 
-    await tester.tap(find.text('Engineering Diagnostics'));
+    await tester.tap(find.text('Engineering diagnostics'));
     await tester.pump();
     expect(diagnosticsOpened, isTrue);
     expect(tester.takeException(), isNull);
