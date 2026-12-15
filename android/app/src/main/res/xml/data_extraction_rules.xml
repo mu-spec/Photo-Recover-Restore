@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- The app-private restoration journal contains installation-local
+             locators and must not be restored to another installation. -->
+        <exclude domain="file" path="restore_journal.jsonl" />
+    </cloud-backup>
+    <device-transfer>
+        <!-- Do not transfer active/completed transaction metadata or URI
+             locators to a different device. -->
+        <exclude domain="file" path="restore_journal.jsonl" />
+    </device-transfer>
+</data-extraction-rules>

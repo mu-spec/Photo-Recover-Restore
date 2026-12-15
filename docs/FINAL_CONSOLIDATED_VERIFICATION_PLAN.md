@@ -110,3 +110,23 @@ remove/degrade the capability and repeat affected tests. Any NOT
 EXECUTED/NOT MEASURED/FAILED critical gate blocks release. Code presence,
 unit test preparation, synthetic design, or a passing build is not
 physical-device proof. No phase 11+ visual redesign is part of this plan.
+
+## Phase 14 Security, Privacy & Play Addendum — Prepared, Not Executed
+
+This additive section preserves all earlier phase-specific procedures and evidence ledgers above. It does not authorize builds, analysis, tests, devices, CI, benchmarks or Play submission.
+
+| Gate | Future procedure | Current status |
+|---|---|---|
+| Permission/runtime matrix | API 24–36 category-separated grants, denial, selected access, revocation and lifecycle | Source reviewed; no runtime evidence |
+| Merged manifest & dependencies | Inspect release merged manifest, transitive SDKs, permissions/components/network and native libraries | Not resolved/built |
+| URI/bridge authorization | Hostile arbitrary URI/path, exact restoration-ledger matching, open/share grants and revocation | Source gate observed; runtime test outstanding |
+| Restoration safety | Collisions, hard-link-unsupported legacy storage, full storage, cancellation, provider failure, no original mutation | API 24–28 unsupported-filesystem fallback remains blocked |
+| SAF destination | User picker lifecycle, collision/no-overwrite, write-close-readback, ownership, interruption/revocation | Not implemented |
+| Journal durability | AtomicFile rollback, corrupt/partial record, crash/power loss, concurrency and backup/transfer | Source rules added; execution outstanding |
+| ZIP64 and hostile archives | Dedicated ZIP64 fixture plus malformed extras, duplicate names, overflow, encryption, traversal and expansion limits | ZIP64 parser code seen; behavior unverified |
+| Accessibility | Assistant continuation text/action separately available via TalkBack, keyboard and large text | Explicit-child semantics source change; untested |
+| Installed version | Compare Settings name/code against PackageManager artifact metadata | Source MethodChannel added; untested |
+| Privacy/Play | Resolve SDK data flows, owner privacy policy, Data Safety, permission declaration, listing/asset review | Drafts only; no submission |
+| ABI/16 KB/release | Signed artifact contents, ABI delivery, ELF alignment, runtime on 16 KB devices | Not built or verified |
+
+Detailed new material: `SECURITY_AND_PRIVACY_AUDIT.md`, `GOOGLE_PLAY_COMPLIANCE_CHECKLIST.md`, `GOOGLE_PLAY_PERMISSION_DECLARATION_DRAFT.md`, `GOOGLE_PLAY_DATA_SAFETY_DRAFT.md`, `PRIVACY_POLICY_DRAFT.md`, `RELEASE_CONFIGURATION_AUDIT.md`, and `ASSET_LICENSE_AUDIT.md`. The release remains blocked by legacy destination compatibility, absent SAF destination lifecycle, debug signing configuration, unverified journal durability/dependencies/merged manifest/16 KB artifacts, and owner/legal/policy input.

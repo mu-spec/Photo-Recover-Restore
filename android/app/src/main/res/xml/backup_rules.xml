@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Transaction records include device-local content URIs and intermediate
+         restore state. They are operational state, not user documents, and must
+         never be copied to another installation/device. -->
+    <exclude domain="file" path="restore_journal.jsonl" />
+</full-backup-content>

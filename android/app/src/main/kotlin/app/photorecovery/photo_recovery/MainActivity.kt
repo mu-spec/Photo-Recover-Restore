@@ -2,6 +2,7 @@ package app.photorecovery.photo_recovery
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import app.photorecovery.photo_recovery.engine.RecoveryEngine
 import app.photorecovery.photo_recovery.engine.bridge.RecoveryEventBridge
@@ -9,6 +10,7 @@ import app.photorecovery.photo_recovery.engine.bridge.RecoveryHostApi
 import app.photorecovery.photo_recovery.engine.bridge.RecoveryHostApiImpl
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 /**
  * Single-activity host. Owns the [RecoveryEngine] lifecycle and the
@@ -42,6 +44,37 @@ class MainActivity : FlutterFragmentActivity() {
             .also { engine = it }
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         RecoveryHostApi.setUp(messenger, RecoveryHostApiImpl(activeEngine))
+        MethodChannel(messenger, APP_INFO_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method != "getAppVersion") {
+                result.notImplemented()
+            } else {
+                try {
+                    @Suppress("DEPRECATION")
+                    val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        packageManager.getPackageInfo(
+                            packageName,
+                            android.content.pm.PackageManager.PackageInfoFlags.of(0),
+                        )
+                    } else {
+                        packageManager.getPackageInfo(packageName, 0)
+                    }
+                    @Suppress("DEPRECATION")
+                    val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        packageInfo.longVersionCode
+                    } else {
+                        packageInfo.versionCode.toLong()
+                    }
+                    result.success(
+                        mapOf(
+                            "versionName" to packageInfo.versionName,
+                            "versionCode" to versionCode,
+                        ),
+                    )
+                } catch (error: Exception) {
+                    result.error("APP_INFO_UNAVAILABLE", "Package version unavailable", null)
+                }
+            }
+        }
         val eventBridge = RecoveryEventBridge(messenger)
         activeEngine.coordinator.eventListener = eventBridge
         // Audio playback lifecycle (Phase 4A) reaches Dart through the
@@ -54,6 +87,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         RecoveryHostApi.setUp(messenger, null)
+        MethodChannel(messenger, APP_INFO_CHANNEL).setMethodCallHandler(null)
         engine?.shutdown()
         engine = null
         super.cleanUpFlutterEngine(flutterEngine)
@@ -75,5 +109,9 @@ class MainActivity : FlutterFragmentActivity() {
         if (!handled) {
             super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         }
+    }
+
+    companion object {
+        private const val APP_INFO_CHANNEL = "app.photorecovery/app_info"
     }
 }

@@ -36,6 +36,7 @@ class RecoveryGuidanceCard extends StatelessWidget {
     };
     return Semantics(
       container: true,
+      explicitChildNodes: true,
       liveRegion: true,
       label: '${recommendation.title}. ${recommendation.message}',
       child: SurfacePanel(

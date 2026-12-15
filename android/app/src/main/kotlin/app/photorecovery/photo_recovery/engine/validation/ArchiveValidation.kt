@@ -287,10 +287,15 @@ internal class ZipPackageReader(
         val eocd = LeCursor(tail)
         eocd.seek(eocdRel)
         if (eocd.u32() != ZipSignatures.EOCD) throw ZipFormatException("bad EOCD signature")
-        eocd.skip(6) // disk numbers + entries on this disk
+        val diskNumber = eocd.u16()
+        val centralDirectoryDisk = eocd.u16()
+        var entriesOnDisk = eocd.u16().toLong()
         var entriesTotal = eocd.u16().toLong()
         var cdSize = eocd.u32()
         var cdOffset = eocd.u32()
+        if (diskNumber != 0 || centralDirectoryDisk != 0) {
+            throw ZipFormatException("multi-disk archives unsupported")
+        }
         var zip64 = false
 
         if (entriesTotal == 0xFFFFL || cdSize == 0xFFFFFFFFL || cdOffset == 0xFFFFFFFFL) {
@@ -301,8 +306,12 @@ internal class ZipPackageReader(
             if (locator.u32() != ZipSignatures.ZIP64_LOCATOR) {
                 throw ZipFormatException("bad zip64 locator")
             }
-            locator.skip(4) // disk with zip64 eocd
+            val zip64RecordDisk = locator.u32()
             val recordOffset = locator.u64()
+            val totalDisks = locator.u32()
+            if (zip64RecordDisk != 0L || totalDisks != 1L) {
+                throw ZipFormatException("multi-disk ZIP64 archives unsupported")
+            }
             val recordBytes = BoundedStreamReader.captureRange(
                 opener, locatorUri, recordOffset, 56,
             ) ?: throw ZipFormatException("zip64 record unreadable")
@@ -311,12 +320,20 @@ internal class ZipPackageReader(
                 throw ZipFormatException("bad zip64 record")
             }
             record.skip(12) // size + versions
-            record.skip(16) // disk numbers + entries on this disk
+            val zip64DiskNumber = record.u32()
+            val zip64CentralDirectoryDisk = record.u32()
+            entriesOnDisk = record.u64()
             entriesTotal = record.u64()
             cdSize = record.u64()
             cdOffset = record.u64()
+            if (zip64DiskNumber != 0L || zip64CentralDirectoryDisk != 0L) {
+                throw ZipFormatException("multi-disk ZIP64 archives unsupported")
+            }
         }
 
+        if (entriesOnDisk != entriesTotal) {
+            throw ZipFormatException("multi-disk archives unsupported")
+        }
         if (entriesTotal < 0 || entriesTotal > ZipLimits.MAX_ENTRIES) {
             throw ZipFormatException("entry count out of bounds")
         }

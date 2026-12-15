@@ -10,6 +10,21 @@ import '../../state/scan_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/design_tokens.dart';
 
+const MethodChannel _appInfoChannel = MethodChannel('app.photorecovery/app_info');
+final Future<Map<Object?, Object?>?> _installedAppVersion = _readInstalledAppVersion();
+
+Future<Map<Object?, Object?>?> _readInstalledAppVersion() async {
+  try {
+    return await _appInfoChannel.invokeMapMethod<Object?, Object?>(
+      'getAppVersion',
+    );
+  } on PlatformException {
+    return null;
+  } on MissingPluginException {
+    return null;
+  }
+}
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
@@ -178,6 +193,28 @@ class SettingsScreen extends StatelessWidget {
               onRetry: c.refreshCapabilities,
             ),
           ],
+          const SizedBox(height: AppSpacing.sectionGap),
+          const SectionHeader('App information'),
+          const SizedBox(height: AppSpacing.tightGap),
+          SurfacePanel(
+            child: FutureBuilder<Map<Object?, Object?>?>(
+              future: _installedAppVersion,
+              builder: (context, snapshot) {
+                final info = snapshot.data;
+                final name = info?['versionName'] as String?;
+                final code = info?['versionCode']?.toString();
+                final display = name == null || name.isEmpty
+                    ? 'Unavailable'
+                    : code == null
+                        ? name
+                        : '$name ($code)';
+                return Semantics(
+                  label: 'Installed app version: $display',
+                  child: Text('Version  $display', style: AppText.secondary),
+                );
+              },
+            ),
+          ),
           const SizedBox(height: AppSpacing.sectionGap),
           const SectionHeader('Engineering'),
           const SizedBox(height: AppSpacing.tightGap),

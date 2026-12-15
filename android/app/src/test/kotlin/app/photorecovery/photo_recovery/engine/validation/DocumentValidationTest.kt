@@ -5,6 +5,7 @@ import app.photorecovery.photo_recovery.engine.model.ValidationStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -87,6 +88,52 @@ class DocumentValidationTest {
                 zip.putNextEntry(e); zip.write(data); zip.closeEntry()
             }
         }
+        return out.toByteArray()
+    }
+
+    /** Hand-built single-entry ZIP64 fixture; never writes or extracts an entry. */
+    private fun zip64Bytes(name: String, data: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        fun u16(value: Int) {
+            out.write(value and 0xff)
+            out.write((value ushr 8) and 0xff)
+        }
+        fun u32(value: Long) {
+            repeat(4) { index -> out.write(((value ushr (8 * index)) and 0xff).toInt()) }
+        }
+        fun u64(value: Long) {
+            repeat(8) { index -> out.write(((value ushr (8 * index)) and 0xff).toInt()) }
+        }
+        val encodedName = name.toByteArray(Charsets.UTF_8)
+        val crc = CRC32().apply { update(data) }.value
+        val localOffset = out.size().toLong()
+        // Local header uses ordinary sizes; ZIP64 values are authoritative in
+        // the central-directory extra field under test.
+        u32(0x04034b50L); u16(20); u16(0); u16(0); u16(0); u16(0)
+        u32(crc); u32(data.size.toLong()); u32(data.size.toLong())
+        u16(encodedName.size); u16(0); out.write(encodedName); out.write(data)
+        val centralOffset = out.size().toLong()
+        val zip64Extra = ByteArrayOutputStream().apply {
+            write(0x01); write(0x00); write(24); write(0)
+            repeat(3) { index ->
+                val value = when (index) {
+                    0, 1 -> data.size.toLong()
+                    else -> localOffset
+                }
+                repeat(8) { byte -> write(((value ushr (8 * byte)) and 0xff).toInt()) }
+            }
+        }.toByteArray()
+        u32(0x02014b50L); u16(45); u16(45); u16(0); u16(0); u16(0); u16(0)
+        u32(crc); u32(0xffffffffL); u32(0xffffffffL)
+        u16(encodedName.size); u16(zip64Extra.size); u16(0); u16(0); u16(0); u32(0)
+        u32(0xffffffffL); out.write(encodedName); out.write(zip64Extra)
+        val centralSize = out.size().toLong() - centralOffset
+        val zip64EocdOffset = out.size().toLong()
+        u32(0x06064b50L); u64(44); u16(45); u16(45); u32(0); u32(0)
+        u64(1); u64(1); u64(centralSize); u64(centralOffset)
+        u32(0x07064b50L); u32(0); u64(zip64EocdOffset); u32(1)
+        u32(0x06054b50L); u16(0); u16(0); u16(0xffff); u16(0xffff)
+        u32(0xffffffffL); u32(0xffffffffL); u16(0)
         return out.toByteArray()
     }
 
@@ -430,6 +477,33 @@ class DocumentValidationTest {
         val r = arch.validate(locator)
         assertEquals(ValidationStatus.VALID, r.status)
         assertEquals(FileFormat.ZIP, r.fileFormat)
+    }
+
+    @Test
+    fun zip64EntryAndEndRecordsAreRecognizedAndValidated() {
+        val bytes = zip64Bytes("notes.txt", "ZIP64 content".toByteArray())
+        val opener = ContentOpener { java.io.ByteArrayInputStream(bytes) }
+        val info = ZipPackageReader(opener).inspect(locator, bytes.size.toLong())
+        assertTrue(info.zip64)
+        assertEquals(1, info.entries.size)
+        assertEquals("notes.txt", info.entries.single().name)
+        val report = ArchiveContentValidator(
+            opener = opener,
+            sizeProvider = MediaSizeProvider { bytes.size.toLong() },
+        ).validate(locator)
+        assertEquals(ValidationStatus.VALID, report.status)
+        assertEquals(FileFormat.ZIP, report.fileFormat)
+    }
+
+    @Test
+    fun multiDiskClassicZipIsRejected() {
+        val bytes = zipBytes(mapOf("notes.txt" to byteArrayOf(7)))
+        val eocd = bytes.size - 22
+        bytes[eocd + 4] = 1 // disk number (non-zero means a split archive)
+        assertThrows(ZipFormatException::class.java) {
+            ZipPackageReader(ContentOpener { java.io.ByteArrayInputStream(bytes) })
+                .inspect(locator, bytes.size.toLong())
+        }
     }
 
     @Test

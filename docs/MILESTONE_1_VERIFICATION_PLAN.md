@@ -137,3 +137,19 @@ returns the affected rows to outstanding until the owner re-runs and reports.
 | L-27 | Customer-facing backup/OEM/private-storage capability claim audit | Phase 10 updates technique matrix and plans; verify all app copy/screens/prd at final release review | **NOT EXECUTED** |
 
 Ledger rules: (1) corrections never clear rows — only owner re-runs with preserved evidence do; (2) historical owner-reported test counts above are tied to their stated commits and are not current results; (3) Phase 10 does not clear L-01…L-10. It adds L-11 onward and prepares procedures only. Every Phase 1–10 gate remains outstanding until actually run and reported by the owner; final consolidated verification clears only the rows its evidence covers. NOT EXECUTED / NOT MEASURED is never PASS.
+
+## Phase 14 additive verification gates (prepared; not executed)
+
+This addendum preserves the historical owner-reported ledger above. It does not clear any item or supersede its status. Phase 14 adds `docs/FINAL_CONSOLIDATED_VERIFICATION_PLAN.md` and `docs/RELEASE_ACCEPTANCE_MATRIX.md` for security, privacy, backup, Play and artifact requirements.
+
+- Verify explicit backup exclusions for `files/restore_journal.jsonl` on applicable cloud backup and device-transfer paths.
+- Verify the Settings package version against installed PackageManager version name/code.
+- Verify recommendation text and continuation action are separately reachable through TalkBack, keyboard/switch access and large text.
+- Audit merged release manifest, permission usage, resolved/transitive dependencies, SDK network/data behavior and native libraries.
+- Prepare API 24–36 permission and restoration matrix, with special tests for legacy hard-link-unsupported filesystems and any future SAF destination route.
+- Reconcile ZIP64 documentation with parser source; dedicated ZIP64 fixtures and executed tests remain outstanding.
+- Complete journal durability/failure-injection, transaction ownership, collision, cancellation and power-loss verification.
+- Verify release artifact ABI content, signing, target API and native ELF 16 KB alignment.
+- Review Play Photo/Video permission declaration, Data Safety, privacy policy, App Content/listing and licensing only after evidence and owner input.
+
+No Phase 14 item is marked passed merely because source or documentation was added. No prohibited analysis, tests, compilation, build, device, CI, benchmark or Play submission was run in Phase 14.
