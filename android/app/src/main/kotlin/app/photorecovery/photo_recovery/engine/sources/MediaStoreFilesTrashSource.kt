@@ -61,6 +61,7 @@ class MediaStoreFilesTrashSource(
         accessRequirement = AccessRequirement.NONE,
         category = FileCategory.DOCUMENT,
         categories = setOf(FileCategory.DOCUMENT, FileCategory.ARCHIVE),
+        priority = SourceSchedulingPriority.MEDIASTORE_TRASH,
     )
 
     private class Counters {

@@ -941,6 +941,9 @@ class Diagnostics {
     this.restorationFailedCount = 0,
     // Phase 8 restoration outcome counts (stable keys; empty pre-v11).
     this.restoreOutcomeCounts = const <String, int>{},
+    // Phase 9 (v12) genuine performance instrumentation by stable key
+    // (measured ms/counts only; absent key = unavailable, never estimated).
+    this.performanceCounts = const <String, int>{},
     // Phase 3 aggregated walk accounting (walk sources only; zero elsewhere).
     this.survivingCopiesValidated = 0,
     this.thumbnailArtifactsValidated = 0,
@@ -1009,6 +1012,7 @@ class Diagnostics {
         restorationVerifiedCount: dto.restorationVerifiedCount,
         restorationFailedCount: dto.restorationFailedCount,
         restoreOutcomeCounts: dto.restoreOutcomeCounts,
+        performanceCounts: dto.performanceCounts,
         survivingCopiesValidated: dto.survivingCopiesValidated,
         thumbnailArtifactsValidated: dto.thumbnailArtifactsValidated,
         hiddenArtifactsValidated: dto.hiddenArtifactsValidated,
@@ -1081,6 +1085,10 @@ class Diagnostics {
   /// permission_denials, storage_failures, cancelled, skipped,
   /// bytes_copied, bytes_verified, cleanup_failures).
   final Map<String, int> restoreOutcomeCounts;
+
+  /// Phase 9 (v12) measured performance instrumentation (stable keys;
+  /// see Diagnostics.performanceCounts). Empty for pre-v12 snapshots.
+  final Map<String, int> performanceCounts;
 
   /// Valid E3 surviving copies published (Phase 3 walk sources only;
   /// zero for non-file sources).
@@ -1469,6 +1477,9 @@ class ScanTerminatedEvent extends RecoveryEvent {
     this.restorationFailedCount = 0,
     // Phase 8 restoration outcome counts (stable keys; empty pre-v11).
     this.restoreOutcomeCounts = const <String, int>{},
+    // Phase 9 (v12) genuine performance instrumentation by stable key
+    // (measured ms/counts only; absent key = unavailable, never estimated).
+    this.performanceCounts = const <String, int>{},
     // Phase 3 aggregated walk accounting (walk sources only; zero elsewhere).
     this.survivingCopiesValidated = 0,
     this.thumbnailArtifactsValidated = 0,
@@ -1534,6 +1545,7 @@ class ScanTerminatedEvent extends RecoveryEvent {
         restorationVerifiedCount: dto.restorationVerifiedCount,
         restorationFailedCount: dto.restorationFailedCount,
         restoreOutcomeCounts: dto.restoreOutcomeCounts,
+        performanceCounts: dto.performanceCounts,
         survivingCopiesValidated: dto.survivingCopiesValidated,
         thumbnailArtifactsValidated: dto.thumbnailArtifactsValidated,
         hiddenArtifactsValidated: dto.hiddenArtifactsValidated,
@@ -1600,6 +1612,10 @@ class ScanTerminatedEvent extends RecoveryEvent {
   /// permission_denials, storage_failures, cancelled, skipped,
   /// bytes_copied, bytes_verified, cleanup_failures).
   final Map<String, int> restoreOutcomeCounts;
+
+  /// Phase 9 (v12) measured performance instrumentation (stable keys;
+  /// see Diagnostics.performanceCounts). Empty for pre-v12 snapshots.
+  final Map<String, int> performanceCounts;
 
   /// Valid E3 surviving copies published (Phase 3 walk sources only;
   /// zero for non-file sources).

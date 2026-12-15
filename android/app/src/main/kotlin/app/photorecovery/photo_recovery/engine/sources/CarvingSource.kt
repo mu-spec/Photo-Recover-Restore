@@ -78,6 +78,10 @@ class BinaryArtifactCarvingSource(
 
     private val carvingBudgets = CarvingBudgets()
 
+    /** Phase 9 (§16): intra-container continuation state, engine-lifetime
+     * (the source instance is registered once), like walk checkpoints. */
+    private val continuationStore = CarvingContinuationStore()
+
     // Phase 5 correction: carving lanes 1-2 (legacy seeds + user-granted
     // SAF trees) need no photo permission. The inherited Phase 4 gating
     // (MEDIA_STORE plane + ANY_PHOTO_ACCESS) wrongly blocked SAF-only
@@ -90,6 +94,7 @@ class BinaryArtifactCarvingSource(
         plane = AccessPlane.SAF,
         minSdk = 24,
         accessRequirement = AccessRequirement.NONE,
+        priority = SourceSchedulingPriority.BINARY_CARVING,
     )
 
     override fun createFileHandler(
@@ -109,6 +114,8 @@ class BinaryArtifactCarvingSource(
             segmentValidatorFactory = segmentValidatorFactory,
             clock = { System.currentTimeMillis() },
             checkActive = { context.checkActive() },
+            continuationStore = continuationStore,
+            continueIncomplete = context.continueIncomplete,
         )
         return { item ->
             processor.process(item, emit)
@@ -369,6 +376,77 @@ class BinaryArtifactCarvingSource(
  * exclusion → signature scan → structural parse → decode validation →
  * active-hash check → identity claim → publish (+ nested EXIF lane).
  */
+/**
+ * Phase 9 (§16) intra-container carving continuation state.
+ *
+ * One entry per container host identity (volume + canonical path or
+ * locator): the absolute byte position reached by a budget-truncated
+ * or cancelled partial scan, the freshness evidence observed then
+ * (container length + last-modified), and every signature offset
+ * already processed (so continuation never publishes twice). Entries
+ * are engine-lifetime in memory, exactly like walk checkpoints;
+ * a container whose length/mtime no longer matches invalidates its
+ * entry and rescans from byte 0. Bounded by host count ×
+ * [MAX_PROCESSED_OFFSETS]; over-bound entries are dropped.
+ */
+class CarvingContinuationStore {
+
+    data class State(
+        val nextOffset: Long,
+        val containerLength: Long,
+        val lastModifiedMs: Long,
+        val processedOffsets: Set<Long>,
+    )
+
+    private val states = java.util.concurrent.ConcurrentHashMap<String, State>()
+
+    /**
+     * Saved state for [hostKey] when its freshness evidence still
+     * matches the live container; null otherwise (stale entries are
+     * evicted). Resuming requires usable evidence: positive length
+     * agreement, or positive mtime agreement when length is unknown.
+     */
+    fun load(hostKey: String, containerLength: Long, lastModifiedMs: Long): State? {
+        val state = states[hostKey] ?: return null
+        val lengthAgrees = containerLength > 0L && state.containerLength > 0L &&
+            containerLength == state.containerLength
+        val lengthContradicts = containerLength > 0L && state.containerLength > 0L &&
+            containerLength != state.containerLength
+        val mtimeAgrees = lastModifiedMs > 0L && state.lastModifiedMs > 0L &&
+            lastModifiedMs == state.lastModifiedMs
+        val mtimeContradicts = lastModifiedMs > 0L && state.lastModifiedMs > 0L &&
+            lastModifiedMs != state.lastModifiedMs
+        val usable = (lengthAgrees && !mtimeContradicts) ||
+            (mtimeAgrees && !lengthContradicts)
+        if (!usable) {
+            states.remove(hostKey, state)
+            return null
+        }
+        return state
+    }
+
+    fun save(hostKey: String, state: State) {
+        states[hostKey] = state
+    }
+
+    fun clear(hostKey: String) {
+        states.remove(hostKey)
+    }
+
+    fun clearAll() {
+        states.clear()
+    }
+
+    /** Number of containers with saved continuation state. */
+    val size: Int
+        get() = states.size
+
+    companion object {
+        /** Bound on remembered processed offsets per container. */
+        const val MAX_PROCESSED_OFFSETS = 8192
+    }
+}
+
 class BinaryCarvingProcessor(
     private val sessionId: String,
     private val sourceId: String,
@@ -382,6 +460,9 @@ class BinaryCarvingProcessor(
         (ContainerByteSource, Long, Long) -> CandidateContentValidator,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val checkActive: () -> Unit = {},
+    /** Phase 9 (§16): resume partially scanned containers across scans. */
+    private val continuationStore: CarvingContinuationStore? = null,
+    private val continueIncomplete: Boolean = false,
 ) {
 
     suspend fun process(item: WalkItem, emit: suspend (RecoveryCandidate) -> Unit) {
@@ -414,12 +495,41 @@ class BinaryCarvingProcessor(
             extensionless = !item.hasUsableExtension,
         )
 
-        val scanStream = source.openAt(0) ?: run {
+        // Phase 9 (§16) intra-container continuation: when the caller
+        // asked to continue an incomplete scan and this container has a
+        // saved partial position whose freshness evidence (length +
+        // mtime) still matches, resume scanning near that position
+        // instead of restarting at byte 0. Already-processed signature
+        // offsets are seeded into the scanner so no segment publishes
+        // twice; the 16-byte overlap at the resume point ensures a
+        // signature straddling the boundary is still found. A container
+        // whose length/mtime changed (or with no usable freshness
+        // evidence) invalidates the state and rescans from the start.
+        val hostKey = item.volumeId + "|" +
+            (item.canonicalPathForIndex ?: item.locatorUri)
+        val resumed = if (continueIncomplete) {
+            continuationStore?.load(
+                hostKey, containerLength, item.lastModifiedMs,
+            )
+        } else {
+            null
+        }
+        val resumePoint = resumed?.let { state ->
+            maxOf(0L, state.nextOffset - SignatureScanner.OVERLAP_BYTES)
+        } ?: 0L
+        val processedOffsets = resumed?.processedOffsets?.toMutableSet()
+            ?: mutableSetOf()
+
+        val scanStream = source.openAt(resumePoint) ?: run {
             counters.invalidOrInaccessible++
             return
         }
         val scan = try {
-            SignatureScanner.scan(scanStream, carvingBudgets, checkActive)
+            SignatureScanner.scan(
+                scanStream, carvingBudgets, checkActive,
+                startOffset = resumePoint,
+                priorOffsets = processedOffsets,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -439,12 +549,20 @@ class BinaryCarvingProcessor(
 
         var cursor = 0L
         var attempts = 0
-        for (match in scan.matches) {
+        var incompleteResumeAt: Long? = null
+        try {
+          for (match in scan.matches) {
             checkActive()
-            if (match.offset < cursor) continue
+            if (match.offset < cursor) {
+                // Inside an already-handled segment: handled, never
+                // reprocessed on a later continuation either.
+                processedOffsets += match.offset
+                continue
+            }
             attempts++
             if (attempts > carvingBudgets.maxSignatureAttemptsPerContainer) {
                 counters.budgetLimitEvents++
+                incompleteResumeAt = match.offset
                 break
             }
             counters.signatureMatches++
@@ -480,7 +598,60 @@ class BinaryCarvingProcessor(
                     )
                 }
             }
+            // Mark processed only after the segment was fully handled:
+            // a cancellation mid-parse/mid-emit must leave this offset
+            // unprocessed so continuation retries it (the reconciler
+            // suppresses any duplicate if emission actually happened).
+            processedOffsets += match.offset
+          }
+        } catch (e: CancellationException) {
+            // §16: persist the resume position (first unprocessed byte)
+            // before propagating so a continued scan loses neither
+            // coverage nor already-published segments.
+            saveContinuation(
+                hostKey, containerLength, item.lastModifiedMs,
+                nextOffset = cursor, processedOffsets = processedOffsets,
+            )
+            throw e
         }
+        // Finalize continuation state for this container.
+        val resumeAt = incompleteResumeAt
+        when {
+            resumeAt != null -> saveContinuation(
+                hostKey, containerLength, item.lastModifiedMs,
+                nextOffset = resumeAt, processedOffsets = processedOffsets,
+            )
+            scan.budgetLimited -> saveContinuation(
+                hostKey, containerLength, item.lastModifiedMs,
+                nextOffset = scan.endOffset, processedOffsets = processedOffsets,
+            )
+            else -> continuationStore?.clear(hostKey)
+        }
+    }
+
+    private fun saveContinuation(
+        hostKey: String,
+        containerLength: Long,
+        lastModifiedMs: Long,
+        nextOffset: Long,
+        processedOffsets: Set<Long>,
+    ) {
+        val store = continuationStore ?: return
+        if (processedOffsets.size > CarvingContinuationStore.MAX_PROCESSED_OFFSETS) {
+            // Honest bound: an over-long processed set restarts the
+            // container next time rather than growing without limit.
+            store.clear(hostKey)
+            return
+        }
+        store.save(
+            hostKey,
+            CarvingContinuationStore.State(
+                nextOffset = nextOffset,
+                containerLength = containerLength,
+                lastModifiedMs = lastModifiedMs,
+                processedOffsets = processedOffsets.toSet(),
+            ),
+        )
     }
 
     /**

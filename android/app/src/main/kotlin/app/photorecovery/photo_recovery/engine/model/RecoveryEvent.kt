@@ -56,6 +56,10 @@ data class ScanTerminatedEvent(
      * RestoreOutcomeCounters.outcomeCounts). Empty for pre-Phase-8
      * snapshots. */
     val restoreOutcomeCounts: Map<String, Long> = emptyMap(),
+    /** Phase 9 genuine performance instrumentation (stable keys;
+     * measured ms/counts only; absent key = unavailable). See
+     * PerformanceMetrics. Never contains paths or candidate data. */
+    val performanceCounts: Map<String, Long> = emptyMap(),
     // Phase 3 survivor/thumbnail walk accounting (aggregated).
     /** Valid E3 surviving copies published by file-walk sources. */
     val survivingCopiesValidated: Int = 0,
@@ -292,6 +296,11 @@ data class RecoveryDiagnostics(
      * RestoreOutcomeCounters.outcomeCounts). Empty for pre-Phase-8
      * snapshots. */
     val restoreOutcomeCounts: Map<String, Long> = emptyMap(),
+    /** Phase 9 genuine performance instrumentation (stable keys;
+     * measured ms/counts only; absent key = unavailable). See
+     * PerformanceMetrics. Restoration keys (restore_*) accumulate
+     * across scans; scan keys reset per session. */
+    val performanceCounts: Map<String, Long> = emptyMap(),
     // Phase 3 aggregated walk accounting (contract v4).
     val survivingCopiesValidated: Int = 0,
     val thumbnailArtifactsValidated: Int = 0,

@@ -710,6 +710,25 @@ class DiagnosticsScreen extends StatelessWidget {
                 '${diag.restoreOutcomeCounts['bytes_copied'] ?? 0} / '
                 '${diag.restoreOutcomeCounts['bytes_verified'] ?? 0}'
           ),
+          // Phase 9 (§§31-32): genuine measured performance instrumentation.
+          // Only keys the engine actually measured appear; absent keys are
+          // unavailable data and are never estimated or displayed as zero
+          // for metrics that were not recorded this session. No paths or
+          // candidate content are involved — stable keys and numbers only.
+          if (diag.performanceCounts.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'Measured performance (this session unless noted)',
+              style: AppText.secondary,
+            ),
+            for (final entry in _sortedPerformanceEntries(diag))
+              InfoRow(
+                label: _performanceLabel(entry.key),
+                value: entry.key.endsWith('_ms')
+                    ? '${entry.value} ms'
+                    : '${entry.value}',
+              ),
+          ],
         ],
       ),
     );
@@ -783,4 +802,75 @@ class DiagnosticsScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Phase 9 (§32): stable-key presentation for measured performance data.
+/// Unknown future keys fall back to their raw key (sorted last).
+String _performanceLabel(String key) {
+  switch (key) {
+    case 'first_candidate_ms':
+      return 'First genuine candidate (from scan start)';
+    case 'first_batch_ms':
+      return 'First published batch (from scan start)';
+    case 'invariant_validation_ms':
+      return 'Invariant validation (total measured)';
+    case 'validation_reuse_hits':
+      return 'Validation evidence reuses';
+    case 'validation_reuse_misses':
+      return 'Validation evidence computations';
+    case 'source_concurrency_high_water':
+      return 'Peak concurrent sources';
+    case 'source_cancelled':
+      return 'Sources cancelled';
+    case 'source_failed':
+      return 'Sources failed';
+    case 'preview_requests':
+      return 'Preview requests';
+    case 'preview_coalesced':
+      return 'Preview requests coalesced';
+    case 'preview_ms':
+      return 'Preview generation (total measured)';
+    case 'restore_copy_ms':
+      return 'Copy restoration (total measured, all sessions)';
+    case 'restore_hash_ms':
+      return 'Restore hashing (total measured, all sessions)';
+    case 'restore_items':
+      return 'Items copy-restored (all sessions)';
+    default:
+      if (key.startsWith('source:') && key.endsWith('_ms')) {
+        return 'Source ${key.substring(7, key.length - 3)} (measured)';
+      }
+      return key;
+  }
+}
+
+/// Known keys first (in display order), remaining measured keys sorted.
+List<MapEntry<String, int>> _sortedPerformanceEntries(Diagnostics diag) {
+  const order = <String>[
+    'first_candidate_ms',
+    'first_batch_ms',
+    'source_concurrency_high_water',
+    'preview_requests',
+    'preview_coalesced',
+    'preview_ms',
+    'invariant_validation_ms',
+    'validation_reuse_hits',
+    'validation_reuse_misses',
+    'restore_copy_ms',
+    'restore_hash_ms',
+    'restore_items',
+    'source_cancelled',
+    'source_failed',
+  ];
+  final entries = diag.performanceCounts.entries.toList();
+  entries.sort((a, b) {
+    final ia = order.indexOf(a.key);
+    final ib = order.indexOf(b.key);
+    final ra = ia < 0 ? order.length : ia;
+    final rb = ib < 0 ? order.length : ib;
+    if (ra != rb) return ra.compareTo(rb);
+    return a.key.compareTo(b.key);
+  });
+  return entries;
 }

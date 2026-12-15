@@ -69,6 +69,12 @@ class RestoreTransactionJournalTest {
         }
     }
 
+    /** §25: storage whose every durable write fails. */
+    private class FailingStorage : RestoreJournalStorage {
+        override fun readLines(): List<String> = emptyList()
+        override fun writeLines(lines: List<String>): Boolean = false
+    }
+
     private fun journalOf(vararg records: JournalRecord): RestoreTransactionJournal {
         val journal = RestoreTransactionJournal.inMemory()
         journal.replaceAll(records.toList())
@@ -274,5 +280,41 @@ class RestoreTransactionJournalTest {
                 emptyList(),
             )?.mimeType,
         )
+    }
+
+    // -- Phase 9 (§25) durable-or-refuse -------------------------------------
+
+    @Test
+    fun preparedRefusesAndRetainsNothingWhenStorageFails() {
+        val journal = RestoreTransactionJournal(FailingStorage(), clock = { 1000L })
+        val accepted = journal.prepared(record("t-fail", TxnState.PREPARED))
+        assertTrue(!accepted)
+        assertNull(journal.record("t-fail"))
+        assertTrue(journal.records().isEmpty())
+    }
+
+    @Test
+    fun preparedRefusesAtNonTerminalCapacityWithoutEvicting() {
+        val storage = InMemoryRestoreJournalStorage()
+        val journal = RestoreTransactionJournal(
+            storage, clock = { 1000L }, maxRecords = 2, retainedTerminal = 1,
+        )
+        assertTrue(journal.prepared(record("a", TxnState.PREPARED)))
+        assertTrue(journal.prepared(record("b", TxnState.PREPARED)))
+        // Non-terminal records are never silently discarded to make room.
+        assertTrue(!journal.prepared(record("c", TxnState.PREPARED)))
+        assertEquals(setOf("a", "b"), journal.records().map { it.txnId }.toSet())
+        // Completing one frees a durable slot for the next transaction.
+        assertTrue(journal.completed("a"))
+        assertTrue(journal.prepared(record("c", TxnState.PREPARED)))
+    }
+
+    @Test
+    fun transitionsReportDurabilityHonestly() {
+        val journal = RestoreTransactionJournal(FailingStorage(), clock = { 1000L })
+        assertTrue(!journal.prepared(record("t1", TxnState.PREPARED)))
+        assertTrue(!journal.allocated("t1", "content://owned/1"))
+        assertTrue(!journal.verified("t1", "ab".repeat(32), 10L))
+        assertTrue(!journal.failed("t1"))
     }
 }

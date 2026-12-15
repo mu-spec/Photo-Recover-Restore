@@ -299,6 +299,8 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
   int candidateUpdates = 0,
   // Phase 8 restoration outcome counts (contract v11).
   Map<String, int> restoreOutcomeCounts = const <String, int>{},
+  // Phase 9 performance counts (contract v12).
+  Map<String, int> performanceCounts = const <String, int>{},
 }) {
   return bridge.DiagnosticsDto(
     sessionId: kSessionId,
@@ -361,6 +363,7 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
     unresolvedIdentityRelationships: unresolvedIdentityRelationships,
     candidateUpdates: candidateUpdates,
     restoreOutcomeCounts: restoreOutcomeCounts,
+    performanceCounts: performanceCounts,
     verifiedHashCount: verifiedHashCount,
   );
 }

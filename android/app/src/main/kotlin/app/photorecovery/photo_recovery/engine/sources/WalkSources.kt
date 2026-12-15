@@ -118,10 +118,14 @@ abstract class BaseWalkPhotoSource(
         val state = WalkTraversalState()
         // Phase 4 continuation: resume from the saved traversal position
         // when asked; a fresh scan clears stale checkpoints explicitly.
+        // Phase 9 (§17): checkpoints are keyed by requested scope — a
+        // continuation under a DIFFERENT category scope must not skip
+        // files that scope never examined in the earlier scan.
+        val checkpointKey = descriptor.sourceId + "|" + context.scanScope.name
         val resumedFrom = if (context.continueIncomplete) {
-            checkpointStore.load(descriptor.sourceId)
+            checkpointStore.load(checkpointKey)
         } else {
-            checkpointStore.clear(descriptor.sourceId)
+            checkpointStore.clear(checkpointKey)
             0L
         }
         state.skipFilesRemaining = resumedFrom
@@ -137,10 +141,10 @@ abstract class BaseWalkPhotoSource(
             // Incomplete (budget-truncated or cancelled) walks save their
             // traversal position for continuation; complete walks clear it.
             if (completedClean) {
-                checkpointStore.clear(descriptor.sourceId)
+                checkpointStore.clear(checkpointKey)
             } else {
                 checkpointStore.save(
-                    descriptor.sourceId,
+                    checkpointKey,
                     resumedFrom + state.filesSeen,
                 )
             }
@@ -245,6 +249,7 @@ class HiddenSurvivorWalkSource(
         minSdk = 24,
         accessRequirement = AccessRequirement.ANY_PHOTO_ACCESS,
         categories = WALK_CATEGORIES,
+        priority = SourceSchedulingPriority.MESSAGING_AND_BACKUP,
     )
 
     override suspend fun runWalks(
@@ -352,6 +357,7 @@ class ThumbnailStoreWalkSource(
         minSdk = 24,
         accessRequirement = AccessRequirement.ANY_PHOTO_ACCESS,
         categories = WALK_CATEGORIES,
+        priority = SourceSchedulingPriority.KNOWN_ARTIFACT_LOCATIONS,
     )
 
     override suspend fun runWalks(
@@ -523,6 +529,7 @@ class CacheSurvivorWalkSource(
         minSdk = 24,
         accessRequirement = AccessRequirement.NONE,
         categories = WALK_CATEGORIES,
+        priority = SourceSchedulingPriority.CACHE_AND_THUMBNAILS,
     )
 
     override suspend fun runWalks(

@@ -28,6 +28,7 @@ import app.photorecovery.photo_recovery.engine.validation.ClassificationContext
 import app.photorecovery.photo_recovery.engine.validation.ConservativeCandidateClassifier
 import app.photorecovery.photo_recovery.engine.validation.InvariantCandidateValidator
 import app.photorecovery.photo_recovery.engine.validation.ValidationContext
+import app.photorecovery.photo_recovery.engine.validation.ValidationOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,12 +115,148 @@ class RecoveryCoordinator(
 
     private val diagnosticsBySession = ConcurrentHashMap<String, RecoveryDiagnostics>()
 
+    /**
+     * Phase 9 (§13) scoped validation-evidence reuse. The coordinator
+     * validator is a pure function of (candidate, sessionId), so repeat
+     * emissions of the same physical item within one scan (same locator
+     * + volume + byte range + size + hash + validator version) reuse the
+     * first outcome instead of re-running invariant checks. NEVER keyed
+     * on filename/size alone. Cleared whenever the session changes.
+     */
+    private val validationCache = ConcurrentHashMap<String, ValidationOutcome>()
+
+    @Volatile
+    private var validationCacheSession: String? = null
+
+    /** Derived store aggregates cached by [CandidateStore.version] (§18);
+     * diagnostics reads on a live scan no longer rescan every candidate. */
+    private data class StoreAggregates(
+        val groupCount: Int,
+        val retainedCopies: Int,
+        val deferredHashCount: Int,
+        val verifiedHashCount: Int,
+        val categoryCounts: List<CategoryCount>,
+    )
+
+    @Volatile
+    private var aggregatesVersion: Long = -1L
+
+    @Volatile
+    private var aggregatesCache: StoreAggregates? = null
+
+    private val aggregatesLock = Any()
+
+    private fun validationCacheKey(candidate: RecoveryCandidate): String =
+        buildString {
+            append(VALIDATOR_VERSION); append('|')
+            append(candidate.sessionId); append('|')
+            append(candidate.volumeId); append('|')
+            append(candidate.locatorKind.name); append('|')
+            append(candidate.locatorUri.orEmpty()); append('|')
+            append(candidate.hostLocatorUri.orEmpty()); append('|')
+            append(candidate.containerOffset ?: -1L); append('|')
+            append(candidate.containerLength ?: -1L); append('|')
+            append(candidate.sizeBytes ?: -1L); append('|')
+            append(candidate.sha256.orEmpty()); append('|')
+            append(candidate.category.name); append('|')
+            append(candidate.accessibility.name); append('|')
+            append(candidate.validationStatus.name); append('|')
+            append(candidate.failureReason.name)
+        }
+
+    private fun validateCached(
+        candidate: RecoveryCandidate,
+        sessionId: String,
+    ): ValidationOutcome {
+        if (validationCacheSession != sessionId) {
+            synchronized(validationCache) {
+                if (validationCacheSession != sessionId) {
+                    validationCache.clear()
+                    validationCacheSession = sessionId
+                }
+            }
+        }
+        val key = validationCacheKey(candidate)
+        validationCache[key]?.let { cached ->
+            PerformanceMetrics.increment("validation_reuse_hits")
+            return cached
+        }
+        PerformanceMetrics.increment("validation_reuse_misses")
+        val startedNs = System.nanoTime()
+        val outcome = validator.validate(candidate, ValidationContext(sessionId))
+        PerformanceMetrics.recordDurationMs(
+            "invariant_validation_ms", System.nanoTime() - startedNs,
+        )
+        if (validationCache.size >= MAX_VALIDATION_CACHE_ENTRIES) {
+            validationCache.clear()
+        }
+        validationCache[key] = outcome
+        return outcome
+    }
+
+    /** One-pass store aggregates, cached until the store next mutates. */
+    private fun aggregatesFor(sessionId: String): StoreAggregates {
+        val version = candidateStore.version()
+        aggregatesCache?.let { cached ->
+            if (aggregatesVersion == version) return cached
+        }
+        synchronized(aggregatesLock) {
+            val versionNow = candidateStore.version()
+            aggregatesCache?.let { cached ->
+                if (aggregatesVersion == versionNow) return cached
+            }
+            val counts = HashMap<String, Int>()
+            val byCategory = LinkedHashMap<FileCategory, MutableList<RecoveryCandidate>>()
+            var deferred = 0
+            var verified = 0
+            for (candidate in candidateStore.candidates(sessionId)) {
+                candidate.exactDuplicateGroupId?.let { groupId ->
+                    counts[groupId] = (counts[groupId] ?: 0) + 1
+                }
+                byCategory.getOrPut(candidate.category) { mutableListOf() } += candidate
+                when (candidate.hashVerificationState) {
+                    HashVerificationState.DEFERRED -> deferred++
+                    HashVerificationState.VERIFIED -> verified++
+                    else -> Unit
+                }
+            }
+            var groups = 0
+            var extraCopies = 0
+            for (size in counts.values) {
+                if (size >= 2) {
+                    groups++
+                    extraCopies += size - 1
+                }
+            }
+            val aggregates = StoreAggregates(
+                groupCount = groups,
+                retainedCopies = extraCopies,
+                deferredHashCount = deferred,
+                verifiedHashCount = verified,
+                categoryCounts = byCategory.map { (category, items) ->
+                    CategoryCount(
+                        category = category,
+                        published = items.size,
+                        verifiedDeleted = items.count {
+                            it.recoveryClass ==
+                                app.photorecovery.photo_recovery.engine.model.RecoveryClass.VERIFIED_DELETED
+                        },
+                    )
+                }.sortedBy { it.category.ordinal },
+            )
+            aggregatesCache = aggregates
+            aggregatesVersion = versionNow
+            return aggregates
+        }
+    }
+
     fun start(request: ScanRequest): StartScanResult {
         val session = sessionManager.tryCreateSession()
             ?: return StartScanResult.AlreadyRunning(
                 sessionManager.activeSessionId() ?: "unknown",
             )
         candidateStore.retainOnly(session.sessionId)
+        PerformanceMetrics.resetSession()
         reconciler.beginSession(session.sessionId)
         diagnosticsBySession.keys.filter { it != session.sessionId }
             .forEach { diagnosticsBySession.remove(it) }
@@ -163,7 +300,9 @@ class RecoveryCoordinator(
         )
         val restoreSnapshot = restoreCounters?.snapshot()
         val recon = reconciler.snapshot()
-        val (groupCount, retainedCopies) = contentGroupMetrics(sessionId)
+        val aggregates = aggregatesFor(sessionId)
+        val (groupCount, retainedCopies) =
+            aggregates.groupCount to aggregates.retainedCopies
         val retainedCount = candidateStore.count(sessionId)
         return stored.copy(
             elapsedMs = elapsedMs,
@@ -185,6 +324,7 @@ class RecoveryCoordinator(
             unresolvedIdentityRelationships =
                 recon.unresolvedIdentityRelationships,
             candidateUpdates = recon.candidateUpdates,
+            performanceCounts = PerformanceMetrics.snapshot(),
         )
     }
 
@@ -246,9 +386,17 @@ class RecoveryCoordinator(
                 }
                 else -> {
                     onScanStarting()
+                    // Phase 9 (§6): launch in scheduling-tier order
+                    // (stable within a tier: registration order kept).
+                    // The bounded semaphore admits FIFO, so every tier
+                    // is eventually admitted — priority orders starts,
+                    // it never excludes or starves a source.
+                    val scheduled = authorised.sortedBy {
+                        it.descriptor.priority.ordinal
+                    }
                     val semaphore = Semaphore(maxConcurrency)
                     coroutineScope {
-                        authorised.map { source ->
+                        scheduled.map { source ->
                             async {
                                 semaphore.withPermit {
                                     val outcome = runSource(
@@ -368,6 +516,7 @@ class RecoveryCoordinator(
                 pendingBatch.clear()
                 copy
             }
+            PerformanceMetrics.firstBatch()
             val delivered = deliver(
                 CandidateBatchEvent(session.sessionId, batch),
             )
@@ -392,6 +541,7 @@ class RecoveryCoordinator(
                 if (!delivered) droppedProgress.incrementAndGet()
             },
             continueIncomplete = continueIncomplete,
+            scanScope = request.scope,
         )
 
         // Phase 6 integrity corrections (§1): publication decisions are
@@ -405,14 +555,13 @@ class RecoveryCoordinator(
             copyRestorationAvailable = copyRestorationAvailable,
         )
 
+        PerformanceMetrics.sourceStarted()
+        val sourceStartedNs = System.nanoTime()
         return try {
             val outcome = source.scan(context) { rawCandidate ->
                 controller.checkActive()
                 reconciler.recordRawDiscovery()
-                val validation = validator.validate(
-                    rawCandidate,
-                    ValidationContext(session.sessionId),
-                )
+                val validation = validateCached(rawCandidate, session.sessionId)
                 val validated = if (validation.status == rawCandidate.validationStatus &&
                     validation.failureReason == rawCandidate.failureReason
                 ) {
@@ -447,6 +596,7 @@ class RecoveryCoordinator(
                             ReconciliationOutcome.SuppressedDuplicate -> null
                         }
                         if (toDeliver != null) {
+                            PerformanceMetrics.firstCandidate()
                             emitted.incrementAndGet()
                             val shouldFlush = synchronized(batchLock) {
                                 pendingBatch += toDeliver
@@ -476,6 +626,10 @@ class RecoveryCoordinator(
                 }
             }
             flushBatch()
+            PerformanceMetrics.recordDurationMs(
+                "source:" + sourceId + "_ms", System.nanoTime() - sourceStartedNs,
+            )
+            PerformanceMetrics.sourceFinished()
             outcome.copy(
                 sessionId = session.sessionId,
                 candidatesEmitted = emitted.get(),
@@ -485,6 +639,8 @@ class RecoveryCoordinator(
                 staleCandidateRejections = staleCandidateRejections.get(),
             )
         } catch (e: CancellationException) {
+            PerformanceMetrics.sourceFinished()
+            PerformanceMetrics.increment("source_cancelled")
             flushBatchQuietly(pendingBatch, batchLock, session, droppedBatches)
             SourceOutcome(
                 sessionId = session.sessionId,
@@ -494,6 +650,11 @@ class RecoveryCoordinator(
                 failureReason = FailureReason.USER_CANCELLED,
             )
         } catch (e: Throwable) {
+            PerformanceMetrics.recordDurationMs(
+                "source:" + sourceId + "_ms", System.nanoTime() - sourceStartedNs,
+            )
+            PerformanceMetrics.sourceFinished()
+            PerformanceMetrics.increment("source_failed")
             flushBatchQuietly(pendingBatch, batchLock, session, droppedBatches)
             SourceOutcome(
                 sessionId = session.sessionId,
@@ -506,59 +667,6 @@ class RecoveryCoordinator(
             )
         }
     }
-
-    /** Distinct-item per-category counts from the retained store. Grouped
-     * identical-content items count once per distinct candidate (FR-21). */
-    private fun categoryCountsFor(sessionId: String): List<CategoryCount> =
-        candidateStore.candidates(sessionId)
-            .groupBy { it.category }
-            .map { (category, items) ->
-                CategoryCount(
-                    category = category,
-                    published = items.size,
-                    verifiedDeleted = items.count {
-                        it.recoveryClass ==
-                            app.photorecovery.photo_recovery.engine.model.RecoveryClass.VERIFIED_DELETED
-                    },
-                )
-            }
-            .sortedBy { it.category.ordinal }
-
-    /**
-     * Store-derived exact-content metrics: (groups with 2+ retained
-     * members, retained candidates beyond the first in each verified
-     * group). Single pass over retained rows; grouping never reduces
-     * the unique retained total.
-     */
-    private fun contentGroupMetrics(sessionId: String): Pair<Int, Int> {
-        val counts = HashMap<String, Int>()
-        for (candidate in candidateStore.candidates(sessionId)) {
-            val groupId = candidate.exactDuplicateGroupId ?: continue
-            counts[groupId] = (counts[groupId] ?: 0) + 1
-        }
-        var groups = 0
-        var extraCopies = 0
-        for (size in counts.values) {
-            if (size >= 2) {
-                groups++
-                extraCopies += size - 1
-            }
-        }
-        return groups to extraCopies
-    }
-
-    /** T-34 hash-state accounting from the retained store (Phase 4A):
-     * deferred items were published without an in-scan hash and are
-     * verified at restore time; verified items carry a full SHA-256. */
-    private fun deferredHashCountFor(sessionId: String): Int =
-        candidateStore.candidates(sessionId).count {
-            it.hashVerificationState == HashVerificationState.DEFERRED
-        }
-
-    private fun verifiedHashCountFor(sessionId: String): Int =
-        candidateStore.candidates(sessionId).count {
-            it.hashVerificationState == HashVerificationState.VERIFIED
-        }
 
     private fun skippedOutcome(
         sessionId: String,
@@ -698,18 +806,18 @@ class RecoveryCoordinator(
             repeatedPhysicalDiscoveriesSuppressed =
                 reconciler.snapshot().repeatedPhysicalDiscoveriesSuppressed,
             exactContentGroupCount =
-                contentGroupMetrics(session.sessionId).first,
+                aggregatesFor(session.sessionId).groupCount,
             identicalContentRetainedCopies =
-                contentGroupMetrics(session.sessionId).second,
+                aggregatesFor(session.sessionId).retainedCopies,
             categoryConflictsRejected =
                 reconciler.snapshot().categoryConflictsRejected,
             sourceDomainConflicts = reconciler.snapshot().sourceDomainConflicts,
             unresolvedIdentityRelationships =
                 reconciler.snapshot().unresolvedIdentityRelationships,
             candidateUpdates = reconciler.snapshot().candidateUpdates,
-            categoryCounts = categoryCountsFor(session.sessionId),
-            deferredHashCount = deferredHashCountFor(session.sessionId),
-            verifiedHashCount = verifiedHashCountFor(session.sessionId),
+            categoryCounts = aggregatesFor(session.sessionId).categoryCounts,
+            deferredHashCount = aggregatesFor(session.sessionId).deferredHashCount,
+            verifiedHashCount = aggregatesFor(session.sessionId).verifiedHashCount,
             restorationVerifiedCount = restoreCounters?.snapshot()?.verifiedCount ?: 0,
             restorationFailedCount = restoreCounters?.snapshot()?.failedCount ?: 0,
             restoreOutcomeCounts = restoreCounters?.outcomeCounts()
@@ -726,6 +834,7 @@ class RecoveryCoordinator(
                 orderedOutcomes.sumOf { it.insufficientProvenanceRejections },
             staleCandidateRejections =
                 orderedOutcomes.sumOf { it.staleCandidateRejections },
+            performanceCounts = PerformanceMetrics.snapshot(),
         )
         diagnosticsBySession[session.sessionId] = diagnostics
         // Exactly-one terminal transition; stale duplicate finishes are no-ops.
@@ -803,6 +912,7 @@ class RecoveryCoordinator(
                     unresolvedIdentityRelationships =
                         diagnostics.unresolvedIdentityRelationships,
                     candidateUpdates = diagnostics.candidateUpdates,
+                    performanceCounts = diagnostics.performanceCounts,
                 ),
             )
         }
@@ -810,6 +920,9 @@ class RecoveryCoordinator(
 
     companion object {
         const val DEFAULT_CONCURRENCY = 3
+        /** Phase 9 (§13): bump when invariant-validation semantics change. */
+        const val VALIDATOR_VERSION = "invariant-1"
+        const val MAX_VALIDATION_CACHE_ENTRIES = 16_384
         const val DETAIL_NO_SOURCES_REGISTERED = "no_sources_registered"
         const val DETAIL_NO_SOURCES_AUTHORISED = "no_sources_authorised"
         const val DETAIL_ALL_SOURCES_FAILED = "all_sources_failed"

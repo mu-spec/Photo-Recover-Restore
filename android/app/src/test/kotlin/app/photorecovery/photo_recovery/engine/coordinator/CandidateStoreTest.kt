@@ -158,4 +158,40 @@ class CandidateStoreTest {
         assertEquals(0, store.count("s1"))
         assertEquals(1, store.count("s2"))
     }
+
+    // -- Phase 9 (§18) indexed store ----------------------------------------
+
+    @Test
+    fun versionAdvancesOnlyOnMutationAndPagesStayConsistent() {
+        val store = CandidateStore()
+        val v0 = store.version()
+        store.add(candidate("c1", 300L))
+        store.add(candidate("c2", 100L))
+        store.add(candidate("c3", 200L))
+        val v1 = store.version()
+        assertTrue(v1 > v0)
+
+        // Repeated paging returns the same deterministic order.
+        val first = store.page("s1", null, 0, 2)
+        val again = store.page("s1", null, 0, 2)
+        assertEquals(listOf("c2", "c3"), first.candidates.map { it.candidateId })
+        assertEquals(first.candidates.map { it.candidateId }, again.candidates.map { it.candidateId })
+        assertEquals(3, first.totalMatching)
+        assertTrue(first.hasMore)
+
+        // A suppressed replay does not advance the version.
+        assertFalse(store.add(candidate("c1", 300L)))
+        assertEquals(v1, store.version())
+
+        // Replace updates the indexed row in place; paging follows.
+        val replacement = candidate("c2", 100L).copy(displayName = "new.jpg")
+        assertTrue(store.replace(replacement))
+        assertEquals("new.jpg", store.find("s1", "c2")?.displayName)
+        assertEquals(
+            "new.jpg",
+            store.page("s1", null, 0, 1).candidates.single().displayName,
+        )
+        assertTrue(store.version() > v1)
+        assertFalse(store.replace(candidate("missing", 1L)))
+    }
 }

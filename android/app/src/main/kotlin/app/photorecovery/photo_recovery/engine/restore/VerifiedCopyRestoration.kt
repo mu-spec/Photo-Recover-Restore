@@ -9,6 +9,7 @@ import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.RestorationMethod
 import app.photorecovery.photo_recovery.engine.model.RestorationStage
 import app.photorecovery.photo_recovery.engine.model.RestorationStatus
+import app.photorecovery.photo_recovery.engine.coordinator.PerformanceMetrics
 import app.photorecovery.photo_recovery.engine.validation.ContentOpener
 import app.photorecovery.photo_recovery.engine.validation.ContentValidator
 import java.io.IOException
@@ -72,8 +73,19 @@ class VerifiedCopyRestorer(
     suspend fun restore(
         candidate: RecoveryCandidate,
         kind: RestorationHandlerKind,
-    ): RestoreItemResult = withContext(ioDispatcher) {
-        restoreInternal(candidate, kind)
+    ): RestoreItemResult {
+        // Phase 9 (§31): genuine measured restoration work instrumentation.
+        val startedNs = System.nanoTime()
+        try {
+            return withContext(ioDispatcher) {
+                restoreInternal(candidate, kind)
+            }
+        } finally {
+            PerformanceMetrics.recordDurationMs(
+                "restore_copy_ms", System.nanoTime() - startedNs,
+            )
+            PerformanceMetrics.increment("restore_items")
+        }
     }
 
     private suspend fun restoreInternal(
@@ -107,8 +119,11 @@ class VerifiedCopyRestorer(
         )
         val expectedBytes = candidate.sizeBytes ?: candidate.containerLength
 
-        // Journal BEFORE any destination creation (§1).
-        journal.prepared(
+        // Journal BEFORE any destination creation (§1/§25): if durable
+        // ownership cannot be recorded (storage failure or capacity
+        // exhausted by retained non-terminal records), REFUSE — never
+        // create an untracked destination, never fall back to memory.
+        val journaled = journal.prepared(
             JournalRecord(
                 txnId = txnId,
                 sessionId = candidate.sessionId,
@@ -121,6 +136,12 @@ class VerifiedCopyRestorer(
                 expectedLength = expectedBytes,
             ),
         )
+        if (!journaled) {
+            return failed(
+                candidate, method, FailureReason.DESTINATION_UNAVAILABLE,
+                HashVerificationState.NOT_AVAILABLE,
+            )
+        }
 
         var handle: DestinationHandle? = null
         try {
@@ -140,6 +161,7 @@ class VerifiedCopyRestorer(
             // ---- VERIFYING_SOURCE ----
             onStage(candidate.candidateId, RestorationStage.VERIFYING_SOURCE)
             var probePre: SourceSnapshot? = null
+            var restorationAnchorSha: String? = null
             if (embedded) {
                 // Re-verify the exact range BEFORE writing anything.
                 val offset = requireNotNull(candidate.containerOffset)
@@ -165,34 +187,38 @@ class VerifiedCopyRestorer(
                     }
                 }
                 if (candidate.sha256 == null) {
-                    // Deferred-hash anchoring (§3): content validation of
-                    // the live source when a validator exists; at least
-                    // one independent anchor (size / probe / validator)
-                    // is required — never anchor on the copy stream alone.
-                    val sourceValidator = contentValidators(candidate.category)
-                    if (sourceValidator != null) {
-                        val validation = try {
-                            sourceValidator.validate(sourceLocator)
-                        } catch (e: Exception) {
-                            null
-                        }
-                        if (validation == null || !validation.isValid) {
-                            val reason = validation?.failureReason?.takeIf {
-                                it != FailureReason.NONE
-                            } ?: FailureReason.SOURCE_CHANGED
-                            return failJournaled(
-                                txnId, candidate, method, reason,
-                                HashVerificationState.NOT_AVAILABLE,
-                            )
-                        }
-                    }
-                    val hasAnchor = candidate.sizeBytes != null ||
-                        probePre != null || sourceValidator != null
-                    if (!hasAnchor) {
+                    // Deferred-hash anchoring (§27): metadata alone is
+                    // NOT conclusive (same-size edits can preserve size
+                    // and coarse timestamps), so the restoration-time
+                    // anchor always includes a complete pre-copy SHA-256
+                    // of the source stream. The copy stream must hash
+                    // identically — proving the bytes read for anchoring
+                    // are the bytes copied. This is restoration-time
+                    // identity, never a claim of scan-time equality.
+                    val anchorInput = try {
+                        sourceOpener.open(sourceLocator)
+                    } catch (e: SecurityException) {
                         return failJournaled(
                             txnId, candidate, method,
-                            FailureReason.RESTORATION_UNAVAILABLE,
+                            FailureReason.PERMISSION_DENIED,
                             HashVerificationState.NOT_AVAILABLE,
+                        )
+                    } catch (e: Exception) {
+                        null
+                    }
+                    val anchor = hashStream(anchorInput)
+                        ?: return failJournaled(
+                            txnId, candidate, method, FailureReason.IO_ERROR,
+                            HashVerificationState.NOT_AVAILABLE,
+                        )
+                    restorationAnchorSha = anchor.sha256Hex
+                    if (candidate.sizeBytes != null &&
+                        anchor.total != candidate.sizeBytes
+                    ) {
+                        return failJournaled(
+                            txnId, candidate, method,
+                            FailureReason.SOURCE_CHANGED,
+                            HashVerificationState.MISMATCH,
                         )
                     }
                 }
@@ -211,7 +237,15 @@ class VerifiedCopyRestorer(
             } ?: return failJournaled(
                 txnId, candidate, method, FailureReason.DESTINATION_UNAVAILABLE,
             )
-            journal.allocated(txnId, handle.uri)
+            if (!journal.allocated(txnId, handle.uri)) {
+                // Ownership record not durable: untracked output must not
+                // survive — clean it up and fail honestly (§25).
+                return failWithCleanup(
+                    txnId, handle, candidate, method,
+                    FailureReason.DESTINATION_UNAVAILABLE,
+                    HashVerificationState.NOT_AVAILABLE, 0L,
+                ).also { handle = null }
+            }
 
             val written = streamSourceToDestination(
                 candidate = candidate,
@@ -222,6 +256,13 @@ class VerifiedCopyRestorer(
 
             // Source identity checks against scan-time evidence + probe.
             if (expectedBytes != null && written.total != expectedBytes) {
+                return failWithCleanup(
+                    txnId, handle, candidate, method, FailureReason.SOURCE_CHANGED,
+                    HashVerificationState.MISMATCH, written.total,
+                ).also { handle = null }
+            }
+            val anchorSha = restorationAnchorSha
+            if (anchorSha != null && written.sha256Hex != anchorSha) {
                 return failWithCleanup(
                     txnId, handle, candidate, method, FailureReason.SOURCE_CHANGED,
                     HashVerificationState.MISMATCH, written.total,
@@ -291,7 +332,13 @@ class VerifiedCopyRestorer(
                     ).also { handle = null }
                 }
             }
-            journal.verified(txnId, written.sha256Hex, written.total)
+            if (!journal.verified(txnId, written.sha256Hex, written.total)) {
+                return failWithCleanup(
+                    txnId, handle, candidate, method,
+                    FailureReason.DESTINATION_UNAVAILABLE,
+                    HashVerificationState.VERIFIED, written.total,
+                ).also { handle = null }
+            }
 
             // ---- PUBLISHING: confirmation required before COMPLETED. ----
             onStage(candidate.candidateId, RestorationStage.PUBLISHING)
@@ -303,6 +350,10 @@ class VerifiedCopyRestorer(
                     HashVerificationState.VERIFIED, written.total,
                 ).also { handle = null }
             }
+            // Publication is confirmed by the provider/filesystem above;
+            // if this journal update is not durable the record stays
+            // VERIFIED and startup reconciliation completes it — the
+            // published file is preserved either way (§26).
             journal.published(txnId, finalUri)
             val accessible = try {
                 destinationOpener.open(finalUri)?.use { true } == true
@@ -316,7 +367,7 @@ class VerifiedCopyRestorer(
                     HashVerificationState.VERIFIED, written.total,
                 ).also { handle = null }
             }
-            journal.completed(txnId)
+            journal.completed(txnId) // best-effort; reconciler completes lagging records
 
             onStage(candidate.candidateId, RestorationStage.COMPLETED)
             return RestoreItemResult(
@@ -421,13 +472,15 @@ class VerifiedCopyRestorer(
         return Streamed(digest.digest().toHex(), total)
     }
 
-    private fun hashStream(input: InputStream?): Streamed? {
+    private suspend fun hashStream(input: InputStream?): Streamed? {
         if (input == null) return null
+        val startedNs = System.nanoTime()
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(BUFFER_BYTES)
         var total = 0L
         input.use { stream ->
             while (true) {
+                currentCoroutineContext().ensureActive()
                 val read = stream.read(buffer)
                 if (read < 0) break
                 if (read == 0) continue
@@ -435,6 +488,9 @@ class VerifiedCopyRestorer(
                 total += read.toLong()
             }
         }
+        PerformanceMetrics.recordDurationMs(
+            "restore_hash_ms", System.nanoTime() - startedNs,
+        )
         return Streamed(digest.digest().toHex(), total)
     }
 

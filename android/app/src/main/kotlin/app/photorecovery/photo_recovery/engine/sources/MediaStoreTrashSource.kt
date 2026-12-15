@@ -182,6 +182,7 @@ class MediaStoreTrashSource(
         accessRequirement = config.accessRequirement,
         category = config.category,
         implemented = config.implemented,
+        priority = SourceSchedulingPriority.MEDIASTORE_TRASH,
     )
 
     override suspend fun scan(
@@ -224,6 +225,13 @@ class MediaStoreTrashSource(
         // published items, used to count identical-content extra copies.
         // Membership never blocks publication.
         val publishedHashes = mutableSetOf<String>()
+        // Phase 9 (§14): per-scan memo of active-row SHA-256 values for
+        // the identical-active-twin comparison. The same-size active row
+        // may be compared against many trashed items; hash it once per
+        // scan instead of on every comparison. Session-scoped (created
+        // here, never on the source instance), so no stale hashes can
+        // leak across scans.
+        val activeHashCache = HashMap<String, String>()
         var volumesSucceeded = 0
         var permissionFailures = 0
         var firstFailureDetail: String? = null
@@ -231,7 +239,7 @@ class MediaStoreTrashSource(
         for (volume in volumes) {
             context.checkActive()
             try {
-                scanVolume(volume, context, emit, counters, publishedHashes)
+                scanVolume(volume, context, emit, counters, publishedHashes, activeHashCache)
                 volumesSucceeded++
             } catch (e: CancellationException) {
                 throw e
@@ -273,6 +281,7 @@ class MediaStoreTrashSource(
         emit: suspend (RecoveryCandidate) -> Unit,
         counters: ScanCounters,
         publishedHashes: MutableSet<String>,
+        activeHashCache: MutableMap<String, String>,
     ) {
         val collection = collectionUri(
             requireNotNull(volume.mediaStoreVolumeName),
@@ -362,6 +371,7 @@ class MediaStoreTrashSource(
                                 sizeBytes = validation.sizeBytes,
                                 sha256 = sha,
                                 counters = counters,
+                                activeHashCache = activeHashCache,
                             )
                         }
                         val relativePath = if (pathIndex >= 0) it.getString(pathIndex) else null
@@ -489,6 +499,7 @@ class MediaStoreTrashSource(
         sizeBytes: Long,
         sha256: String,
         counters: ScanCounters,
+        activeHashCache: MutableMap<String, String>,
     ): Boolean? {
         if (counters.activeHashChecks >= MAX_ACTIVE_HASH_CHECKS) return null
         val selection = "${MediaStore.MediaColumns.SIZE} = ?"
@@ -515,9 +526,20 @@ class MediaStoreTrashSource(
                 ).toString()
                 if (activeUri == ownUri) continue
                 examined++
-                if (counters.activeHashChecks >= MAX_ACTIVE_HASH_CHECKS) return null
-                counters.activeHashChecks++
-                val activeSha = contentValidator.validate(activeUri).sha256
+                // §14 reuse: a memoized active hash costs no budget and
+                // no re-read; only a genuine new hash consumes budget.
+                val cachedSha = activeHashCache[activeUri]
+                val activeSha = if (cachedSha != null) {
+                    cachedSha
+                } else {
+                    if (counters.activeHashChecks >= MAX_ACTIVE_HASH_CHECKS) return null
+                    counters.activeHashChecks++
+                    contentValidator.validate(activeUri).sha256?.also { measured ->
+                        if (activeHashCache.size < MAX_ACTIVE_HASH_CACHE_ENTRIES) {
+                            activeHashCache[activeUri] = measured
+                        }
+                    }
+                }
                 if (activeSha != null && activeSha == sha256) return true
             }
         }
@@ -571,6 +593,8 @@ class MediaStoreTrashSource(
         private const val PROGRESS_EVERY_RECORDS = 25
         private const val MAX_ACTIVE_ROWS_PER_CANDIDATE = 5
         private const val MAX_ACTIVE_HASH_CHECKS = 100
+        /** Phase 9 (§14): bound on per-scan memoized active hashes. */
+        private const val MAX_ACTIVE_HASH_CACHE_ENTRIES = 20_000
 
         /**
          * Per-collection projection. DATE_TAKEN exists on Images/Video

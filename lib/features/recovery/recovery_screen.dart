@@ -64,65 +64,100 @@ class RecoveryScreen extends StatelessWidget {
 
   Widget _buildBody(BuildContext context) {
     final c = controller;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: AppSpacing.maxContentWidth),
-        child: ListView(
+    // Phase 9 (§21): the page is a sliver composition so the candidate
+    // list builds lazily (SliverList.builder) instead of constructing
+    // every row up-front — thousands of results stay scrollable without
+    // jank-spikes or a full widget tree for off-screen rows. Header and
+    // footer sections keep their previous box layout and styling.
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.screenMargin,
             12,
             AppSpacing.screenMargin,
             24,
           ),
-          children: [
-            AppHeader(
-              title: 'All File Recovery',
-              subtitle: 'Recover deleted photos, videos and audio',
-              onSettings: onOpenSettings,
-            ),
-            const SizedBox(height: 16),
-            _heroArtwork(),
-            const SizedBox(height: 20),
-            if (c.hasError) ...[
-              ErrorBanner(
-                title: 'Couldn’t refresh device status',
-                message:
-                    'The recovery engine didn’t respond as expected. '
-                    'Try again, or check Settings for diagnostics.',
-                onRetry: c.refreshCapabilities,
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                        maxWidth: AppSpacing.maxContentWidth),
+                    child: Column(
+                      children: [
+                        AppHeader(
+                          title: 'All File Recovery',
+                          subtitle: 'Recover deleted photos, videos and audio',
+                          onSettings: onOpenSettings,
+                        ),
+                        const SizedBox(height: 16),
+                        _heroArtwork(),
+                        const SizedBox(height: 20),
+                        if (c.hasError) ...[
+                          ErrorBanner(
+                            title: 'Couldn’t refresh device status',
+                            message:
+                                'The recovery engine didn’t respond as expected. '
+                                'Try again, or check Settings for diagnostics.',
+                            onRetry: c.refreshCapabilities,
+                          ),
+                          const SizedBox(height: 18),
+                        ],
+                        _accessSection(c),
+                        const SizedBox(height: 20),
+                        _scanSection(c),
+                        if (c.phase == ScanPhase.idle &&
+                            c.terminal == null) ...[
+                          const SizedBox(height: 16),
+                          const EmptyState(
+                            icon: Icons.photo_library_outlined,
+                            title: 'No scan yet',
+                            message:
+                                'Recoverable photos, videos and audio will appear '
+                                'here, labelled exactly as found.',
+                          ),
+                        ],
+                        if (c.phase == ScanPhase.terminated &&
+                            c.terminal != null) ...[
+                          const SizedBox(height: AppSpacing.blockGap),
+                          _terminalPanel(c),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(height: 18),
-            ],
-            _accessSection(c),
-            const SizedBox(height: 20),
-            _scanSection(c),
-            if (c.phase == ScanPhase.idle && c.terminal == null) ...[
-              const SizedBox(height: 16),
-              const EmptyState(
-                icon: Icons.photo_library_outlined,
-                title: 'No scan yet',
-                message:
-                    'Recoverable photos, videos and audio will appear '
-                    'here, labelled exactly as found.',
+              if (c.candidates.isNotEmpty)
+                SliverConstrainedCrossAxis(
+                  maxExtent: AppSpacing.maxContentWidth,
+                  sliver: SliverMainAxisGroup(
+                    slivers: _candidateSlivers(context, c),
+                  ),
+                ),
+              const SliverToBoxAdapter(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                        maxWidth: AppSpacing.maxContentWidth),
+                    child: Column(
+                      children: [
+                        SizedBox(height: 14),
+                        Text(
+                          'Offline only · Your files never leave this device',
+                          style: AppText.caption,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
-            if (c.phase == ScanPhase.terminated && c.terminal != null) ...[
-              const SizedBox(height: AppSpacing.blockGap),
-              _terminalPanel(c),
-            ],
-            if (c.candidates.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              _candidatesSection(context, c),
-            ],
-            const SizedBox(height: 14),
-            const Text(
-              'Offline only · Your files never leave this device',
-              style: AppText.caption,
-              textAlign: TextAlign.center,
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -770,7 +805,12 @@ class RecoveryScreen extends StatelessWidget {
 
   // -- candidates ----------------------------------------------------------------------
 
-  Widget _candidatesSection(BuildContext context, ScanController c) {
+  /// Candidate rows as slivers (Phase 9 §21): header/footer are box
+  /// adapters; the rows themselves are built lazily by
+  /// [SliverList.builder] so only visible rows exist in the tree. Row
+  /// content, ordering, selection and styling are unchanged — the
+  /// panel chrome is applied per row (first/last rounded, hairlines).
+  List<Widget> _candidateSlivers(BuildContext context, ScanController c) {
     final restorableIds =
         c.restorableCandidates.map((x) => x.candidateId).toSet();
     final visible = c.visibleCandidates;
@@ -779,118 +819,162 @@ class RecoveryScreen extends StatelessWidget {
         .toList();
     final selectedCount = c.selectedRestorable.length;
     final report = c.lastRestoreReport;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeader(
-          'Found files',
-          trailing: StatusPill(
-            label: '${c.candidates.length} found',
-            color: AppColors.accent,
-            maxWidth: 140,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.tightGap),
-        _categoryFilterChips(c),
-        if (visibleRestorable.isNotEmpty && !c.isScanning) ...[
-          const SizedBox(height: AppSpacing.tightGap),
-          Wrap(
-            spacing: 12,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              TextActionButton(
-                label: 'Select all',
-                icon: Icons.check_circle_outline,
-                onPressed: c.selectAllVisibleRestorable,
+    return [
+      SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 20),
+            SectionHeader(
+              'Found files',
+              trailing: StatusPill(
+                label: '${c.candidates.length} found',
+                color: AppColors.accent,
+                maxWidth: 140,
               ),
-              if (selectedCount > 0)
-                Text(
-                  '$selectedCount selected',
-                  style: AppText.caption,
-                ),
+            ),
+            const SizedBox(height: AppSpacing.tightGap),
+            _categoryFilterChips(c),
+            if (visibleRestorable.isNotEmpty && !c.isScanning) ...[
+              const SizedBox(height: AppSpacing.tightGap),
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextActionButton(
+                    label: 'Select all',
+                    icon: Icons.check_circle_outline,
+                    onPressed: c.selectAllVisibleRestorable,
+                  ),
+                  if (selectedCount > 0)
+                    Text(
+                      '$selectedCount selected',
+                      style: AppText.caption,
+                    ),
+                ],
+              ),
             ],
-          ),
-        ],
-        const SizedBox(height: AppSpacing.tightGap),
-        if (visible.isEmpty)
-          Text(
-            'No ${_categoryPlural(c.categoryFilter)} in these results.',
-            style: AppText.secondary,
-          )
-        else
-          SurfacePanel(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (var i = 0; i < visible.length; i++) ...[
+            const SizedBox(height: AppSpacing.tightGap),
+            if (visible.isEmpty)
+              Text(
+                'No ${_categoryPlural(c.categoryFilter)} in these results.',
+                style: AppText.secondary,
+              ),
+          ],
+        ),
+      ),
+      if (visible.isNotEmpty)
+        SliverList.builder(
+          itemCount: visible.length,
+          itemBuilder: (context, i) {
+            final isFirst = i == 0;
+            final isLast = i == visible.length - 1;
+            return Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: isFirst && isLast
+                    ? AppRadius.largeBorder
+                    : isFirst
+                        ? const BorderRadius.only(
+                            topLeft: Radius.circular(AppRadius.large),
+                            topRight: Radius.circular(AppRadius.large),
+                          )
+                        : isLast
+                            ? const BorderRadius.only(
+                                bottomLeft: Radius.circular(AppRadius.large),
+                                bottomRight:
+                                    Radius.circular(AppRadius.large),
+                              )
+                            : BorderRadius.zero,
+                border: Border(
+                  left: const BorderSide(color: AppColors.border),
+                  right: const BorderSide(color: AppColors.border),
+                  top: isFirst
+                      ? const BorderSide(color: AppColors.border)
+                      : BorderSide.none,
+                  bottom: isLast
+                      ? const BorderSide(color: AppColors.border)
+                      : BorderSide.none,
+                ),
+              ),
+              child: Column(
+                children: [
                   if (i > 0) hairlineDivider,
                   _candidateRow(context, c, visible[i]),
                 ],
-              ],
-            ),
-          ),
-        if (c.restoreInFlight) ...[
-          const SizedBox(height: AppSpacing.blockGap),
-          Row(
-            children: [
-              const Expanded(child: LinearProgressIndicator(minHeight: 2)),
-              // Phase 8 corrections (§7): reachable cancellation — the
-              // coordinator cancels in-flight work and cleans up owned
-              // outputs; finalized successes are preserved.
-              TextButton(
-                onPressed: c.cancelRestore,
-                child: const Text('Cancel restore'),
+              ),
+            );
+          },
+        ),
+      SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (c.restoreInFlight) ...[
+              const SizedBox(height: AppSpacing.blockGap),
+              Row(
+                children: [
+                  const Expanded(
+                      child: LinearProgressIndicator(minHeight: 2)),
+                  // Phase 8 corrections (§7): reachable cancellation — the
+                  // coordinator cancels in-flight work and cleans up owned
+                  // outputs; finalized successes are preserved.
+                  TextButton(
+                    onPressed: c.cancelRestore,
+                    child: const Text('Cancel restore'),
+                  ),
+                ],
               ),
             ],
-          ),
-        ],
-        if (c.lastRestoreReport != null && !c.restoreInFlight) ...[
-          const SizedBox(height: AppSpacing.blockGap),
-          Text(
-            _restoreSummaryWords(c.lastRestoreReport!),
-            style: AppText.caption.copyWith(color: AppColors.textMuted),
-          ),
-        ],
-        if (visibleRestorable.isNotEmpty && !c.isScanning) ...[
-          const SizedBox(height: AppSpacing.blockGap),
-          SecondaryButton(
-            label: c.restoreInFlight
-                ? 'Restoring…'
-                : selectedCount > 0
-                    ? 'Restore $selectedCount selected'
-                    : 'Restore ${visibleRestorable.length} '
-                        '${_fileWord(visibleRestorable.length)}',
-            icon: Icons.restore_outlined,
-            onPressed: c.restoreInFlight
-                ? null
-                : () {
-                    if (selectedCount > 0) {
-                      c.restoreCandidateIds(
-                        c.selectedRestorable
-                            .map((x) => x.candidateId)
-                            .toList(),
-                      );
-                    } else {
-                      c.restoreCandidateIds(
-                        visibleRestorable
-                            .map((x) => x.candidateId)
-                            .toList(),
-                      );
-                    }
-                  },
-          ),
-        ],
-        if (report != null) ...[
-          const SizedBox(height: 10),
-          Text(
-            'Last restore: ${report.restoredCount} restored · '
-            '${report.failedCount} failed · ${report.skippedCount} skipped',
-            style: AppText.secondary,
-          ),
-        ],
-      ],
-    );
+            if (c.lastRestoreReport != null && !c.restoreInFlight) ...[
+              const SizedBox(height: AppSpacing.blockGap),
+              Text(
+                _restoreSummaryWords(c.lastRestoreReport!),
+                style: AppText.caption.copyWith(color: AppColors.textMuted),
+              ),
+            ],
+            if (visibleRestorable.isNotEmpty && !c.isScanning) ...[
+              const SizedBox(height: AppSpacing.blockGap),
+              SecondaryButton(
+                label: c.restoreInFlight
+                    ? 'Restoring…'
+                    : selectedCount > 0
+                        ? 'Restore $selectedCount selected'
+                        : 'Restore ${visibleRestorable.length} '
+                            '${_fileWord(visibleRestorable.length)}',
+                icon: Icons.restore_outlined,
+                onPressed: c.restoreInFlight
+                    ? null
+                    : () {
+                        if (selectedCount > 0) {
+                          c.restoreCandidateIds(
+                            c.selectedRestorable
+                                .map((x) => x.candidateId)
+                                .toList(),
+                          );
+                        } else {
+                          c.restoreCandidateIds(
+                            visibleRestorable
+                                .map((x) => x.candidateId)
+                                .toList(),
+                          );
+                        }
+                      },
+              ),
+            ],
+            if (report != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Last restore: ${report.restoredCount} restored · '
+                '${report.failedCount} failed · ${report.skippedCount} skipped',
+                style: AppText.secondary,
+              ),
+            ],
+          ],
+        ),
+      ),
+    ];
   }
 
   /// Category filter chips (Phase 4A): All plus every category actually
@@ -1443,8 +1527,18 @@ class RecoveryScreen extends StatelessWidget {
       };
 
   String _restoreSummaryWords(RestoreReport report) {
+    // Phase 9 (§29): restored-by-untrash outcomes carry their honest
+    // verification state — a state change alone is never presented as
+    // verified. Unverified restored items are called out separately.
+    final unverifiedRestored = report.items
+        .where((i) =>
+            i.status == RestorationStatus.restored &&
+            i.hashVerificationState != HashVerificationState.verified)
+        .length;
     final parts = <String>[
       '${report.restoredCount} restored',
+      if (unverifiedRestored > 0)
+        '$unverifiedRestored restored unverified',
       '${report.failedCount} failed',
       '${report.skippedCount} skipped',
       if (report.cancelledCount > 0) '${report.cancelledCount} cancelled',

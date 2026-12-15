@@ -4,6 +4,7 @@ import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.SourceDomain
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 /** One page of a deterministic candidate query. */
 data class CandidatePage(
@@ -21,13 +22,37 @@ data class CandidatePage(
  * bridge. Events are notifications; this store is what `getCandidatesPage`
  * reads, so dropped event deliveries can never lose candidates.
  *
- * Phase 1 retains only the most recent scan session in memory (see
- * [retainOnly]); persistence is a later-phase concern. Photo bytes are never
- * stored here, only validated candidate records.
+ * Phase 9 (§18): identity lookup/insert/update are O(1) via per-session
+ * indexes (a candidateId→candidate map plus a position map), replacing
+ * the previous linear scans that made mass insertion quadratic. A
+ * monotonic [version] lets derived aggregates (grouping metrics, hash
+ * accounting) be cached until the next mutation instead of rescanning
+ * the whole store per diagnostics build.
+ *
+ * Retains only the most recent scan session in memory (see
+ * [retainOnly]); photo bytes are never stored here.
  */
 class CandidateStore {
 
-    private val sessions = ConcurrentHashMap<String, CopyOnWriteArrayList<RecoveryCandidate>>()
+    private class SessionState {
+        val list = CopyOnWriteArrayList<RecoveryCandidate>()
+        val byId = ConcurrentHashMap<String, RecoveryCandidate>()
+        val positions = ConcurrentHashMap<String, Int>()
+        val lock = Any()
+
+        /** Phase 9 (§18): sorted snapshot cached by store version, so
+         * repeated page() calls during UI paging/filtering do not
+         * re-sort the whole session per page. Holds references only. */
+        @Volatile var sortedCache: List<RecoveryCandidate>? = null
+
+        @Volatile var sortedCacheVersion: Long = -1L
+    }
+
+    private val sessions = ConcurrentHashMap<String, SessionState>()
+    private val mutationVersion = AtomicLong(0L)
+
+    /** Monotonic mutation counter for derived-aggregate caching. */
+    fun version(): Long = mutationVersion.get()
 
     /**
      * Adds [candidate] with identity-based suppression: an exact replay
@@ -37,44 +62,43 @@ class CandidateStore {
      * Returns true when the candidate was newly stored.
      */
     fun add(candidate: RecoveryCandidate): Boolean {
-        val sessionCandidates =
-            sessions.computeIfAbsent(candidate.sessionId) { CopyOnWriteArrayList() }
-        synchronized(sessionCandidates) {
-            if (sessionCandidates.any { it.candidateId == candidate.candidateId }) {
-                return false
-            }
-            sessionCandidates.add(candidate)
+        val state = sessions.computeIfAbsent(candidate.sessionId) { SessionState() }
+        synchronized(state.lock) {
+            if (state.byId.containsKey(candidate.candidateId)) return false
+            state.positions[candidate.candidateId] = state.list.size
+            state.list.add(candidate)
+            state.byId[candidate.candidateId] = candidate
+            mutationVersion.incrementAndGet()
             return true
         }
     }
 
     /**
      * Replaces the retained candidate with the same session + candidateId
-     * in place (position preserved), for Phase 7 evidence updates: a
-     * stronger rediscovery of the same physical artifact updates the
-     * retained row instead of appending a duplicate. Returns false when
-     * no such candidate is retained.
+     * in place (position preserved), for Phase 7 evidence updates.
+     * Returns false when no such candidate is retained.
      */
     fun replace(candidate: RecoveryCandidate): Boolean {
-        val sessionCandidates = sessions[candidate.sessionId] ?: return false
-        synchronized(sessionCandidates) {
-            val index = sessionCandidates.indexOfFirst {
-                it.candidateId == candidate.candidateId
-            }
-            if (index < 0) return false
-            sessionCandidates[index] = candidate
+        val state = sessions[candidate.sessionId] ?: return false
+        synchronized(state.lock) {
+            val index = state.positions[candidate.candidateId] ?: return false
+            if (index < 0 || index >= state.list.size) return false
+            state.list[index] = candidate
+            state.byId[candidate.candidateId] = candidate
+            mutationVersion.incrementAndGet()
             return true
         }
     }
 
     /** Immutable snapshot of one session's candidates (scan start order). */
     fun candidates(sessionId: String): List<RecoveryCandidate> =
-        sessions[sessionId]?.toList() ?: emptyList()
+        sessions[sessionId]?.list?.toList() ?: emptyList()
 
-    fun count(sessionId: String): Int = sessions[sessionId]?.size ?: 0
+    fun count(sessionId: String): Int = sessions[sessionId]?.list?.size ?: 0
 
+    /** O(1) indexed identity lookup (Phase 9 §18). */
     fun find(sessionId: String, candidateId: String): RecoveryCandidate? =
-        sessions[sessionId]?.firstOrNull { it.candidateId == candidateId }
+        sessions[sessionId]?.byId?.get(candidateId)
 
     /**
      * Deterministic page: filtered by [domainFilter] when non-null, ordered
@@ -89,15 +113,14 @@ class CandidateStore {
     ): CandidatePage {
         val safeOffset = offset.coerceAtLeast(0)
         val safeLimit = limit.coerceIn(1, MAX_PAGE_SIZE)
-        val all = sessions[sessionId].orEmpty()
-        val filtered = if (domainFilter == null) {
-            all
-        } else {
-            all.filter { it.domain == domainFilter }
+        val state = sessions[sessionId]
+        val sorted = sortedAll(state).let { all ->
+            if (domainFilter == null) {
+                all
+            } else {
+                all.filter { it.domain == domainFilter }
+            }
         }
-        val sorted = filtered.sortedWith(
-            compareBy<RecoveryCandidate> { it.discoveredAtEpochMs }.thenBy { it.candidateId },
-        )
         val slice = if (safeOffset >= sorted.size) {
             emptyList()
         } else {
@@ -111,17 +134,46 @@ class CandidateStore {
         )
     }
 
+    /**
+     * Deterministically ordered snapshot (discoveredAt, candidateId),
+     * reusing the cached ordering while the store version is unchanged.
+     * The snapshot is taken outside [SessionState.lock] (copy-on-write
+     * list) and published only if no mutation intervened.
+     */
+    private fun sortedAll(state: SessionState?): List<RecoveryCandidate> {
+        if (state == null) return emptyList()
+        val versionNow = mutationVersion.get()
+        state.sortedCache?.let { cached ->
+            if (state.sortedCacheVersion == versionNow) return cached
+        }
+        val sorted = state.list.toList().sortedWith(
+            compareBy<RecoveryCandidate> { it.discoveredAtEpochMs }.thenBy { it.candidateId },
+        )
+        if (mutationVersion.get() == versionNow) {
+            state.sortedCache = sorted
+            state.sortedCacheVersion = versionNow
+        }
+        return sorted
+    }
+
     /** Drops every session except [sessionId] (called when a new scan starts). */
     fun retainOnly(sessionId: String) {
-        sessions.keys.filter { it != sessionId }.forEach { sessions.remove(it) }
+        val removed = sessions.keys.filter { it != sessionId }
+        if (removed.isNotEmpty()) {
+            removed.forEach { sessions.remove(it) }
+            mutationVersion.incrementAndGet()
+        }
     }
 
     fun clear(sessionId: String) {
-        sessions.remove(sessionId)
+        if (sessions.remove(sessionId) != null) mutationVersion.incrementAndGet()
     }
 
     fun clearAll() {
-        sessions.clear()
+        if (sessions.isNotEmpty()) {
+            sessions.clear()
+            mutationVersion.incrementAndGet()
+        }
     }
 
     companion object {

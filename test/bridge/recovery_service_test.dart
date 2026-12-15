@@ -209,6 +209,7 @@ Future<void> _injectTerminated(String sessionId) async {
       unresolvedIdentityRelationships: 0,
       candidateUpdates: 0,
       restoreOutcomeCounts: const <String, int>{},
+          performanceCounts: const <String, int>{},
     ),
   ]);
   await messenger.handlePlatformMessage(

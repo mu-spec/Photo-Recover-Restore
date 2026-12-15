@@ -330,6 +330,7 @@ class RecoveryEngine(
         transactionJournal = restoreTransactionJournal,
         freshnessProbe = AndroidSourceFreshnessProbe(appContext),
         trashedStateReader = AndroidTrashedStateReader(appContext.contentResolver),
+        restoreHasher = { locator -> hashFully(mediaStreamOpener, locator) },
     )
 
     /** Engine-owned scope for cancellable restoration work (§7). */

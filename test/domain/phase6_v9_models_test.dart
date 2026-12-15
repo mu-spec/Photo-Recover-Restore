@@ -13,7 +13,7 @@ void main() {
   group('Phase 6 v9 domain mapping', () {
     test('contract version is 10 and agrees with the bridge', () {
       // Phase 7 raised the bridge to v10 (reconciliation counters).
-      expect(domain.recoveryContractVersion, 11);
+      expect(domain.recoveryContractVersion, 12); // Phase 9 (v12)
       expect(domain.recoveryContractVersion, bridge.recoveryContractVersion);
     });
 

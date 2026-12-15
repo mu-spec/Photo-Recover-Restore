@@ -6,6 +6,33 @@ import app.photorecovery.photo_recovery.engine.model.SourceOutcome
 import app.photorecovery.photo_recovery.engine.model.CapabilitySnapshot
 import app.photorecovery.photo_recovery.engine.model.FileCategory
 
+/**
+ * Phase 9 (§6) source scheduling tiers, cheapest/most-certain planes
+ * first. The coordinator launches authorised sources in tier order
+ * (registration order within a tier) under the bounded-concurrency
+ * semaphore; FIFO permit admission means no tier can starve another —
+ * every authorised source runs to completion unless cancelled.
+ * Tier assignment by each source's distinguishing coverage:
+ *  - MEDIASTORE_TRASH: MediaStore IS_TRASHED rows (single query plane).
+ *  - KNOWN_ARTIFACT_LOCATIONS: discovered thumbnail stores (known,
+ *    bounded locations under DCIM/Pictures/Android/media).
+ *  - CACHE_AND_THUMBNAILS: cache-survivor artifacts inside user-granted
+ *    SAF trees.
+ *  - MESSAGING_AND_BACKUP: curated seed roots incl. verified messaging
+ *    media roots and conventional backup roots (hidden survivors).
+ *  - BROADER_WALKS: default for any other bounded walk source.
+ *  - BINARY_CARVING: signature carving inside containers (most
+ *    expensive; always last among authorised sources).
+ */
+enum class SourceSchedulingPriority {
+    MEDIASTORE_TRASH,
+    KNOWN_ARTIFACT_LOCATIONS,
+    CACHE_AND_THUMBNAILS,
+    MESSAGING_AND_BACKUP,
+    BROADER_WALKS,
+    BINARY_CARVING,
+}
+
 /** What photo-access a source needs beyond its plane being available. */
 enum class AccessRequirement {
     /** No photo permission needed (e.g. a SAF-only source). */
@@ -46,6 +73,8 @@ data class SourceDescriptor(
      * evaluator reports these UNSUPPORTED and the coordinator must never
      * execute them as if they could recover anything. */
     val implemented: Boolean = true,
+    /** Phase 9 (§6) scheduling tier: coordinator launch/admission order. */
+    val priority: SourceSchedulingPriority = SourceSchedulingPriority.BROADER_WALKS,
 )
 
 /**
@@ -63,6 +92,11 @@ class SourceScanContext(
     private val progressEmitter: suspend (itemsScanned: Int, candidatesFound: Int, messageCode: String?) -> Unit,
     /** Phase 4: resume walk sources from saved traversal checkpoints. */
     val continueIncomplete: Boolean = false,
+    /** Phase 9 (§17): the scan's requested category scope. Sources key
+     * continuation checkpoints by scope so resuming under a different
+     * scope never skips files that scope would have newly examined. */
+    val scanScope: app.photorecovery.photo_recovery.engine.model.ScanScope =
+        app.photorecovery.photo_recovery.engine.model.ScanScope.ALL,
 ) {
     val isCancelled: Boolean
         get() = cancelledProvider()

@@ -340,6 +340,20 @@ class WalkFileProcessor(
         counters.recordsInspected++
         if (item.isRemovableVolume) counters.removableVolumeFilesInspected++
 
+        // Phase 9 (§13): if this physical item was already claimed by an
+        // earlier plane/source in this scan (claim happens only after
+        // full validation + publish decision), suppress BEFORE paying
+        // for another sniff/decode/hash. Identity keys are item
+        // identities (path/SAF/media), never content hashes, so distinct
+        // identical-bytes files are unaffected. Unclaimed items take the
+        // unchanged pipeline and claim at publication as before.
+        if (item.identityKeys.isNotEmpty() &&
+            item.identityKeys.any { identityRegistry.isClaimed(it) }
+        ) {
+            counters.identityDuplicatesSuppressed++
+            return
+        }
+
         val declaredSize = item.declaredSizeBytes
         // Category-agnostic prefilter: bytes decide the category lane, so
         // the photo-only size ceiling cannot be applied before sniffing.

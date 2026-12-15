@@ -1,0 +1,65 @@
+package app.photorecovery.photo_recovery.engine.coordinator
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Phase 9 (§31) instrumentation tests (prepared, not executed under
+ * workflow v1.4). Metrics are measured values only: keys absent until
+ * recorded, scan keys reset per session, restore_ keys accumulate.
+ */
+class PerformanceMetricsTest {
+
+    @Test
+    fun countersAndDurationsAreMeasuredSnapshots() {
+        PerformanceMetrics.resetSession()
+        PerformanceMetrics.increment("preview_requests")
+        PerformanceMetrics.increment("preview_requests", 2L)
+        PerformanceMetrics.recordDurationMs("preview_ms", 5_000_000L)
+        val snapshot = PerformanceMetrics.snapshot()
+        assertEquals(3L, snapshot["preview_requests"])
+        assertEquals(5L, snapshot["preview_ms"])
+    }
+
+    @Test
+    fun firstCandidateRecordedOncePerSession() {
+        PerformanceMetrics.resetSession()
+        PerformanceMetrics.firstCandidate()
+        PerformanceMetrics.firstCandidate()
+        val snapshot = PerformanceMetrics.snapshot()
+        assertTrue(snapshot.containsKey("first_candidate_ms"))
+        // Resetting the session clears scan keys (first-candidate again).
+        PerformanceMetrics.resetSession()
+        PerformanceMetrics.firstCandidate()
+        assertTrue(
+            PerformanceMetrics.snapshot().containsKey("first_candidate_ms"),
+        )
+    }
+
+    @Test
+    fun restoreKeysSurviveSessionResetScanKeysDoNot() {
+        PerformanceMetrics.resetSession()
+        PerformanceMetrics.increment("restore_items")
+        PerformanceMetrics.increment("preview_requests")
+        PerformanceMetrics.resetSession()
+        val snapshot = PerformanceMetrics.snapshot()
+        assertEquals(1L, snapshot["restore_items"])
+        assertTrue(!snapshot.containsKey("preview_requests"))
+    }
+
+    @Test
+    fun concurrencyHighWaterTracksPeak() {
+        PerformanceMetrics.resetSession()
+        PerformanceMetrics.sourceStarted()
+        PerformanceMetrics.sourceStarted()
+        PerformanceMetrics.sourceStarted()
+        PerformanceMetrics.sourceFinished()
+        assertEquals(
+            3L,
+            PerformanceMetrics.snapshot()["source_concurrency_high_water"],
+        )
+        PerformanceMetrics.sourceFinished()
+        PerformanceMetrics.sourceFinished()
+    }
+}

@@ -15,10 +15,10 @@ package app.photorecovery.photo_recovery.engine.sources
  *    `MY<candidate>` or `<candidate>.bak` do not count);
  *  - an entry line whose size field contradicts the candidate's known
  *    size never counts;
- *  - provenance is established by either (a) an entry line containing
- *    the candidate name AND its exact size as a standalone integer, or
- *    (b) an index-like manifest (≥3 entry-like lines naming files)
- *    containing a non-contradicted candidate entry.
+ *  - provenance requires an entry line containing the candidate name
+ *    AND its exact size as a standalone integer (Phase 9 §28: an
+ *    arbitrary index-like file merely listing filenames — however
+ *    many — never establishes provenance on its own).
  *
  * Empty files, arbitrary manifest-named files, malformed/binary
  * structures, manifests about OTHER files, and prose merely mentioning
@@ -32,7 +32,6 @@ object BackupManifestValidator {
 
     const val MAX_MANIFEST_BYTES = 1024 * 1024
     const val MAX_MANIFEST_LINES = 5000
-    private const val MIN_INDEX_LIKE_ENTRIES = 3
 
     /**
      * Pure provenance decision over already-bounded text lines.
@@ -68,11 +67,11 @@ object BackupManifestValidator {
         val cleanEntries = entryLines.filterNot { contradicted(it) }
         if (cleanEntries.isEmpty()) return false
 
-        val sizeMatch = candidateSizeBytes != null &&
-            cleanEntries.any { candidateSizeBytes in numericFields(it) }
-        if (sizeMatch) return true
-
-        return countIndexLikeEntries(lines) >= MIN_INDEX_LIKE_ENTRIES
+        // Strong proof only (§28): exact name + exact size on one
+        // non-contradicted entry line. Name-only listings, however
+        // index-like, are ambiguous and excluded.
+        if (candidateSizeBytes == null) return false
+        return cleanEntries.any { candidateSizeBytes in numericFields(it) }
     }
 
     /** True when [line] contains [name] as a delimited token. */
@@ -89,28 +88,6 @@ object BackupManifestValidator {
         }
     }
 
-    /**
-     * An entry-like line starts (after trim) with a filename-shaped
-     * token: no whitespace inside the token and containing a dot
-     * (extension). Prose lines mentioning files mid-sentence do not
-     * qualify.
-     */
-    internal fun countIndexLikeEntries(lines: List<String>): Int {
-        var count = 0
-        for (line in lines) {
-            val first = line.trim().split(FIELD_SPLIT).firstOrNull()
-                ?.trim().orEmpty()
-            if (first.contains('.') &&
-                first.none { it.isWhitespace() } &&
-                first.length >= 3
-            ) {
-                count++
-            }
-        }
-        return count
-    }
-
-    private val FIELD_SPLIT = Regex("[\\t,; ]+")
     private val INTEGER_TOKEN = Regex("\\d+")
     private val DELIMITERS = setOf('\t', ',', ';', ' ', '"', '\'', '[', ']', '{', '}')
 }

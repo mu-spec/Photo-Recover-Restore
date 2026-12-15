@@ -365,6 +365,46 @@ class BinaryCarvingEngineTest {
     }
 
     @Test
+    fun scannerResumeSkipsPriorOffsetsAndPositionsAbsolutely() {
+        // Phase 9 (§16): a continued scan starts at an absolute offset,
+        // never re-reports offsets an earlier partial scan processed,
+        // and reports an absolute end position for the next resume.
+        val jpegAt = 40L
+        val pngAt = jpegAt + jpeg().size + 30
+        val container = junk(40) + jpeg() + junk(30) + png() + junk(10)
+        val resumePoint = pngAt - SignatureScanner.OVERLAP_BYTES
+
+        val resumed = SignatureScanner.scan(
+            ByteArrayInputStream(
+                container,
+                resumePoint.toInt(),
+                container.size - resumePoint.toInt(),
+            ),
+            CarvingBudgets(),
+            {},
+            startOffset = resumePoint,
+            priorOffsets = setOf(jpegAt),
+        )
+        assertEquals(listOf(pngAt), resumed.matches.map { it.offset })
+        assertEquals(
+            container.size - resumePoint,
+            resumed.bytesScanned,
+        )
+        assertEquals(container.size.toLong(), resumed.endOffset)
+        assertTrue(!resumed.budgetLimited)
+
+        // Same exclusion when scanning from the start with prior offsets.
+        val fromStart = SignatureScanner.scan(
+            ByteArrayInputStream(container),
+            CarvingBudgets(),
+            {},
+            priorOffsets = setOf(jpegAt),
+        )
+        assertEquals(listOf(pngAt), fromStart.matches.map { it.offset })
+        assertEquals(container.size.toLong(), fromStart.endOffset)
+    }
+
+    @Test
     fun scannerReportsBudgetLimitInsteadOfSilentlyTruncating() {
         val container = junk(500) + jpeg()
         val budgets = CarvingBudgets(maxContainerScanBytes = 100)

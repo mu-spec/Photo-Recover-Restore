@@ -91,14 +91,43 @@ object RestoreDestinationPlan {
  */
 object LegacyStagingPublish {
 
+    /**
+     * Publishes [staging] under a collision-safe final name WITHOUT ever
+     * overwriting an unrelated file (§26): the primary mechanism is an
+     * atomic hard link (`Files.createLink`), which fails atomically if
+     * the target name exists — the link creation IS the claim, with no
+     * check-then-replace window. The pre-existing user file keeps its
+     * inode and bytes untouched; we simply try the next suffix.
+     * Filesystems without hard links fall back to createNewFile-claim +
+     * atomic move onto OUR OWN freshly created placeholder (ownership
+     * established by the successful claim, never a pre-existing file).
+     */
     fun publish(staging: File, recoveryDir: File, finalName: String): String? {
         if (!staging.isFile) return null
         if (!recoveryDir.exists() && !recoveryDir.mkdirs()) return null
         for (attempt in 0 until MAX_ATTEMPTS) {
-            val name = if (attempt == 0) finalName else withNumericSuffix(finalName, attempt)
-            val claimed = File(recoveryDir, name)
+            val name = if (attempt == 0) {
+                finalName
+            } else {
+                withNumericSuffix(finalName, attempt)
+            }
+            val target = File(recoveryDir, name)
+            val linked = try {
+                Files.createLink(target.toPath(), staging.toPath())
+                true
+            } catch (e: java.nio.file.FileAlreadyExistsException) {
+                continue // name taken (possibly a user file): next suffix
+            } catch (e: Exception) {
+                false // hard links unsupported here: use fallback below
+            }
+            if (linked) {
+                staging.delete()
+                return target.absolutePath
+            }
+            // Fallback (link unsupported): claim-then-move onto our own
+            // placeholder only.
             val claimedNow = try {
-                claimed.createNewFile()
+                target.createNewFile()
             } catch (e: IOException) {
                 false
             }
@@ -106,19 +135,19 @@ object LegacyStagingPublish {
             val moved = try {
                 Files.move(
                     staging.toPath(),
-                    claimed.toPath(),
+                    target.toPath(),
                     StandardCopyOption.ATOMIC_MOVE,
                 )
                 true
             } catch (e: Exception) {
                 try {
-                    staging.renameTo(claimed)
+                    staging.renameTo(target)
                 } catch (e2: Exception) {
                     false
                 }
             }
-            if (moved) return claimed.absolutePath
-            claimed.delete()
+            if (moved) return target.absolutePath
+            target.delete()
             return null
         }
         return null

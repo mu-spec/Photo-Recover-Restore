@@ -27,7 +27,12 @@ import app.photorecovery.photo_recovery.engine.sources.RecoverySource
 import app.photorecovery.photo_recovery.engine.sources.RecoverySourceRegistry
 import app.photorecovery.photo_recovery.engine.sources.SourceDescriptor
 import app.photorecovery.photo_recovery.engine.sources.SourceScanContext
+import app.photorecovery.photo_recovery.engine.sources.SourceSchedulingPriority
+import app.photorecovery.photo_recovery.engine.validation.CandidateValidator
 import app.photorecovery.photo_recovery.engine.validation.ClassificationContext
+import app.photorecovery.photo_recovery.engine.validation.InvariantCandidateValidator
+import app.photorecovery.photo_recovery.engine.validation.ValidationContext
+import app.photorecovery.photo_recovery.engine.validation.ValidationOutcome
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -223,6 +228,45 @@ class RecoveryCoordinatorTest {
         }
     }
 
+    /** Phase 9 (§6): records scan-start order to prove tier scheduling. */
+    private class PriorityRecordingSource(
+        sourceId: String,
+        priority: SourceSchedulingPriority,
+        private val started: MutableList<String>,
+    ) : RecoverySource {
+        override val descriptor: SourceDescriptor = SourceDescriptor(
+            sourceId = sourceId,
+            plane = AccessPlane.MEDIA_STORE,
+            priority = priority,
+        )
+
+        override suspend fun scan(
+            context: SourceScanContext,
+            emit: suspend (RecoveryCandidate) -> Unit,
+        ): SourceOutcome {
+            started += descriptor.sourceId
+            return SourceOutcome(
+                sessionId = context.sessionId,
+                sourceId = descriptor.sourceId,
+                status = SourceScanStatus.COMPLETED,
+            )
+        }
+    }
+
+    /** Phase 9 (§13): delegation validator counting real computations. */
+    private class CountingValidator : CandidateValidator {
+        var calls = 0
+        private val delegate = InvariantCandidateValidator()
+
+        override fun validate(
+            candidate: RecoveryCandidate,
+            context: ValidationContext,
+        ): ValidationOutcome {
+            calls++
+            return delegate.validate(candidate, context)
+        }
+    }
+
     private class HangingSource(sourceId: String) : RecoverySource {
         override val descriptor: SourceDescriptor =
             SourceDescriptor(sourceId = sourceId, plane = AccessPlane.MEDIA_STORE)
@@ -246,6 +290,7 @@ class RecoveryCoordinatorTest {
         classificationContextProvider: () -> ClassificationContext =
             { ClassificationContext() },
         onScanStarting: () -> Unit = {},
+        validator: CandidateValidator = InvariantCandidateValidator(),
     ) {
         val registry = RecoverySourceRegistry()
         val store = CandidateStore()
@@ -262,6 +307,7 @@ class RecoveryCoordinatorTest {
             sessionManager = sessions,
             candidateStore = store,
             capabilityResolver = FixedResolver(snapshot),
+            validator = validator,
             scope = CoroutineScope(StandardTestDispatcher(scheduler) + SupervisorJob()),
             classificationContextProvider = classificationContextProvider,
             onScanStarting = onScanStarting,
@@ -865,5 +911,91 @@ class RecoveryCoordinatorTest {
         assertEquals(ScanTerminalState.FAILED, terminal.state)
         assertEquals("scan_scope_unsupported", terminal.detailCode)
         assertEquals(0, harness.store.count(sessionId))
+    }
+
+    // -- Phase 9 scheduling + validation reuse (§6/§13) -----------------------
+
+    @Test
+    fun sourcesStartInSchedulingTierOrderAtConcurrencyOne() = runTest {
+        val started = mutableListOf<String>()
+        val ids = listOf(
+            "src-trash", "src-known", "src-cache",
+            "src-messaging", "src-walk", "src-carving",
+        )
+        val harness = Harness(testScheduler, availableSnapshot(*ids.toTypedArray()))
+        // Registration order is deliberately REVERSE tier order: launch
+        // order must follow scheduling tiers, not registration.
+        harness.registry.register(
+            PriorityRecordingSource(
+                "src-carving", SourceSchedulingPriority.BINARY_CARVING, started,
+            ),
+        )
+        harness.registry.register(
+            PriorityRecordingSource(
+                "src-walk", SourceSchedulingPriority.BROADER_WALKS, started,
+            ),
+        )
+        harness.registry.register(
+            PriorityRecordingSource(
+                "src-messaging", SourceSchedulingPriority.MESSAGING_AND_BACKUP, started,
+            ),
+        )
+        harness.registry.register(
+            PriorityRecordingSource(
+                "src-cache", SourceSchedulingPriority.CACHE_AND_THUMBNAILS, started,
+            ),
+        )
+        harness.registry.register(
+            PriorityRecordingSource(
+                "src-known", SourceSchedulingPriority.KNOWN_ARTIFACT_LOCATIONS, started,
+            ),
+        )
+        harness.registry.register(
+            PriorityRecordingSource(
+                "src-trash", SourceSchedulingPriority.MEDIASTORE_TRASH, started,
+            ),
+        )
+
+        val sessionId = assertStarted(
+            harness.coordinator.start(ScanRequest(maxConcurrency = 1)),
+        )
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                "src-trash", "src-known", "src-cache",
+                "src-messaging", "src-walk", "src-carving",
+            ),
+            started,
+        )
+        assertEquals(
+            ScanTerminalState.COMPLETED,
+            harness.coordinator.diagnostics(sessionId)?.state,
+        )
+    }
+
+    @Test
+    fun repeatEmissionOfSameItemReusesValidationEvidence() = runTest {
+        val counting = CountingValidator()
+        val harness = Harness(
+            testScheduler,
+            availableSnapshot("src-a"),
+            validator = counting,
+        )
+        val template = templates(1).single()
+        harness.registry.register(EmittingSource("src-a", listOf(template, template)))
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        // The second emission is the same physical item in the same
+        // session: invariant validation runs once (§13 scoped reuse).
+        assertEquals(1, counting.calls)
+        assertEquals(1, harness.store.count(sessionId))
+        assertEquals(
+            1L,
+            harness.coordinator.diagnostics(sessionId)
+                ?.performanceCounts?.get("validation_reuse_hits"),
+        )
     }
 }

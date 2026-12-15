@@ -26,11 +26,15 @@ import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import app.photorecovery.photo_recovery.engine.coordinator.PerformanceMetrics
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -56,8 +60,10 @@ interface CandidatePreviewGenerator {
  * bytes through authorised ContentResolver access, applies EXIF
  * orientation, samples down to the requested bound, and writes a JPEG
  * into app-private cache. Results are cached per (candidate, width),
- * generation is serialised per key, and the cache directory is pruned to
- * a bounded size. All work runs on the injected IO dispatcher.
+ * concurrent requests for the same key coalesce onto a single
+ * generation (Phase 9 §19), simultaneous generations are bounded, and
+ * the cache directory is pruned to a bounded size. All work runs on
+ * the injected IO dispatcher.
  */
 class AndroidCandidatePreviewGenerator(
     context: Context,
@@ -65,7 +71,21 @@ class AndroidCandidatePreviewGenerator(
 ) : CandidatePreviewGenerator {
 
     private val appContext: Context = context.applicationContext
-    private val locks = ConcurrentHashMap<String, Mutex>()
+
+    /**
+     * Phase 9 (§19) in-flight generations by cache-file key. The first
+     * caller owns generation; concurrent same-key callers await its
+     * deferred result instead of queueing and redundantly re-checking.
+     * Entries exist only for the duration of a generation (no unbounded
+     * lock-map growth). Previews stay strictly on-demand: nothing here
+     * pre-generates for off-screen candidates.
+     */
+    private val inFlight =
+        ConcurrentHashMap<String, CompletableDeferred<PreviewOutcome>>()
+
+    /** Bounds simultaneous decodes so rapid list scrolling cannot storm
+     * CPU/IO/memory with preview work (§19/§20). */
+    private val generationSemaphore = Semaphore(MAX_CONCURRENT_GENERATIONS)
 
     override suspend fun generate(
         candidate: RecoveryCandidate,
@@ -86,24 +106,67 @@ class AndroidCandidatePreviewGenerator(
         )
         val dir = File(appContext.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
         val file = File(dir, fileNameFor(candidate.candidateId, target))
-        val lock = locks.computeIfAbsent(file.absolutePath) { Mutex() }
-        lock.withLock {
-            // Phase 5A: documents/archives preview from their own bytes
-            // through the document preview lane (PDF page render, text
-            // excerpt, package text, archive listing) — never through
-            // the bitmap cache checks below.
-            if (!embedded && (candidate.category == FileCategory.DOCUMENT ||
-                    candidate.category == FileCategory.ARCHIVE)
-            ) {
-                produceDocumentPreview(candidate, locator, target, dir)
-            } else if (embedded) {
-                // Embedded candidates always revalidate segment integrity
-                // below; a cached file from an earlier byte state of the
-                // container is never served.
-                producePreview(candidate, locator, target, file, dir)
-            } else {
-                existingPreview(candidate.candidateId, file)
-                    ?: producePreview(candidate, locator, target, file, dir)
+        val key = file.absolutePath
+        // Phase 9 (§19): coalesce concurrent same-key requests onto one
+        // generation. The owner generates (under the bounded-concurrency
+        // semaphore); waiters await its outcome. If the owner is
+        // cancelled, a still-active waiter retries as the next owner
+        // (bounded), so one caller's cancellation never fails another's
+        // preview. A cancelled waiter simply stops waiting.
+        PerformanceMetrics.increment("preview_requests")
+        val startedNs = System.nanoTime()
+        var coalesceRetries = 0
+        while (true) {
+            val mine = CompletableDeferred<PreviewOutcome>()
+            val existing = inFlight.putIfAbsent(key, mine)
+            if (existing != null) {
+                PerformanceMetrics.increment("preview_coalesced")
+                try {
+                    return@withContext existing.await()
+                } catch (e: CancellationException) {
+                    if (!currentCoroutineContext().isActive) throw e
+                    if (++coalesceRetries > MAX_COALESCE_RETRIES) {
+                        return@withContext unavailable(
+                            candidate.candidateId, REASON_IO_ERROR,
+                        )
+                    }
+                    continue
+                }
+            }
+            try {
+                val outcome = generationSemaphore.withPermit {
+                    // Phase 5A: documents/archives preview from their own
+                    // bytes through the document preview lane (PDF page
+                    // render, text excerpt, package text, archive
+                    // listing) — never through the bitmap cache checks.
+                    if (!embedded && (candidate.category == FileCategory.DOCUMENT ||
+                            candidate.category == FileCategory.ARCHIVE)
+                    ) {
+                        produceDocumentPreview(candidate, locator, target, dir)
+                    } else if (embedded) {
+                        // Embedded candidates always revalidate segment
+                        // integrity below; a cached file from an earlier
+                        // byte state of the container is never served.
+                        producePreview(candidate, locator, target, file, dir)
+                    } else {
+                        existingPreview(candidate.candidateId, file)
+                            ?: producePreview(candidate, locator, target, file, dir)
+                    }
+                }
+                mine.complete(outcome)
+                PerformanceMetrics.recordDurationMs(
+                    "preview_ms", System.nanoTime() - startedNs,
+                )
+                return@withContext outcome
+            } catch (e: CancellationException) {
+                mine.cancel(e)
+                throw e
+            } catch (e: Exception) {
+                val outcome = unavailable(candidate.candidateId, REASON_IO_ERROR)
+                mine.complete(outcome)
+                return@withContext outcome
+            } finally {
+                inFlight.remove(key, mine)
             }
         }
     }
@@ -825,6 +888,10 @@ class AndroidCandidatePreviewGenerator(
         private const val CACHE_DIR_NAME = "candidate_previews"
         private const val JPEG_QUALITY = 85
         private const val MAX_CACHED_FILES = 150
+        /** Phase 9 (§19): simultaneous preview generations. */
+        const val MAX_CONCURRENT_GENERATIONS = 3
+        /** Phase 9 (§19): waiter retries after an owner cancellation. */
+        private const val MAX_COALESCE_RETRIES = 3
 
         private const val REASON_NO_LOCATOR = "no_locator"
         private const val REASON_IO_ERROR = "io_error"

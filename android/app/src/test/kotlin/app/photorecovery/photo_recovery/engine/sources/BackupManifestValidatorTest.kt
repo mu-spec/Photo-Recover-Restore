@@ -50,11 +50,20 @@ class BackupManifestValidatorTest {
     }
 
     @Test
-    fun validIndexNameOnlyWithEnoughEntriesProves() {
-        assertTrue(
+    fun indexLikeNameOnlyListingNeverProves() {
+        // Phase 9 (§28): an arbitrary index-like file merely listing
+        // filenames — however many lines — never establishes backup
+        // provenance without the candidate's exact size on an entry.
+        assertFalse(
             proven(
                 "IMG_2023.jpg\nIMG_2022.jpg\nIMG_2021.jpg",
                 size = null,
+            ),
+        )
+        assertFalse(
+            proven(
+                "IMG_2023.jpg\nIMG_2022.jpg\nIMG_2021.jpg",
+                size = 4242L,
             ),
         )
     }

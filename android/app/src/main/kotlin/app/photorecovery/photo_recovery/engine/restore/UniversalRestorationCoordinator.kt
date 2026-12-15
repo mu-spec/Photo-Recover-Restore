@@ -57,6 +57,7 @@ class UniversalRestorationCoordinator(
         RestoreTransactionJournal.inMemory(),
     freshnessProbe: SourceFreshnessProbe? = null,
     private val trashedStateReader: TrashedStateReader? = null,
+    private val restoreHasher: (String) -> String? = { null },
 ) : RestorationService {
 
     private val journal: RestoreTransactionJournal = transactionJournal
@@ -275,6 +276,12 @@ class UniversalRestorationCoordinator(
                             null
                         }
                         if (state == 0 && candidate != null) {
+                            // §29: state change alone is never verified
+                            // success. Continue integrity verification
+                            // where feasible: category validation +
+                            // complete hash vs the scan-time anchor when
+                            // one exists; otherwise honest NOT_AVAILABLE.
+                            val verified = verifyUntrashedAfterCancel(candidate)
                             finalizeMine(
                                 candidateId,
                                 RestoreItemResult(
@@ -282,7 +289,11 @@ class UniversalRestorationCoordinator(
                                     status = RestorationStatus.RESTORED,
                                     destinationUri = locator,
                                     hashVerificationState =
-                                        HashVerificationState.NOT_AVAILABLE,
+                                        if (verified) {
+                                            HashVerificationState.VERIFIED
+                                        } else {
+                                            HashVerificationState.NOT_AVAILABLE
+                                        },
                                     restorationMethod =
                                         RestorationMethod.ORIGINAL_LOCATION,
                                     stage = RestorationStage.COMPLETED,
@@ -349,6 +360,36 @@ class UniversalRestorationCoordinator(
 
         val ordered = orderedIds.mapNotNull { results[it] }
         return RestoreReport(ordered)
+    }
+
+    /**
+     * Post-cancellation integrity check for an un-trash the system
+     * completed despite cancellation (§29). True only when the exact
+     * scan-time hash anchor still matches the live content (and the
+     * category validator, when present, accepts it). A zero IS_TRASHED
+     * alone never returns true.
+     */
+    private fun verifyUntrashedAfterCancel(
+        candidate: RecoveryCandidate,
+    ): Boolean {
+        val locator = candidate.locatorUri ?: return false
+        val scanSha = candidate.sha256 ?: return false
+        val validator = contentValidators(candidate.category)
+        if (validator != null) {
+            val validation = try {
+                validator.validate(locator)
+            } catch (e: Exception) {
+                null
+            }
+            if (validation == null || !validation.isValid) return false
+            validation.sha256?.let { return it == scanSha }
+        }
+        val postSha = try {
+            restoreHasher(locator)
+        } catch (e: Exception) {
+            null
+        }
+        return postSha != null && postSha == scanSha
     }
 
     private fun cancelledItem(candidateId: String): RestoreItemResult =

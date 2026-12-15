@@ -278,7 +278,10 @@ sealed interface SegmentParseOutcome {
 /** Streaming signature scanner (chunk-boundary safe). */
 object SignatureScanner {
 
-    private const val OVERLAP_BYTES = 16
+    /** Tail overlap retained between chunks (and across a continuation
+     * resume point) so signatures straddling a boundary are found
+     * exactly once. Exposed for the carving continuation store. */
+    const val OVERLAP_BYTES = 16
 
     private val PNG_SIGNATURE = byteArrayOf(
         0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
@@ -296,9 +299,15 @@ object SignatureScanner {
     data class ScannedMatch(val offset: Long, val formatHint: ImageFormat)
 
     data class ScanResult(
+        /** Signature starts found at or after the resume point, excluding
+         * [priorOffsets] already processed by an earlier partial scan. */
         val matches: List<ScannedMatch>,
+        /** Bytes read by THIS run (from the resume point). */
         val bytesScanned: Long,
         val budgetLimited: Boolean,
+        /** Absolute container offset just past the last byte read by
+         * this run — the continuation position (§16). */
+        val endOffset: Long,
     )
     private val AVIF_BRANDS = setOf("avif", "avis", "avci", "avcs")
 
@@ -306,19 +315,31 @@ object SignatureScanner {
      * Scans [input] sequentially. [checkActive] runs per chunk; a match is
      * reported exactly once even when its signature straddles a chunk
      * boundary (16-byte tail overlap + "ends after previous chunk" rule).
+     *
+     * Phase 9 (§16) continuation: [startOffset] is the absolute container
+     * offset [input] is positioned at (callers open the byte source at
+     * `nextOffset - OVERLAP_BYTES`); [priorOffsets] are signature starts
+     * an earlier partial scan already processed and must never be
+     * reported again. Byte budgets apply to this run's reads; a partial
+     * scan stopped by budget or cancellation resumes from
+     * [ScanResult.endOffset] with no segment published twice and no
+     * boundary signature lost.
      */
     fun scan(
         input: InputStream,
         budgets: CarvingBudgets,
         checkActive: () -> Unit,
+        startOffset: Long = 0L,
+        priorOffsets: Set<Long> = emptySet(),
     ): ScanResult {
+        val safeStart = startOffset.coerceAtLeast(0L)
         val matches = ArrayList<ScannedMatch>()
-        val seenOffsets = HashSet<Long>()
+        val seenOffsets = HashSet(priorOffsets)
         var budgetLimited = false
         var window = ByteArray(0)
-        var windowStart = 0L // absolute offset of window[0]
-        var prevEnd = 0L // absolute offset just past the previous chunk
-        var totalRead = 0L
+        var windowStart = safeStart // absolute offset of window[0]
+        var prevEnd = safeStart // absolute offset just past the previous chunk
+        var totalRead = 0L // bytes read by this run
         val chunk = ByteArray(budgets.chunkBytes)
         var done = false
         while (!done) {
@@ -362,7 +383,7 @@ object SignatureScanner {
             if (budgetLimited) break
         }
         matches.sortBy { it.offset }
-        return ScanResult(matches, totalRead, budgetLimited)
+        return ScanResult(matches, totalRead, budgetLimited, safeStart + totalRead)
     }
 
     private fun collectMatches(

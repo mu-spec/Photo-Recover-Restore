@@ -76,7 +76,11 @@ data class JournalRecord(
 
 interface RestoreJournalStorage {
     fun readLines(): List<String>
-    fun writeLines(lines: List<String>)
+
+    /** Durably persists [lines]; true only when the write is on disk
+     * (synced + atomically renamed where the filesystem supports it).
+     * Callers that require durability MUST check this result (§25). */
+    fun writeLines(lines: List<String>): Boolean
 }
 
 /** App-private file storage with atomic rewrite (tmp + rename). */
@@ -94,23 +98,32 @@ class FileRestoreJournalStorage(
         emptyList()
     }
 
-    override fun writeLines(lines: List<String>) {
-        try {
+    override fun writeLines(lines: List<String>): Boolean {
+        return try {
             val parent = journalFile.parentFile
             if (parent != null && !parent.exists()) parent.mkdirs()
             val tmp = File(parent, journalFile.name + ".tmp")
-            tmp.writeText(lines.joinToString(separator = "\n", postfix = "\n"))
+            val payload = lines.joinToString(separator = "\n", postfix = "\n")
+            // Write + fsync the temp file BEFORE the atomic rename so a
+            // reported success means the record is durable (§25).
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(payload.toByteArray(Charsets.UTF_8))
+                out.flush()
+                out.channel.force(true)
+            }
             if (!tmp.renameTo(journalFile)) {
-                // Fallback: direct write (still bounded content).
-                journalFile.writeText(lines.joinToString(separator = "\n", postfix = "\n"))
+                // Rename refused (cross-device etc.): fall back to a
+                // synced direct write; still reported honestly.
+                java.io.FileOutputStream(journalFile).use { out ->
+                    out.write(payload.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                    out.channel.force(true)
+                }
                 tmp.delete()
             }
+            journalFile.isFile
         } catch (e: Exception) {
-            // Journal persistence is best-effort under storage failure:
-            // in-memory records remain authoritative for this process and
-            // reconciliation simply finds fewer records after restart.
-            // Restoration itself must not crash because the journal disk
-            // is unavailable.
+            false
         }
     }
 }
@@ -122,9 +135,10 @@ class InMemoryRestoreJournalStorage : RestoreJournalStorage {
     override fun readLines(): List<String> = lines.toList()
 
     @Synchronized
-    override fun writeLines(newLines: List<String>) {
+    override fun writeLines(newLines: List<String>): Boolean {
         lines.clear()
         lines.addAll(newLines)
+        return true
     }
 }
 
@@ -151,31 +165,44 @@ class RestoreTransactionJournal(
     fun record(txnId: String): JournalRecord? =
         synchronized(lock) { records[txnId] }
 
-    /** Written BEFORE destination creation (§1). */
-    fun prepared(record: JournalRecord) {
+    /**
+     * Written BEFORE destination creation (§1/§25). Returns true only
+     * when the record is durably persisted. Returns false (and keeps no
+     * record) when durable capacity is unavailable — non-terminal
+     * records are never evicted to make room, and new transactions are
+     * refused instead (§25). Callers MUST refuse destination creation
+     * on false.
+     */
+    fun prepared(record: JournalRecord): Boolean {
         synchronized(lock) {
+            compactLocked()
+            val nonTerminal = records.values.count { !it.isTerminal }
+            if (nonTerminal >= maxRecords) return false
             val now = clock()
             records[record.txnId] = record.copy(
                 state = TxnState.PREPARED,
                 createdAtMs = if (record.createdAtMs > 0L) record.createdAtMs else now,
                 updatedAtMs = now,
             )
-            persistLocked()
+            if (!persistLocked()) {
+                records.remove(record.txnId)
+                return false
+            }
+            return true
         }
     }
 
     /** Destination allocated (staging locator known). */
-    fun allocated(txnId: String, destinationLocator: String) {
+    fun allocated(txnId: String, destinationLocator: String): Boolean =
         transition(txnId) {
             it.copy(
                 state = TxnState.WRITING,
                 destinationLocator = destinationLocator,
             )
         }
-    }
 
     /** Bytes verified on the destination re-read, before publication. */
-    fun verified(txnId: String, sha256: String, length: Long) {
+    fun verified(txnId: String, sha256: String, length: Long): Boolean =
         transition(txnId) {
             it.copy(
                 state = TxnState.VERIFIED,
@@ -183,39 +210,34 @@ class RestoreTransactionJournal(
                 verifiedLength = length,
             )
         }
-    }
 
     /** Publication confirmed by the provider/filesystem. */
-    fun published(txnId: String, finalLocator: String) {
+    fun published(txnId: String, finalLocator: String): Boolean =
         transition(txnId) {
             it.copy(
                 state = TxnState.PUBLISHED,
                 destinationLocator = finalLocator,
             )
         }
-    }
 
-    fun completed(txnId: String) {
+    fun completed(txnId: String): Boolean =
         transition(txnId) { it.copy(state = TxnState.COMPLETED) }
-    }
 
-    fun failed(txnId: String, cleanupFailed: Boolean = false) {
+    fun failed(txnId: String, cleanupFailed: Boolean = false): Boolean =
         transition(txnId) {
             it.copy(
                 state = if (cleanupFailed) TxnState.WRITING else TxnState.FAILED,
                 cleanupFailed = cleanupFailed,
             )
         }
-    }
 
-    fun cancelled(txnId: String, cleanupFailed: Boolean = false) {
+    fun cancelled(txnId: String, cleanupFailed: Boolean = false): Boolean =
         transition(txnId) {
             it.copy(
                 state = if (cleanupFailed) TxnState.WRITING else TxnState.CANCELLED,
                 cleanupFailed = cleanupFailed,
             )
         }
-    }
 
     /** Reconciler persistence hook. */
     fun replaceAll(updated: List<JournalRecord>) {
@@ -226,17 +248,20 @@ class RestoreTransactionJournal(
         }
     }
 
-    private fun transition(txnId: String, mutate: (JournalRecord) -> JournalRecord) {
+    private fun transition(
+        txnId: String,
+        mutate: (JournalRecord) -> JournalRecord,
+    ): Boolean {
         synchronized(lock) {
-            val current = records[txnId] ?: return
+            val current = records[txnId] ?: return false
             records[txnId] = mutate(current).copy(updatedAtMs = clock())
-            persistLocked()
+            return persistLocked()
         }
     }
 
-    private fun persistLocked() {
+    private fun persistLocked(): Boolean {
         compactLocked()
-        storage.writeLines(records.values.map { encodeRecord(it) })
+        return storage.writeLines(records.values.map { encodeRecord(it) })
     }
 
     /**

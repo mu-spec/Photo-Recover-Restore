@@ -323,6 +323,7 @@ void main() {
           unresolvedIdentityRelationships: 0,
           candidateUpdates: 0,
           restoreOutcomeCounts: const <String, int>{},
+          performanceCounts: const <String, int>{},
         ),
       );
       expect(event.state, domain.ScanTerminalState.failed);
