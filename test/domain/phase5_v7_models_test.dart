@@ -28,6 +28,8 @@ void main() {
           messagingArtifactsValidated: 4,
           backupArtifactsValidated: 2,
           removableVolumeFilesInspected: 37,
+          encryptedFileCount: 0,
+          unsupportedFormatCount: 0,
         ),
       );
       expect(diagnostics.messagingArtifactsValidated, 4);
@@ -42,8 +44,10 @@ void main() {
       expect(diagnostics.removableVolumeFilesInspected, 0);
     });
 
-    test('contract version is the v7 bridge version', () {
-      expect(domain.recoveryContractVersion, 7);
+    test('contract version is the current bridge version', () {
+      // Phase 5A advanced the bridge to v8; this Phase 5 assertion now
+      // checks agreement with the live bridge rather than the literal.
+      expect(domain.recoveryContractVersion, 8);
       expect(domain.recoveryContractVersion, bridge.recoveryContractVersion);
     });
   });

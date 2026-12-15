@@ -105,6 +105,9 @@ data class ScanTerminatedEvent(
     val messagingArtifactsValidated: Int = 0,
     val backupArtifactsValidated: Int = 0,
     val removableVolumeFilesInspected: Int = 0,
+    // Phase 5A aggregated document/archive accounting (contract v8).
+    val encryptedFileCount: Int = 0,
+    val unsupportedFormatCount: Int = 0,
 ) : RecoveryEvent
 
 /** Genuine per-category accounting derived from the retained candidate
@@ -188,6 +191,11 @@ data class SourceOutcome(
     val backupArtifactsValidated: Int = 0,
     /** Files inspected on removable volumes during walks. */
     val removableVolumeFilesInspected: Int = 0,
+    // Phase 5A document/archive accounting (contract v8).
+    /** Files whose validated structure declares encryption. */
+    val encryptedFileCount: Int = 0,
+    /** Files rejected because no validator supports their format. */
+    val unsupportedFormatCount: Int = 0,
 )
 
 /** Immutable per-session diagnostics snapshot (on-device only). */
@@ -262,4 +270,7 @@ data class RecoveryDiagnostics(
     val messagingArtifactsValidated: Int = 0,
     val backupArtifactsValidated: Int = 0,
     val removableVolumeFilesInspected: Int = 0,
+    // Phase 5A aggregated document/archive accounting (contract v8).
+    val encryptedFileCount: Int = 0,
+    val unsupportedFormatCount: Int = 0,
 )

@@ -1,0 +1,96 @@
+# Milestone 1 Consolidated Verification Plan — Phases 1–5A
+
+- **Scope:** everything implemented in source from Phase 1 (photo trash recovery) through Phase 5A (documents/archives), bridge contract v8. Phase 6 is forbidden until this plan passes.
+- **Status of all phases:** source-implemented + tests prepared; **execution verification DEFERRED to the project owner**. Nothing below has been compiled, analysed, unit-tested, built, emulated, device-run, or CI-run by the agent. Implemented source ≠ proven physical-device recovery.
+- **Companion:** `docs/REAL_DEVICE_VALIDATION_PLAN.md` holds device/evidence procedures; this plan is the consolidated owner checklist (build → unit tests → device matrix → per-phase acceptance).
+
+## 1. Build & static checks (owner)
+
+1. `flutter pub get` (network-enabled environment; the sandbox's offline cache cannot resolve `pigeon` — use `dart run pigeon --input pigeons/recovery_api.dart` only for regeneration, never hand-edit generated files).
+2. Regenerate bridge if the schema changed since last generation; confirm `recoveryContractVersion = 8` on both generated sides.
+3. `flutter analyze` — expect zero errors; triage warnings.
+4. `./gradlew :app:assembleDebug` (Android toolchain/SDK 36 as per project setup) and `:app:testDebugUnitTest`.
+5. `flutter test` (full Dart suite).
+6. Record exact tool versions, device model, Android version, and build flavour in the verification log.
+
+## 2. Prepared unit test suites (owner executes all)
+
+Kotlin (`android/app/src/test/...`):
+- Phase 1–2: `ImageHeaderParserTest`, `ContentValidationTest`, `CandidateContractsTest`, `ValidatorRegistryTest`, MediaStore trash config/logic tests, preview/restoration contract tests.
+- Phase 3: `WalkLogicTest`, `WalkFileProcessorTest`, `WalkSubstrateTest`, `LegacyTreeWalkerTest`, `RecoverySourceRegistryTest`.
+- Phase 4: `BinaryCarvingEngineTest`, `BinaryCarvingProcessorTest`, `ExifThumbnailExtractorTest`.
+- Phase 4A: `MediaValidationTest`, `MediaAccessDeciderTest`, `MediaCategoryEvaluationTest`, `DtoMapperV6Test` (v6 naming; DTO assertions now v8-current).
+- Phase 5: `WalkPhase5Test` (media magic routing, BACKUP_SHARED E3 provenance, messaging ordinary-rejection, removable-volume counting, deferred-hash UNKNOWN relationships, category isolation).
+- Phase 5A: `DocumentValidationTest` (PDF/OLE-signature/OOXML/ODF/text/RTF/CSV, ZIP safety, isolation, RAR/7Z unsupported, encrypted honesty), `WalkDocumentLaneTest` (document-lane sniffing + media regression guard), updated `CategoryAccessEvaluatorTest` + `MediaCategoryEvaluationTest` (DOCUMENT/ARCHIVE implemented, OTHER not), updated `DtoMapperTest` (v8 fields).
+
+Dart (`test/`):
+- `test/domain/recovery_models_test.dart`, `media_v6_models_test.dart`, `multi_file_models_test.dart`, `phase5_v7_models_test.dart`, `phase5a_v8_models_test.dart`.
+- `test/bridge/recovery_service_test.dart`, controller/service/coordinator tests, `test/support/fixtures.dart` (v8-current).
+
+Any failure: fix forward in a new commit; do not weaken honesty assertions (no fake counters, no relaxed isolation) to make suites pass.
+
+## 3. Physical-device matrix (owner)
+
+Run the acceptance checks in §4 on each configuration that applies:
+
+| # | Configuration | Why |
+|---|---|---|
+| A | Emulated primary storage, API 30+ (system trash present) | E1 trash lanes (photo/video/audio + Files probe), expiry display |
+| B | Removable SD card (volume ≠ emulated primary) | Removable-volume counting, E1 on SD, walk seeds + `volumeId` provenance |
+| C | SAF-only (no media permissions; grant Doc/Download/picture folders) | SAF walks + carving independence, documents/archives LIMITED access |
+| D | Permissions denied entirely | Honest DENIED states, no fabricated results, no crashes |
+| E | Device/API without system trash (pre-API 30 or OEM-disabled) | Honest "confirmed in trash unavailable" reporting; walks still labelled E3/E4 only |
+| F | Legacy full-access device (granted broad file access where applicable) | DOCUMENT/ARCHIVE AVAILABLE path, legacy walk planes |
+
+## 4. Per-phase acceptance checks
+
+### Phase 1–2 — Photos (E1 trash + walks)
+- Trash a photo → scan shows E1 "Confirmed in Trash" with expiry; restore returns the byte-identical file (post-restore hash verification) and the candidate leaves results.
+- Ordinary gallery photos never appear as recovered; surviving copies labelled "Copy found" (E3), thumbnails "Thumbnail copy" (≤512 px), caches "Cache copy" (E4) — never as confirmed deletions.
+
+### Phase 3 — Walk substrate (E3/E4)
+- Seeded surviving copies/thumbnails/caches on primary + SD are found with correct provenance; hidden files (`.nomedia` dirs) publish; ordinary visible files do not.
+- Results organisation: category filters and counts agree with the candidates actually shown.
+
+### Phase 4 — Photo carving
+- Deleted JPEG embedded in a container file is carved + validated (EXIF thumbnails included); carved fragments that fail validation never publish; no carving of video/audio claimed.
+
+### Phase 4A — Video & audio
+- Trashed video restores through the same verified path (sampled-frame preview genuine; no preview claim without a decoded frame).
+- Trashed audio restores; playback is explicit-user-action only (native player); audio never shows a fake image preview.
+- Per-category permission independence: denying video/audio grants degrades only those categories (LIMITED/selected-access), photos unaffected.
+
+### Phase 5 — Shared/backup/SD
+- Messaging-folder ordinary files are **rejected** (counted `filteredIrrelevant`); hidden messaging artifacts publish with messaging provenance.
+- Backup-folder copies publish as E3 "copy found" with backup provenance + counter; arbitrary duplicates elsewhere do not.
+- SD-card inspections increment `removableVolumeFilesInspected`; removing the card mid-scan degrades to counted inaccessible locations (no crash).
+
+### Phase 5A — Documents & archives
+- Fixture files (create on device): valid PDF (page count shown; first-page preview), password-protected PDF (flagged Encrypted, no preview, counted), DOCX/XLSX/PPTX (document lane, package-text preview; ZIP listing never offered), ODT/ODS/ODP, TXT/CSV/RTF (text excerpt preview), plain ZIP (archive lane, listing preview), password-protected ZIP (flagged encrypted), RAR/7Z (unsupported — counted, never shown as recovered), corrupt/truncated files (absent, counters honest).
+- ZIP with `../` entry names: validation/listing only — confirm **nothing is extracted** anywhere.
+- Home: Recover All Files dominant; Photos/Videos/Audio/Documents/Other files entries all functional; Documents/Archives filter chips correct; Settings reachable; diagnostics show `encrypted=`/`unsupported=` per source and aggregate rows.
+- Trash a document → Files-trash lane: record whether `IS_TRASHED` Files rows are visible on this device/OEM (expected possibly CONDITIONAL). Honest outcomes: candidate shown E1 with INELIGIBLE restore, or `document_trash_unsupported` with zero candidates — **unacceptable:** fabricated candidates or a restore action for this lane.
+- SAF-only folder grant: documents/archives scan LIMITED via granted folders; without grant: DENIED with "Grant folders in Settings" guidance.
+
+### Cross-cutting honesty checks (all configs)
+- No stock imagery as previews; every thumbnail/frame/text excerpt derives from the candidate's own bytes.
+- Zero counters stay zero when a lane never ran; no progress/count is ever invented.
+- No `MANAGE_EXTERNAL_STORAGE`, root, Shizuku, ADB, or hidden-API usage in the built APK (verify manifest + permission list list: `READ_MEDIA_IMAGES/VIDEO/AUDIO` only, no INTERNET).
+- 10–15 s scan target: measure and record actual times per configuration; do not claim the target unless measured.
+
+## 5. Audit trail & sign-off
+
+- [ ] §1 build steps pass; versions logged.
+- [ ] §2 full Kotlin + Dart suites pass (list counts).
+- [ ] §3 matrix configurations A–F covered or explicitly waived with reason.
+- [ ] §4 per-phase checks recorded with device/API/commit per row.
+- [ ] Phase 5A Files-trash visibility recorded (device, OEM, Android version, observed behaviour).
+- [ ] Known-limitation fixtures verified on device: genuine DOC/XLS/PPT files, ZIP64 archive (>4 GiB or forced ZIP64), encrypted PDF/ZIP.
+- [ ] Sign-off: Milestone 1 verified (or residual risks listed) → Phase 6 may be scoped.
+
+## 6. Residual risks carried into verification
+
+- OLE (DOC/XLS/PPT) directory parsing has no synthesized-fixture unit coverage — device fixtures required (§4, Phase 5A).
+- Files-trash (`MediaStore.Files` IS_TRASHED) visibility is OEM/Android-version dependent — the lane is probe-gated and honest either way, but E1 document **restore** remains unavailable until a handler is established (general copy restore = Phase 8).
+- CSV/TXT classification is a content heuristic; adversarial mixed files may classify either way — bounded and disclosed.
+- Emulator-only verification is insufficient for SD/removable and trash behaviours; at least one physical device per §3 rows A+B is required for sign-off.

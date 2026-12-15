@@ -137,7 +137,7 @@ void main() {
 
           messagingArtifactsValidated: 0,
           backupArtifactsValidated: 0,
-          removableVolumeFilesInspected: 0,        ),
+          removableVolumeFilesInspected: 0, encryptedFileCount: 0, unsupportedFormatCount: 0,        ),
       );
       expect(outcome.deferredHashCount, 4);
     });

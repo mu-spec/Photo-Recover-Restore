@@ -71,6 +71,10 @@ data class RecoveryCandidate(
     /** True when the genuine preview pipeline supports this candidate's
      * category/format (a preview file need not exist yet). */
     val previewAvailable: Boolean = false,
+    /** True when the validated structure declares encryption (PDF
+     * `/Encrypt`, ZIP encryption flag). Content previews stay
+     * unavailable; identity/format remain genuine (Phase 5A). */
+    val encrypted: Boolean = false,
 ) {
     init {
         require(candidateId.isNotBlank()) { "candidateId must not be blank" }

@@ -95,6 +95,17 @@ object SourceCapabilityEvaluator {
                 deniedReason = "audio_access_denied",
                 limitedReason = "selected_media_access",
             )
+            FileCategory.DOCUMENT, FileCategory.ARCHIVE -> MediaStoreVerdict(
+                // Files-collection probes are self-authorizing per
+                // provider (no media permission confers document
+                // access, and none is required to attempt the bounded
+                // probe); the source itself decides support honestly.
+                denied = false,
+                limited = false,
+                deniedReason = "document_access_denied",
+                limitedReason = "document_access_limited",
+            )
+
             else -> MediaStoreVerdict(
                 denied = photoAccess == PhotoAccessState.DENIED ||
                     photoAccess == PhotoAccessState.UNSUPPORTED,

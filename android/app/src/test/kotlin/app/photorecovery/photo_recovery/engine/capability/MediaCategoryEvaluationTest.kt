@@ -17,8 +17,9 @@ import org.junit.Test
  * Phase 4A category/source evaluation for the video and audio planes:
  * each category is gated by its OWN grant (a photo grant never implies
  * video/audio access and vice versa), selected video access degrades a
- * FULL_MEDIA_ACCESS source to LIMITED instead of hiding it, and the
- * not-yet-implemented categories stay honestly unsupported.
+ * FULL_MEDIA_ACCESS source to LIMITED instead of hiding it. Phase 5A:
+ * documents/archives are implemented (SAF/legacy-gated); OTHER has no
+ * published format and stays honestly unimplemented.
  */
 class MediaCategoryEvaluationTest {
 
@@ -52,24 +53,26 @@ class MediaCategoryEvaluationTest {
     }
 
     @Test
-    fun unimplementedCategoriesStayUnsupported() {
+    fun otherStaysUnimplementedDocumentsAndArchivesImplemented() {
         val access = categoryAccess()
-        for (category in listOf(
-            FileCategory.DOCUMENT,
-            FileCategory.ARCHIVE,
-            FileCategory.OTHER,
-        )) {
-            assertFalse(
-                "$category must not claim an engine",
+        // Phase 5A: document/archive engines exist; without SAF or
+        // legacy-full access they still report DENIED honestly.
+        for (category in listOf(FileCategory.DOCUMENT, FileCategory.ARCHIVE)) {
+            assertTrue(
+                "$category must claim its implemented engine",
                 access[category]?.engineImplemented == true,
             )
-            // No SAF grant in this evaluation: DENIED (never a fake
-            // AVAILABLE), still honestly engine-not-implemented.
             assertEquals(
                 CapabilityStatus.DENIED,
                 access[category]?.status,
             )
         }
+        // OTHER publishes no format in this build: never scannable.
+        assertFalse(access[FileCategory.OTHER]?.engineImplemented == true)
+        assertEquals(
+            CapabilityStatus.DENIED,
+            access[FileCategory.OTHER]?.status,
+        )
     }
 
     @Test

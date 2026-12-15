@@ -31,7 +31,8 @@ object FileFormatRegistry {
 
         FileFormat.PDF, FileFormat.DOC, FileFormat.DOCX, FileFormat.XLS,
         FileFormat.XLSX, FileFormat.PPT, FileFormat.PPTX, FileFormat.TXT,
-        FileFormat.CSV,
+        FileFormat.CSV, FileFormat.RTF, FileFormat.ODT, FileFormat.ODS,
+        FileFormat.ODP,
         -> FileCategory.DOCUMENT
 
         FileFormat.ZIP, FileFormat.RAR, FileFormat.SEVEN_ZIP,
@@ -73,6 +74,10 @@ object FileFormatRegistry {
             "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         FileFormat.TXT -> "text/plain"
         FileFormat.CSV -> "text/csv"
+        FileFormat.RTF -> "application/rtf"
+        FileFormat.ODT -> "application/vnd.oasis.opendocument.text"
+        FileFormat.ODS -> "application/vnd.oasis.opendocument.spreadsheet"
+        FileFormat.ODP -> "application/vnd.oasis.opendocument.presentation"
         FileFormat.ZIP -> "application/zip"
         FileFormat.RAR -> "application/vnd.rar"
         FileFormat.SEVEN_ZIP -> "application/x-7z-compressed"
@@ -113,6 +118,34 @@ object FileFormatRegistry {
         FileFormat.AMR,
         FileFormat.AWB,
     )
+
+    /** Document formats with a genuine Phase 5A structural validator.
+     * Classification is by parsed structure (PDF xref/trailer, OLE
+     * compound streams, OOXML/ODF package parts, text plausibility),
+     * never by extension. RAR/7Z are deliberately absent everywhere. */
+    val implementedDocumentFormats: Set<FileFormat> = setOf(
+        FileFormat.PDF,
+        FileFormat.DOC,
+        FileFormat.DOCX,
+        FileFormat.XLS,
+        FileFormat.XLSX,
+        FileFormat.PPT,
+        FileFormat.PPTX,
+        FileFormat.TXT,
+        FileFormat.CSV,
+        FileFormat.RTF,
+        FileFormat.ODT,
+        FileFormat.ODS,
+        FileFormat.ODP,
+    )
+
+    /** Archive formats with a genuine Phase 5A validator (streaming-safe
+     * central-directory parse + bounded CRC verification). RAR and 7Z
+     * remain unsupported: no reliable licensed pure-JVM validator is
+     * justified in this build, and unsupported stays unsupported. */
+    val implementedArchiveFormats: Set<FileFormat> = setOf(
+        FileFormat.ZIP,
+    )
 }
 
 /** Implemented photo formats stay in [ImageFormat] for the photo validator;
@@ -152,13 +185,19 @@ fun ScanScope.includes(category: FileCategory): Boolean = when (this) {
 
 /**
  * Which categories have a genuinely implemented recovery engine in this
- * build. Photos since Phase 2; video/audio E1 engines land in Phase 4A;
- * documents/archives remain in Phase 5A. Capability/scan surfaces must
- * report the rest as unimplemented — never as scannable.
+ * build. Photos since Phase 2; video/audio E1 engines in Phase 4A;
+ * documents/archives genuine validators + walks in Phase 5A. OTHER has
+ * no published format in this build and stays unimplemented — the home
+ * "Other files" surface scans the ARCHIVE scope, never a fabricated
+ * generic format. Capability/scan surfaces must report unimplemented
+ * categories honestly — never as scannable.
  */
 object CategoryEngines {
     fun isImplemented(category: FileCategory): Boolean = when (category) {
-        FileCategory.PHOTO, FileCategory.VIDEO, FileCategory.AUDIO -> true
-        FileCategory.DOCUMENT, FileCategory.ARCHIVE, FileCategory.OTHER -> false
+        FileCategory.PHOTO, FileCategory.VIDEO, FileCategory.AUDIO,
+        FileCategory.DOCUMENT, FileCategory.ARCHIVE,
+        -> true
+
+        FileCategory.OTHER -> false
     }
 }

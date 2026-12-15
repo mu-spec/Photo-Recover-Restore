@@ -86,6 +86,9 @@ class WalkCounters(val sourceId: String) {
     var messagingArtifactsValidated: Int = 0
     var backupArtifactsValidated: Int = 0
     var removableVolumeFilesInspected: Int = 0
+    // Phase 5A document/archive accounting.
+    var encryptedFiles: Int = 0
+    var unsupportedFormats: Int = 0
 
     /** True when a hard budget stopped the walk early. */
     var budgetTruncated: Boolean = false
@@ -132,6 +135,8 @@ class WalkCounters(val sourceId: String) {
         messagingArtifactsValidated = messagingArtifactsValidated,
         backupArtifactsValidated = backupArtifactsValidated,
         removableVolumeFilesInspected = removableVolumeFilesInspected,
+        encryptedFileCount = encryptedFiles,
+        unsupportedFormatCount = unsupportedFormats,
     )
 }
 
@@ -231,6 +236,10 @@ class WalkFileProcessor(
      * keeps A/V lanes honestly unsupported instead of fake-publishing. */
     private val videoValidator: ContentValidator? = null,
     private val audioValidator: ContentValidator? = null,
+    /** Phase 5A document/archive validators (plane-agnostic like the
+     * media validators; null keeps those lanes honestly unsupported). */
+    private val documentValidator: ContentValidator? = null,
+    private val archiveValidator: ContentValidator? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
 
@@ -251,17 +260,19 @@ class WalkFileProcessor(
         // Magic sniff first: ≤64 KiB decides the category lane before any
         // full streaming hash. Extensionless/hidden files are judged purely
         // on bytes, exactly like named ones.
-        val category = sniffCategory(item) ?: run {
+        val lane = sniffCategory(item) ?: run {
             counters.invalidOrInaccessible++
             return
         }
         // Per-category size ceiling (photos keep the Phase 3 bound).
-        if (category == FileCategory.PHOTO && declaredSize >= 0 &&
+        if (lane.category == FileCategory.PHOTO && declaredSize >= 0 &&
             declaredSize > budgets.maxFileBytes
         ) {
             counters.invalidOrInaccessible++
             return
         }
+
+        var category = lane.category
 
         // Category-isolated validation. Photos keep the Phase 2 pipeline
         // (measured dims + verified hash always); video/audio go through
@@ -278,6 +289,8 @@ class WalkFileProcessor(
         var validatedFormat = FileFormat.UNKNOWN
         var validatedMime: String? = null
         var validatedSize = 0L
+        var pageCount: Int? = null
+        var validatedEncrypted = false
         when (category) {
             FileCategory.PHOTO -> {
                 val validation = try {
@@ -322,6 +335,9 @@ class WalkFileProcessor(
                     null
                 }
                 if (result == null || !result.isValid) {
+                    if (result?.status == ValidationStatus.UNSUPPORTED_FORMAT) {
+                        counters.unsupportedFormats++
+                    }
                     counters.invalidOrInaccessible++
                     return
                 }
@@ -338,6 +354,59 @@ class WalkFileProcessor(
                 validatedFormat = result.fileFormat
                 validatedMime = result.mimeType
                 validatedSize = result.sizeBytes
+            }
+
+            FileCategory.DOCUMENT, FileCategory.ARCHIVE -> {
+                val primaryValidator = if (category == FileCategory.DOCUMENT) {
+                    documentValidator
+                } else {
+                    archiveValidator
+                }
+                var result = try {
+                    primaryValidator?.validate(item.locatorUri)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                // ZIP-container isolation (Phase 5A): the document lane
+                // answers UNSUPPORTED_FORMAT for a plain ZIP package;
+                // only then may the archive lane judge it — and only
+                // into the ARCHIVE category, never as a document. A
+                // broken document package (INVALID) never falls back.
+                if (category == FileCategory.DOCUMENT && lane.isZipContainer &&
+                    result?.status == ValidationStatus.UNSUPPORTED_FORMAT
+                ) {
+                    val archiveResult = try {
+                        archiveValidator?.validate(item.locatorUri)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (archiveResult != null && archiveResult.isValid) {
+                        category = FileCategory.ARCHIVE
+                        result = archiveResult
+                    }
+                }
+                if (result == null || !result.isValid) {
+                    if (result?.status == ValidationStatus.UNSUPPORTED_FORMAT) {
+                        counters.unsupportedFormats++
+                    }
+                    if (result?.encrypted == true) counters.encryptedFiles++
+                    counters.invalidOrInaccessible++
+                    return
+                }
+                if (result.encrypted) counters.encryptedFiles++
+                durationMs = result.durationMs
+                pageCount = result.pageCount
+                sha = result.sha256
+                hashState = result.hashVerificationState
+                sampledFrame = result.sampledFrameDecoded
+                validatedFormat = result.fileFormat
+                validatedMime = result.mimeType
+                validatedSize = result.sizeBytes
+                validatedEncrypted = result.encrypted
             }
 
             else -> {
@@ -496,6 +565,8 @@ class WalkFileProcessor(
                     fileFormat = validatedFormat,
                     mimeType = validatedMime ?: FileFormatRegistry.mimeTypeOf(validatedFormat),
                     durationMs = durationMs,
+                    pageCount = pageCount,
+                    encrypted = validatedEncrypted,
                     hashVerificationState = hashState,
                     // Video previews exist only when the validator decoded
                     // a genuine frame; audio has no still preview (explicit
@@ -503,6 +574,11 @@ class WalkFileProcessor(
                     previewAvailable = when (category) {
                         FileCategory.PHOTO -> true
                         FileCategory.VIDEO -> sampledFrame
+                        // Documents: PDF page render / text excerpt /
+                        // package text extraction; encrypted documents
+                        // honestly report unavailable.
+                        FileCategory.DOCUMENT -> !validatedEncrypted
+                        FileCategory.ARCHIVE -> true
                         else -> false
                     },
                     exactDuplicateGroupId = sha?.let {
@@ -538,7 +614,7 @@ class WalkFileProcessor(
      * Routing is a heuristic only — the category validator is the sole
      * authority on validity for its lane.
      */
-    private fun sniffCategory(item: WalkItem): FileCategory? {
+    private fun sniffCategory(item: WalkItem): SniffedLane? {
         val stream = try {
             item.opener()
         } catch (e: Exception) {
@@ -558,10 +634,13 @@ class WalkFileProcessor(
                     null
                 } else {
                     val head = if (read == buffer.size) buffer else buffer.copyOf(read)
-                    if (ImageHeaderParser.parse(head) != null) {
-                        FileCategory.PHOTO
-                    } else {
-                        WalkMediaSniffer.categoryOf(head)
+                    when {
+                        ImageHeaderParser.parse(head) != null ->
+                            SniffedLane(FileCategory.PHOTO)
+
+                        else -> WalkMediaSniffer.categoryOf(head)
+                            ?.let { SniffedLane(it) }
+                            ?: WalkMediaSniffer.documentLane(head)
                     }
                 }
             }

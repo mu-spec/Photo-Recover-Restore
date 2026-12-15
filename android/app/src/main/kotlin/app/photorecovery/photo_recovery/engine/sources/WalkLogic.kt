@@ -308,6 +308,15 @@ object WalkPublicationLogic {
  * category and the file is counted invalid, exactly as unrecognized
  * bytes were before.
  */
+/** Category lane chosen by sniffing (Phase 5A): ZIP containers start
+ * in the DOCUMENT lane (package classification decides doc-vs-archive;
+ * [isZipContainer] licenses the archive-lane fallback only when the
+ * document lane answers UNSUPPORTED_FORMAT). */
+data class SniffedLane(
+    val category: FileCategory,
+    val isZipContainer: Boolean = false,
+)
+
 object WalkMediaSniffer {
 
     fun categoryOf(head: ByteArray): FileCategory? {
@@ -346,6 +355,71 @@ object WalkMediaSniffer {
         if (ascii(0, 3) == "ID3") return FileCategory.AUDIO
         if (u8(0) == 0xFF && (u8(1) and 0xE0) == 0xE0) return FileCategory.AUDIO
         return null
+    }
+
+    /**
+     * Phase 5A document/archive routing over the same sniffed head.
+     * PDF/OLE/ZIP/text-plausible heads route to DOCUMENT (the document
+     * validator classifies precisely; plain ZIPs answer UNSUPPORTED and
+     * fall back to the archive lane); RAR/7Z magic routes to ARCHIVE
+     * where the validator honestly reports unsupported. Text routing is
+     * a *plausibility* gate only (no NULs, negligible controls, UTF-16
+     * BOMs recognised) — the document validator makes the final call.
+     */
+    fun documentLane(head: ByteArray): SniffedLane? {
+        if (head.size < 4) return null
+        fun u8(i: Int): Int = head[i].toInt() and 0xFF
+        fun ascii(from: Int, until: Int): String =
+            if (head.size < until) "" else String(head, from, until - from, Charsets.US_ASCII)
+        // ZIP local-header / empty-archive / spanned signatures.
+        if (u8(0) == 0x50 && u8(1) == 0x4B &&
+            ((u8(2) == 0x03 && u8(3) == 0x04) || (u8(2) == 0x05 && u8(3) == 0x06) ||
+                (u8(2) == 0x07 && u8(3) == 0x08))
+        ) {
+            return SniffedLane(FileCategory.DOCUMENT, isZipContainer = true)
+        }
+        // PDF: "%PDF-" at offset 0 or within the first kilobyte (the
+        // specification tolerates a garbage prefix; the validator
+        // re-checks structure before anything publishes).
+        if (ascii(0, 5) == "%PDF-") return SniffedLane(FileCategory.DOCUMENT)
+        val pdfSearchLimit = minOf(head.size - 5, 1024)
+        if (pdfSearchLimit >= 0) {
+            for (i in 0..pdfSearchLimit) {
+                if (ascii(i, i + 5) == "%PDF-") return SniffedLane(FileCategory.DOCUMENT)
+            }
+        }
+        // OLE compound file (legacy DOC/XLS/PPT containers).
+        if (u8(0) == 0xD0 && u8(1) == 0xCF && u8(2) == 0x11 && u8(3) == 0xE0 &&
+            u8(4) == 0xA1 && u8(5) == 0xB1 && u8(6) == 0x1A && u8(7) == 0xE1
+        ) {
+            return SniffedLane(FileCategory.DOCUMENT)
+        }
+        // RAR / 7Z: archive lane, honestly unsupported by its validator.
+        if (ascii(0, 4) == "Rar!" && u8(4) == 0x1A) {
+            return SniffedLane(FileCategory.ARCHIVE)
+        }
+        if (u8(0) == 0x37 && u8(1) == 0x7A && u8(2) == 0xBC && u8(3) == 0xAF &&
+            u8(4) == 0x27 && u8(5) == 0x1C
+        ) {
+            return SniffedLane(FileCategory.ARCHIVE)
+        }
+        return if (isPlausibleText(head)) SniffedLane(FileCategory.DOCUMENT) else null
+    }
+
+    private fun isPlausibleText(head: ByteArray): Boolean {
+        if (head.isEmpty()) return false
+        val sample = head.copyOf(minOf(head.size, 512))
+        val hasUtf16Bom = sample.size >= 2 &&
+            ((sample[0] == 0xFF.toByte() && sample[1] == 0xFE.toByte()) ||
+                (sample[0] == 0xFE.toByte() && sample[1] == 0xFF.toByte()))
+        if (hasUtf16Bom) return true
+        var controls = 0
+        for (byte in sample) {
+            val b = byte.toInt() and 0xFF
+            if (b == 0) return false
+            if (b < 0x09 || (b in 0x0E..0x1F) || b == 0x7F) controls++
+        }
+        return controls * 50 <= sample.size
     }
 }
 

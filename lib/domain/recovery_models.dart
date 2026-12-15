@@ -266,7 +266,7 @@ extension FileCategoryDtoX on bridge.FileCategory {
   };
 }
 
-enum FileFormat { unknown, jpeg, png, webp, heif, avif, gif, mp4, mov, mkv, avi, webm, threeGp, mp3, wav, aac, m4a, flac, ogg, amr, awb, pdf, doc, docx, xls, xlsx, ppt, pptx, txt, csv, zip, rar, sevenZip, other }
+enum FileFormat { unknown, jpeg, png, webp, heif, avif, gif, mp4, mov, mkv, avi, webm, threeGp, mp3, wav, aac, m4a, flac, ogg, amr, awb, pdf, doc, docx, xls, xlsx, ppt, pptx, txt, csv, rtf, odt, ods, odp, zip, rar, sevenZip, other }
 
 extension FileFormatDtoX on bridge.FileFormat {
   FileFormat toDomain() => switch (this) {
@@ -300,6 +300,10 @@ extension FileFormatDtoX on bridge.FileFormat {
     bridge.FileFormat.pptx => FileFormat.pptx,
     bridge.FileFormat.txt => FileFormat.txt,
     bridge.FileFormat.csv => FileFormat.csv,
+    bridge.FileFormat.rtf => FileFormat.rtf,
+    bridge.FileFormat.odt => FileFormat.odt,
+    bridge.FileFormat.ods => FileFormat.ods,
+    bridge.FileFormat.odp => FileFormat.odp,
     bridge.FileFormat.zip => FileFormat.zip,
     bridge.FileFormat.rar => FileFormat.rar,
     bridge.FileFormat.sevenZip => FileFormat.sevenZip,
@@ -603,6 +607,7 @@ class RecoveryCandidate {
     this.pageCount,
     this.hashVerificationState = HashVerificationState.unverified,
     this.previewAvailable = false,
+    this.encrypted = false,
   });
 
   factory RecoveryCandidate.fromDto(bridge.CandidateDto dto) => RecoveryCandidate(
@@ -644,6 +649,7 @@ class RecoveryCandidate {
         pageCount: dto.pageCount,
         hashVerificationState: dto.hashVerificationState.toDomain(),
         previewAvailable: dto.previewAvailable,
+        encrypted: dto.encrypted,
       );
 
   final String candidateId;
@@ -689,6 +695,8 @@ class RecoveryCandidate {
   final int? pageCount;
   final HashVerificationState hashVerificationState;
   final bool previewAvailable;
+  /// Validated structure declares encryption (Phase 5A).
+  final bool encrypted;
 }
 
 /// Presentation-only grouping of distinct candidates by identical content
@@ -750,6 +758,9 @@ class SourceOutcome {
     this.messagingArtifactsValidated = 0,
     this.backupArtifactsValidated = 0,
     this.removableVolumeFilesInspected = 0,
+    // Phase 5A document/archive accounting.
+    this.encryptedFileCount = 0,
+    this.unsupportedFormatCount = 0,
   });
 
   factory SourceOutcome.fromDto(bridge.SourceOutcomeDto dto) => SourceOutcome(
@@ -787,6 +798,8 @@ class SourceOutcome {
         messagingArtifactsValidated: dto.messagingArtifactsValidated,
         backupArtifactsValidated: dto.backupArtifactsValidated,
         removableVolumeFilesInspected: dto.removableVolumeFilesInspected,
+        encryptedFileCount: dto.encryptedFileCount,
+        unsupportedFormatCount: dto.unsupportedFormatCount,
       );
 
   final String sessionId;
@@ -872,6 +885,10 @@ class SourceOutcome {
   final int backupArtifactsValidated;
   /// Files inspected on removable volumes during walks (Phase 5).
   final int removableVolumeFilesInspected;
+  /// Files whose validated structure declares encryption (Phase 5A).
+  final int encryptedFileCount;
+  /// Files rejected as unsupported formats (Phase 5A).
+  final int unsupportedFormatCount;
 }
 
 class Diagnostics {
@@ -922,6 +939,9 @@ class Diagnostics {
     this.messagingArtifactsValidated = 0,
     this.backupArtifactsValidated = 0,
     this.removableVolumeFilesInspected = 0,
+    // Phase 5A aggregated document/archive accounting.
+    this.encryptedFileCount = 0,
+    this.unsupportedFormatCount = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -968,6 +988,8 @@ class Diagnostics {
         messagingArtifactsValidated: dto.messagingArtifactsValidated,
         backupArtifactsValidated: dto.backupArtifactsValidated,
         removableVolumeFilesInspected: dto.removableVolumeFilesInspected,
+        encryptedFileCount: dto.encryptedFileCount,
+        unsupportedFormatCount: dto.unsupportedFormatCount,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1065,6 +1087,10 @@ class Diagnostics {
   final int backupArtifactsValidated;
   /// Files inspected on removable volumes during walks (Phase 5).
   final int removableVolumeFilesInspected;
+  /// Files whose validated structure declares encryption (Phase 5A).
+  final int encryptedFileCount;
+  /// Files rejected as unsupported formats (Phase 5A).
+  final int unsupportedFormatCount;
 
   /// Per-category counts (terminal only; empty while running).
   final List<CategoryCount> categoryCounts;
@@ -1319,6 +1345,9 @@ class ScanTerminatedEvent extends RecoveryEvent {
     this.messagingArtifactsValidated = 0,
     this.backupArtifactsValidated = 0,
     this.removableVolumeFilesInspected = 0,
+    // Phase 5A aggregated document/archive accounting.
+    this.encryptedFileCount = 0,
+    this.unsupportedFormatCount = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -1362,6 +1391,8 @@ class ScanTerminatedEvent extends RecoveryEvent {
         messagingArtifactsValidated: dto.messagingArtifactsValidated,
         backupArtifactsValidated: dto.backupArtifactsValidated,
         removableVolumeFilesInspected: dto.removableVolumeFilesInspected,
+        encryptedFileCount: dto.encryptedFileCount,
+        unsupportedFormatCount: dto.unsupportedFormatCount,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1451,6 +1482,10 @@ class ScanTerminatedEvent extends RecoveryEvent {
   final int backupArtifactsValidated;
   /// Files inspected on removable volumes during walks (Phase 5).
   final int removableVolumeFilesInspected;
+  /// Files whose validated structure declares encryption (Phase 5A).
+  final int encryptedFileCount;
+  /// Files rejected as unsupported formats (Phase 5A).
+  final int unsupportedFormatCount;
 
   /// Per-category counts at termination (mirrors Diagnostics).
   final List<CategoryCount> categoryCounts;

@@ -106,6 +106,7 @@ class DtoMapperTest {
             hashVerificationState =
                 app.photorecovery.photo_recovery.engine.model.HashVerificationState.NOT_AVAILABLE,
             previewAvailable = false,
+            encrypted = true,
         )
         val dto = native.toDto()
         assertEquals(FileCategory.VIDEO, dto.category)
@@ -115,6 +116,7 @@ class DtoMapperTest {
         assertEquals(null, dto.pageCount)
         assertEquals(HashVerificationState.NOT_AVAILABLE, dto.hashVerificationState)
         assertEquals(false, dto.previewAvailable)
+        assertEquals(true, dto.encrypted)
     }
 
     @Test
@@ -179,7 +181,7 @@ class DtoMapperTest {
                     category = app.photorecovery.photo_recovery.engine.model.FileCategory.VIDEO,
                     status = app.photorecovery.photo_recovery.engine.model.CapabilityStatus.UNSUPPORTED,
                     reasonCode = "video_engine_not_implemented",
-                    engineImplemented = false,
+                    engineImplemented = true,
                 ),
             ),
             safAccess = app.photorecovery.photo_recovery.engine.model.PlaneAccess(

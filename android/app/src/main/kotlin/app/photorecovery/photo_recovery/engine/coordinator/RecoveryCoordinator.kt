@@ -579,6 +579,11 @@ class RecoveryCoordinator(
             verifiedHashCount = verifiedHashCountFor(session.sessionId),
             restorationVerifiedCount = restoreCounters?.snapshot()?.verifiedCount ?: 0,
             restorationFailedCount = restoreCounters?.snapshot()?.failedCount ?: 0,
+            // Phase 5A document/archive accounting (encrypted structures
+            // identified honestly; unsupported-format rejections).
+            encryptedFileCount = orderedOutcomes.sumOf { it.encryptedFileCount },
+            unsupportedFormatCount =
+                orderedOutcomes.sumOf { it.unsupportedFormatCount },
         )
         diagnosticsBySession[session.sessionId] = diagnostics
         // Exactly-one terminal transition; stale duplicate finishes are no-ops.
@@ -635,6 +640,8 @@ class RecoveryCoordinator(
                     backupArtifactsValidated = diagnostics.backupArtifactsValidated,
                     removableVolumeFilesInspected =
                         diagnostics.removableVolumeFilesInspected,
+                    encryptedFileCount = diagnostics.encryptedFileCount,
+                    unsupportedFormatCount = diagnostics.unsupportedFormatCount,
                 ),
             )
         }

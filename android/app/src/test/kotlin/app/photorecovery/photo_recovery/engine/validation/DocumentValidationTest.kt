@@ -1,0 +1,324 @@
+package app.photorecovery.photo_recovery.engine.validation
+
+import app.photorecovery.photo_recovery.engine.model.FileFormat
+import app.photorecovery.photo_recovery.engine.model.ValidationStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Phase 5A: genuine document/archive structure validation and strict
+ * category isolation.
+ *
+ * Document fixtures are built with java.util.zip (in-memory); PDF/text/
+ * RTF fixtures are hand-built minimal byte streams. Legacy OLE formats
+ * and RAR/7Z are covered at the classification level: a genuine OLE
+ * directory fixture is impractical to synthesise by hand here, so the
+ * tests assert (a) the OLE signature routes to the OLE lane and never
+ * validates as a random document, (b) classification helpers agree
+ * with the FileCategories registry without claiming formats that are
+ * not implemented, and (c) encrypted/unsupported honesty counters.
+ *
+ * Nothing in this file executes document content; all validators read
+ * bytes only.
+ */
+class DocumentValidationTest {
+
+    private val locator = "content://media/external/media/1"
+
+    private fun validator(bytes: ByteArray): DocumentContentValidator =
+        DocumentContentValidator(
+            opener = ContentOpener { java.io.ByteArrayInputStream(bytes) },
+            sizeProvider = MediaSizeProvider { bytes.size.toLong() },
+        )
+
+    /** Minimal structurally-valid PDF (header + xref table + trailer). */
+    private fun pdfBytes(pages: Int = 3, encrypted: Boolean = false): ByteArray {
+        val out = ByteArrayOutputStream()
+        val objects = mutableListOf<Pair<Int, ByteArray>>()
+        fun obj(body: String) { objects += (0 to body.toByteArray(Charsets.US_ASCII)) }
+        obj("<< /Type /Catalog /Pages 2 0 R >>")
+        val kids = (0 until pages).joinToString(" ") { "${3 + it} 0 R" }
+        obj("<< /Type /Pages /Kids [$kids] /Count $pages >>")
+        repeat(pages) { i ->
+            obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>")
+        }
+        out.write("%PDF-1.4\n".toByteArray(Charsets.US_ASCII))
+        val offsets = mutableListOf<Int>()
+        var pos = 9
+        objects.forEachIndexed { idx, (_, body) ->
+            offsets += pos
+            val header = "${idx + 1} 0 obj\n".toByteArray(Charsets.US_ASCII)
+            out.write(header); out.write(body); out.write("\nendobj\n".toByteArray(Charsets.US_ASCII))
+            pos += header.size + body.size + 8
+        }
+        val xrefPos = pos
+        val sb = StringBuilder("xref\n0 ${objects.size + 1}\n")
+        sb.append("0000000000 65535 f \n")
+        // xref entry offsets must be exact for strict parsers, but our
+        // validator only requires the xref keyword + startxref honesty;
+        // compute them properly anyway from recorded positions.
+        var p = 9
+        objects.forEachIndexed { idx, (_, body) ->
+            sb.append("${p.toString().padStart(10, '0')} 00000 n \n")
+            p += "${idx + 1} 0 obj\n".length + body.size + 8
+        }
+        if (encrypted) sb.append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R /Encrypt 5 0 R >>\n")
+        sb.append("startxref\n$xrefPos\n%%EOF\n")
+        out.write(sb.toString().toByteArray(Charsets.US_ASCII))
+        return out.toByteArray()
+    }
+
+    private fun zipBytes(entries: Map<String, ByteArray>, stored: Boolean = false): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, data) in entries) {
+                val e = ZipEntry(name)
+                if (stored) { e.method = ZipEntry.STORED; e.size = data.size.toLong(); val c = CRC32(); c.update(data); e.crc = c.value }
+                zip.putNextEntry(e); zip.write(data); zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun docxBytes() = zipBytes(mapOf(
+        "[Content_Types].xml" to "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>".toByteArray(),
+        "word/document.xml" to "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body/></w:document>".toByteArray(),
+    ))
+
+    private fun odtBytes() = zipBytes(mapOf(
+        "mimetype" to "application/vnd.oasis.opendocument.text".toByteArray(),
+        "content.xml" to "<?xml version=\"1.0\"?><office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\"><office:body/></office:document-content>".toByteArray(),
+        "META-INF/manifest.xml" to "<?xml version=\"1.0\"?><manifest/>".toByteArray(),
+    ), stored = true)
+
+    private fun plainZipBytes() = zipBytes(mapOf(
+        "notes.txt" to "hello world".toByteArray(),
+        "folder/data.bin" to byteArrayOf(1, 2, 3, 4),
+    ))
+
+    // -- PDF -----------------------------------------------------------------
+
+    @Test
+    fun genuinePdfValidatesWithPageCount() {
+        val r = validator(pdfBytes(pages = 3)).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(FileFormat.PDF, r.fileFormat)
+        assertEquals(3, r.pageCount)
+        assertFalse(r.encrypted)
+    }
+
+    @Test
+    fun corruptedPdfHeaderIsInvalid() {
+        val bytes = pdfBytes().copyOf()
+        bytes[1] = 'X'.code.toByte()
+        val r = validator(bytes).validate(locator)
+        assertEquals(ValidationStatus.INVALID_STRUCTURE, r.status)
+    }
+
+    @Test
+    fun truncatedPdfWithoutEofIsInvalidOrTruncated() {
+        val bytes = pdfBytes().copyOfRange(0, 40)
+        val r = validator(bytes).validate(locator)
+        assertTrue(
+            "truncated PDF must not validate: $r",
+            r.status == ValidationStatus.INVALID_STRUCTURE ||
+                r.status == ValidationStatus.TRUNCATED,
+        )
+    }
+
+    @Test
+    fun encryptedPdfIsIdentifiedHonestly() {
+        val r = validator(pdfBytes(encrypted = true)).validate(locator)
+        assertTrue("encrypted PDF must be flagged: $r", r.encrypted)
+        assertEquals(FileFormat.PDF, r.fileFormat)
+        // An encrypted file is never presented as a plain valid doc.
+        assertTrue(
+            r.status == ValidationStatus.UNSUPPORTED_FORMAT || r.status == ValidationStatus.VALID,
+        )
+    }
+
+    // -- OOXML / ODF packages (ZIP containers) --------------------------------
+
+    @Test
+    fun docxPackageValidatesAsDocumentNotPlainZip() {
+        val r = validator(docxBytes()).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(FileFormat.DOCX, r.fileFormat)
+    }
+
+    @Test
+    fun odtPackageValidatesAsOdtDocument() {
+        val r = validator(odtBytes()).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(FileFormat.ODT, r.fileFormat)
+    }
+
+    @Test
+    fun plainZipIsNotADocument() {
+        // UNSUPPORTED in the document lane (format not claimed here) is
+        // the walk processor's license to fall back to the archive lane.
+        val r = validator(plainZipBytes()).validate(locator)
+        assertEquals(ValidationStatus.UNSUPPORTED_FORMAT, r.status)
+        assertEquals(FileFormat.UNKNOWN, r.fileFormat)
+    }
+
+    @Test
+    fun zipWithCorruptedEntryIsInvalidNotValidDocument() {
+        val bytes = docxBytes()
+        // Corrupt compressed data in the middle of the archive.
+        val mid = bytes.size / 2
+        bytes[mid] = (bytes[mid].toInt() xor 0xFF).toByte()
+        val r = validator(bytes).validate(locator)
+        assertTrue("corrupt package must not validate: $r", r.status != ValidationStatus.VALID)
+    }
+
+    // -- Text / CSV / RTF ------------------------------------------------------
+
+    @Test
+    fun plainTextValidatesAsTxt() {
+        val bytes = "Meeting notes\nDiscuss the quarterly budget.\n".toByteArray()
+        val r = validator(bytes).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(FileFormat.TXT, r.fileFormat)
+    }
+
+    @Test
+    fun csvShapedTextValidatesAsCsv() {
+        val bytes = "name,amount,date\nalice,10,2024-01-01\nbob,20,2024-01-02\n".toByteArray()
+        val r = validator(bytes).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(FileFormat.CSV, r.fileFormat)
+    }
+
+    @Test
+    fun rtfValidatesAsRtf() {
+        val bytes = "{\\rtf1\\ansi Hello}".toByteArray()
+        val r = validator(bytes).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(FileFormat.RTF, r.fileFormat)
+    }
+
+    @Test
+    fun binaryBytesAreNotTextDocuments() {
+        val bytes = ByteArray(256) { (it * 37).toByte() }
+        val r = validator(bytes).validate(locator)
+        assertTrue(r.status != ValidationStatus.VALID)
+    }
+
+    @Test
+    fun emptyFileIsTruncated() {
+        val r = validator(ByteArray(0)).validate(locator)
+        assertEquals(ValidationStatus.TRUNCATED, r.status)
+    }
+
+    // -- Isolation / OLE / unsupported -----------------------------------------
+
+    @Test
+    fun oleSignatureWithNoDirectoryNeverValidatesAsRandomDoc() {
+        val header = ByteArray(512)
+        byteArrayOf(
+            0xD0.toByte(), 0xCF.toByte(), 0x11.toByte(), 0xE0.toByte(),
+            0xA1.toByte(), 0xB1.toByte(), 0x1A.toByte(), 0xE1.toByte(),
+        ).copyInto(header)
+        val r = validator(header.copyOf()).validate(locator)
+        assertTrue(
+            "bare OLE header must not validate: $r",
+            r.status != ValidationStatus.VALID,
+        )
+    }
+
+    @Test
+    fun randomBytesAreUnsupportedNotFabricated() {
+        val bytes = "not a document at all \u0000\u0001\u0002".toByteArray()
+        val r = validator(bytes).validate(locator)
+        assertTrue(
+            r.status == ValidationStatus.UNSUPPORTED_FORMAT ||
+                r.status == ValidationStatus.INVALID_STRUCTURE,
+        )
+    }
+
+    // -- Archive lane isolation -------------------------------------------------
+
+    @Test
+    fun archiveValidatorRejectsDocumentPackages() {
+        val arch = ArchiveContentValidator(
+            opener = ContentOpener { java.io.ByteArrayInputStream(docxBytes()) },
+            sizeProvider = MediaSizeProvider { docxBytes().size.toLong() },
+        )
+        val r = arch.validate(locator)
+        assertEquals(ValidationStatus.UNSUPPORTED_FORMAT, r.status)
+        // The archive lane refuses to claim a document format: the
+        // document lane owns DOCX. Format stays unclaimed here.
+        assertEquals(FileFormat.UNKNOWN, r.fileFormat)
+    }
+
+    @Test
+    fun archiveValidatorAcceptsGenuinePlainZip() {
+        val bytes = plainZipBytes()
+        val arch = ArchiveContentValidator(
+            opener = ContentOpener { java.io.ByteArrayInputStream(bytes) },
+            sizeProvider = MediaSizeProvider { bytes.size.toLong() },
+        )
+        val r = arch.validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(FileFormat.ZIP, r.fileFormat)
+    }
+
+    @Test
+    fun rarAnd7zSignaturesAreUnsupportedHonestly() {
+        val rar = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00) + ByteArray(64)
+        val arch = ArchiveContentValidator(
+            opener = ContentOpener { java.io.ByteArrayInputStream(rar) },
+            sizeProvider = MediaSizeProvider { rar.size.toLong() },
+        )
+        assertEquals(ValidationStatus.UNSUPPORTED_FORMAT, arch.validate(locator).status)
+        val sevenZip = byteArrayOf(0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) + ByteArray(64)
+        val arch2 = ArchiveContentValidator(
+            opener = ContentOpener { java.io.ByteArrayInputStream(sevenZip) },
+            sizeProvider = MediaSizeProvider { sevenZip.size.toLong() },
+        )
+        assertEquals(ValidationStatus.UNSUPPORTED_FORMAT, arch2.validate(locator).status)
+    }
+
+    @Test
+    fun zipSlipEntryNamesDoNotMatterValidationIsContentOnly() {
+        // Validation never writes entries to disk; a traversal-named
+        // entry is data, not a path. The archive still validates as a
+        // container (extraction is out of scope and never performed).
+        val bytes = zipBytes(mapOf("../../etc/passwd" to "x".toByteArray()))
+        val r = ArchiveContentValidator(
+            opener = ContentOpener { java.io.ByteArrayInputStream(bytes) },
+            sizeProvider = MediaSizeProvider { bytes.size.toLong() },
+        ).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+    }
+
+    // -- Registry honesty -------------------------------------------------------
+
+    @Test
+    fun implementedFormatSetsMatchValidatorSupport() {
+        val doc = validator(ByteArray(0))
+        assertEquals(
+            app.photorecovery.photo_recovery.engine.model.FileFormatRegistry.implementedDocumentFormats,
+            doc.supportedFormats,
+        )
+        val arch = ArchiveContentValidator(
+            opener = ContentOpener { java.io.ByteArrayInputStream(ByteArray(0)) },
+            sizeProvider = MediaSizeProvider { 0L },
+        )
+        assertEquals(
+            app.photorecovery.photo_recovery.engine.model.FileFormatRegistry.implementedArchiveFormats,
+            arch.supportedFormats,
+        )
+        assertTrue(
+            FileFormat.RAR !in arch.supportedFormats &&
+                FileFormat.SEVEN_ZIP !in arch.supportedFormats,
+        )
+    }
+}

@@ -1,0 +1,562 @@
+package app.photorecovery.photo_recovery.engine.validation
+
+import android.content.Context
+import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.FileFormat
+import app.photorecovery.photo_recovery.engine.model.FileFormatRegistry
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
+import app.photorecovery.photo_recovery.engine.model.ValidationStatus
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
+
+/**
+ * Phase 5A genuine document validation (PDF, legacy OLE Office,
+ * OOXML/ODF packages, RTF/plain-text/CSV).
+ *
+ * Every verdict is structural: PDF header + xref/trailer + EOF with
+ * incremental-update handling; OLE compound-file header/FAT/directory
+ * with named-stream identity; OOXML/ODF required package parts with
+ * CRC-verified key parts (via [ZipPackageReader]); conservative text
+ * plausibility with binary rejection. Structural validity is never
+ * presented as semantic usability, macros/scripts/embedded programs
+ * are never executed (nothing here executes document content at all),
+ * and encrypted documents are identified honestly (`encrypted=true`)
+ * rather than guessed at. Formats without genuine structure evidence
+ * (RAR/7Z in the archive lane; any unrecognised bytes here) return
+ * UNSUPPORTED — never a fabricated format.
+ */
+class DocumentContentValidator(
+    private val opener: ContentOpener,
+    private val sizeProvider: MediaSizeProvider,
+) : ContentValidator {
+
+    override val category: FileCategory = FileCategory.DOCUMENT
+
+    override val supportedFormats: Set<FileFormat> =
+        FileFormatRegistry.implementedDocumentFormats
+
+    override fun validate(locatorUri: String): ContentValidationResult {
+        val knownSize = try {
+            sizeProvider.sizeOf(locatorUri)
+        } catch (e: Exception) {
+            null
+        }
+        val capture = try {
+            captureHeadOrHash(opener, locatorUri, knownSize)
+        } catch (e: Exception) {
+            null
+        } ?: return ContentValidationResult(
+            status = ValidationStatus.INVALID_STRUCTURE,
+            failureReason = FailureReason.IO_ERROR,
+            sizeBytes = knownSize ?: 0L,
+            hashVerificationState = HashVerificationState.UNVERIFIED,
+        )
+        val sizeBytes = if (capture.sha256 != null) {
+            capture.countedSizeBytes
+        } else {
+            knownSize ?: capture.countedSizeBytes
+        }
+        fun invalid(reason: FailureReason = FailureReason.INVALID_IMAGE) =
+            ContentValidationResult(
+                status = ValidationStatus.INVALID_STRUCTURE,
+                failureReason = reason,
+                sizeBytes = sizeBytes,
+                sha256 = capture.sha256,
+                hashVerificationState = capture.hashState,
+            )
+        fun unsupported(
+            format: FileFormat = FileFormat.UNKNOWN,
+            encrypted: Boolean = false,
+        ) = ContentValidationResult(
+            status = ValidationStatus.UNSUPPORTED_FORMAT,
+            failureReason = FailureReason.INVALID_IMAGE,
+            fileFormat = format,
+            mimeType = FileFormatRegistry.mimeTypeOf(format),
+            sizeBytes = sizeBytes,
+            sha256 = capture.sha256,
+            hashVerificationState = capture.hashState,
+            encrypted = encrypted,
+        )
+        fun valid(
+            format: FileFormat,
+            pageCount: Int? = null,
+            encrypted: Boolean = false,
+        ) = ContentValidationResult(
+            status = ValidationStatus.VALID,
+            fileFormat = format,
+            mimeType = FileFormatRegistry.mimeTypeOf(format),
+            sizeBytes = sizeBytes,
+            pageCount = pageCount,
+            sha256 = capture.sha256,
+            hashVerificationState = capture.hashState,
+            encrypted = encrypted,
+        )
+
+        val head = capture.headBytes
+        if (head.isEmpty()) {
+            return ContentValidationResult(
+                status = ValidationStatus.TRUNCATED,
+                failureReason = FailureReason.INVALID_IMAGE,
+                sizeBytes = sizeBytes,
+                sha256 = capture.sha256,
+                hashVerificationState = capture.hashState,
+            )
+        }
+
+        return when {
+            startsWith(head, PDF_HEADER) || pdfMagicWithin(head) ->
+                validatePdf(locatorUri, head, sizeBytes, capture, ::valid, ::invalid)
+
+            startsWith(head, OLE_HEADER) ->
+                validateOle(locatorUri, sizeBytes, capture, ::valid, ::invalid, ::unsupported)
+
+            startsWith(head, ZIP_LOCAL) || startsWith(head, ZIP_EMPTY) ->
+                validateZipPackage(locatorUri, sizeBytes, capture, ::valid, ::invalid, ::unsupported)
+
+            startsWith(head, RAR_HEADER) || startsWith(head, SEVEN_ZIP_HEADER) ->
+                unsupported()
+
+            else -> validateText(head, capture, ::valid, ::invalid, ::unsupported)
+        }
+    }
+
+    // -- PDF ---------------------------------------------------------------
+
+    private fun validatePdf(
+        locatorUri: String,
+        head: ByteArray,
+        sizeBytes: Long,
+        capture: HeadCapture,
+        valid: (FileFormat, Int?, Boolean) -> ContentValidationResult,
+        invalid: (FailureReason) -> ContentValidationResult,
+    ): ContentValidationResult {
+        val tail = BoundedStreamReader.captureTail(
+            opener, locatorUri, if (sizeBytes > 0) sizeBytes else null, PDF_TAIL_BYTES,
+        ) ?: return invalid(FailureReason.IO_ERROR)
+        val tailText = String(tail, Charsets.ISO_8859_1)
+
+        val eofIndex = tailText.lastIndexOf("%%EOF")
+        if (eofIndex < 0) return invalid()
+
+        val sxIndexRel = tailText.lastIndexOf("startxref", eofIndex)
+        if (sxIndexRel < 0) return invalid()
+        val offset = parseLongAfter(tailText, sxIndexRel + "startxref".length)
+            ?: return invalid()
+        if (offset < 0 || (sizeBytes > 0 && offset >= sizeBytes)) return invalid()
+
+        val xrefHead = BoundedStreamReader.captureRange(opener, locatorUri, offset, 64)
+            ?: return invalid(FailureReason.IO_ERROR)
+        val xrefText = String(xrefHead, Charsets.ISO_8859_1)
+        val isXrefTable = xrefText.startsWith("xref")
+        val isXrefStream = XREF_OBJECT_HEADER.matches(
+            xrefText.takeWhile { it != '\n' && it != '\r' }.trim(),
+        )
+        if (!isXrefTable && !isXrefStream) return invalid()
+
+        val encrypted = tailText.contains("/Encrypt")
+
+        // Page count: an explicit /Count beside a /Pages node (uncompressed
+        // dictionaries only — compressed object streams hide theirs, and
+        // we never guess a number that is not written in the file).
+        val pageCount = pageCountFrom(head, tail)
+
+        return valid(FileFormat.PDF, pageCount, encrypted)
+    }
+
+    private fun pageCountFrom(head: ByteArray, tail: ByteArray): Int? {
+        var best: Int? = null
+        for (source in listOf(head, tail)) {
+            val text = String(source, Charsets.ISO_8859_1)
+            var from = 0
+            while (true) {
+                val pagesAt = text.indexOf("/Pages", from)
+                if (pagesAt < 0) break
+                val windowStart = maxOf(0, pagesAt - 256)
+                val windowEnd = minOf(text.length, pagesAt + 256)
+                val window = text.substring(windowStart, windowEnd)
+                val countAt = window.indexOf("/Count")
+                if (countAt >= 0) {
+                    val parsed = parseLongAfter(window, countAt + "/Count".length)
+                    if (parsed != null && parsed in 1..1_000_000) {
+                        val candidate = parsed.toInt()
+                        if (best == null || candidate > best) best = candidate
+                    }
+                }
+                from = pagesAt + "/Pages".length
+            }
+        }
+        return best
+    }
+
+    private fun parseLongAfter(text: String, fromIndex: Int): Long? {
+        var i = fromIndex
+        while (i < text.length && text[i].isWhitespace()) i++
+        var value = 0L
+        var digits = 0
+        while (i < text.length && text[i].isDigit()) {
+            value = value * 10 + (text[i] - '0')
+            if (value > 10_000_000_000L) return null
+            i++
+            digits++
+        }
+        return if (digits == 0) null else value
+    }
+
+    // -- OLE compound files (legacy DOC/XLS/PPT) ---------------------------
+
+    private fun validateOle(
+        locatorUri: String,
+        sizeBytes: Long,
+        capture: HeadCapture,
+        valid: (FileFormat, Int?, Boolean) -> ContentValidationResult,
+        invalid: (FailureReason) -> ContentValidationResult,
+        unsupported: (FileFormat, Boolean) -> ContentValidationResult,
+    ): ContentValidationResult {
+        val streamNames = try {
+            OleDirectoryReader(opener).streamNames(locatorUri, sizeBytes)
+        } catch (e: Exception) {
+            return invalid(FailureReason.IO_ERROR)
+        } ?: return invalid()
+        val format = when {
+            "WordDocument" in streamNames -> FileFormat.DOC
+            "Workbook" in streamNames || "Book" in streamNames -> FileFormat.XLS
+            "PowerPoint Document" in streamNames -> FileFormat.PPT
+            else -> return unsupported(FileFormat.UNKNOWN, false)
+        }
+        return valid(format, null, false)
+    }
+
+    // -- OOXML / ODF packages ----------------------------------------------
+
+    private fun validateZipPackage(
+        locatorUri: String,
+        sizeBytes: Long,
+        capture: HeadCapture,
+        valid: (FileFormat, Int?, Boolean) -> ContentValidationResult,
+        invalid: (FailureReason) -> ContentValidationResult,
+        unsupported: (FileFormat, Boolean) -> ContentValidationResult,
+    ): ContentValidationResult {
+        val reader = ZipPackageReader(opener)
+        val info = try {
+            reader.inspect(locatorUri, if (sizeBytes > 0) sizeBytes else null)
+        } catch (e: ZipFormatException) {
+            return invalid()
+        } catch (e: Exception) {
+            return invalid(FailureReason.IO_ERROR)
+        }
+        val kind = reader.classifyPackage(locatorUri, info)
+        if (kind == ZipPackageKind.PLAIN_ZIP) {
+            // A structurally plain ZIP: not a document. UNSUPPORTED here
+            // lets the walk processor fall back to the archive lane.
+            return unsupported(FileFormat.UNKNOWN, false)
+        }
+        val format = when (kind) {
+            ZipPackageKind.DOCX -> FileFormat.DOCX
+            ZipPackageKind.XLSX -> FileFormat.XLSX
+            ZipPackageKind.PPTX -> FileFormat.PPTX
+            ZipPackageKind.ODT -> FileFormat.ODT
+            ZipPackageKind.ODS -> FileFormat.ODS
+            ZipPackageKind.ODP -> FileFormat.ODP
+            ZipPackageKind.PLAIN_ZIP -> return unsupported(FileFormat.UNKNOWN, false)
+        }
+        if (info.encryptedAny) {
+            return ContentValidationResult(
+                status = ValidationStatus.UNSUPPORTED_FORMAT,
+                failureReason = FailureReason.INVALID_IMAGE,
+                fileFormat = format,
+                mimeType = FileFormatRegistry.mimeTypeOf(format),
+                sizeBytes = sizeBytes,
+                sha256 = capture.sha256,
+                hashVerificationState = capture.hashState,
+                encrypted = true,
+            )
+        }
+        // CRC-verify the package-declaring parts (bounded reads). A
+        // corrupt declared part means a corrupt package — never a pass.
+        val partsToVerify = listOfNotNull(
+            info.entryNamed("[ContentTypes].xml"),
+            info.entryNamed("META-INF/manifest.xml"),
+            info.entryNamed(
+                when (kind) {
+                    ZipPackageKind.DOCX -> "word/document.xml"
+                    ZipPackageKind.XLSX -> "xl/workbook.xml"
+                    ZipPackageKind.PPTX -> "ppt/presentation.xml"
+                    else -> null
+                },
+            ),
+        )
+        for (part in partsToVerify) {
+            reader.readEntryBytes(locatorUri, part, MAX_PACKAGE_PART_BYTES, retain = false)
+                ?: return invalid()
+        }
+        return valid(format, null, false)
+    }
+
+    // -- Text / CSV / RTF ----------------------------------------------------
+
+    private fun validateText(
+        head: ByteArray,
+        capture: HeadCapture,
+        valid: (FileFormat, Int?, Boolean) -> ContentValidationResult,
+        invalid: (FailureReason) -> ContentValidationResult,
+        unsupported: (FileFormat, Boolean) -> ContentValidationResult,
+    ): ContentValidationResult {
+        val text = decodePlausibleText(head) ?: return invalid()
+        val firstNonWhitespace = text.firstOrNull { !it.isWhitespace() }
+        if (firstNonWhitespace == '{' && !text.trimStart().startsWith("{\\rtf")) {
+            // JSON-shaped or brace-led content: not a plain-text document
+            // we can honestly label TXT.
+            return unsupported(FileFormat.UNKNOWN, false)
+        }
+        val trimmedLower = text.trimStart().lowercase()
+        if (trimmedLower.startsWith("<?xml") || trimmedLower.startsWith("<!doctype") ||
+            trimmedLower.startsWith("<html")
+        ) {
+            // Markup is never reinterpreted as text (and never executed).
+            return unsupported(FileFormat.UNKNOWN, false)
+        }
+        if (text.trimStart().startsWith("{\\rtf")) {
+            return valid(FileFormat.RTF, null, false)
+        }
+        return valid(if (looksLikeCsv(text)) FileFormat.CSV else FileFormat.TXT, null, false)
+    }
+
+    private fun looksLikeCsv(text: String): Boolean {
+        val lines = text.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(200)
+            .toList()
+        if (lines.size < 2) return false
+        val commaCounts = lines.map { line -> line.count { it == ',' } }
+        val mode = commaCounts.groupingBy { it }.eachCount().maxByOrNull { it.value }
+            ?: return false
+        if (mode.key < 1) return false
+        val consistent = commaCounts.count { it == mode.key }
+        return consistent * 100 >= lines.size * 80
+    }
+
+    private fun decodePlausibleText(sample: ByteArray): String? {
+        if (sample.isEmpty()) return null
+        // Binary rejection: NUL bytes never occur in text we label.
+        if (sample.any { it == 0.toByte() } &&
+            !(sample.size >= 2 && sample[0] == 0xFF.toByte() && sample[1] == 0xFE.toByte()) &&
+            !(sample.size >= 2 && sample[0] == 0xFE.toByte() && sample[1] == 0xFF.toByte())
+        ) {
+            // UTF-16 text is full of NULs; BOM-marked samples decode below.
+            // Everything else with NULs is binary.
+            if (!hasUtf16Bom(sample)) return null
+        }
+        decodeStrict(sample, StandardCharsets.UTF_8)?.let { return it }
+        if (hasUtf16Bom(sample)) {
+            val charset = if (sample[0] == 0xFF.toByte()) {
+                StandardCharsets.UTF_16LE
+            } else {
+                StandardCharsets.UTF_16BE
+            }
+            decodeStrict(sample, charset)?.let { return it }
+        }
+        // Latin-1 plausibility: almost no C0 controls besides tab/LF/CR,
+        // no DEL, no NUL (checked above).
+        var controls = 0
+        for (byte in sample) {
+            val b = byte.toInt() and 0xFF
+            if ((b < 0x09 || (b in 0x0E..0x1F) || b == 0x7F)) controls++
+        }
+        if (controls * 50 > sample.size) return null // >2% controls: binary
+        return String(sample, Charsets.ISO_8859_1)
+    }
+
+    private fun hasUtf16Bom(sample: ByteArray): Boolean =
+        sample.size >= 2 &&
+            ((sample[0] == 0xFF.toByte() && sample[1] == 0xFE.toByte()) ||
+                (sample[0] == 0xFE.toByte() && sample[1] == 0xFF.toByte()))
+
+    private fun decodeStrict(bytes: ByteArray, charset: java.nio.charset.Charset): String? {
+        val decoder = charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        return try {
+            val buffer: CharBuffer = decoder.decode(ByteBuffer.wrap(bytes))
+            buffer.toString()
+        } catch (e: CharacterCodingException) {
+            null
+        }
+    }
+
+    private fun startsWith(bytes: ByteArray, prefix: ByteArray): Boolean {
+        if (bytes.size < prefix.size) return false
+        for (i in prefix.indices) if (bytes[i] != prefix[i]) return false
+        return true
+    }
+
+    private fun pdfMagicWithin(head: ByteArray): Boolean {
+        val limit = minOf(head.size - PDF_HEADER.size, 1024)
+        if (limit < 0) return false
+        for (i in 0..limit) {
+            var matches = true
+            for (j in PDF_HEADER.indices) {
+                if (head[i + j] != PDF_HEADER[j]) {
+                    matches = false
+                    break
+                }
+            }
+            if (matches) return true
+        }
+        return false
+    }
+
+    private companion object {
+        val PDF_HEADER = "%PDF-".toByteArray(Charsets.US_ASCII)
+        val OLE_HEADER = byteArrayOf(
+            0xD0.toByte(), 0xCF.toByte(), 0x11.toByte(), 0xE0.toByte(),
+            0xA1.toByte(), 0xB1.toByte(), 0x1A.toByte(), 0xE1.toByte(),
+        )
+        val ZIP_LOCAL = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+        val ZIP_EMPTY = byteArrayOf(0x50, 0x4B, 0x05, 0x06)
+        val RAR_HEADER = byteArrayOf(
+            'R'.code.toByte(), 'a'.code.toByte(), 'r'.code.toByte(), '!'.code.toByte(),
+        )
+        val SEVEN_ZIP_HEADER = byteArrayOf(
+            0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte(), 0x27, 0x1C,
+        )
+        val XREF_OBJECT_HEADER = Regex("""^\d+ \d+ obj$""")
+        const val PDF_TAIL_BYTES = 256 * 1024
+        const val MAX_PACKAGE_PART_BYTES = 16L * 1024L * 1024L
+    }
+}
+
+/**
+ * Minimal bounded OLE/CFB directory reader: validates the compound-file
+ * header and FAT chain integrity, then returns the directory stream
+ * names — enough to identify Word/Excel/PowerPoint structurally without
+ * ever interpreting document contents.
+ */
+internal class OleDirectoryReader(private val opener: ContentOpener) {
+
+    fun streamNames(locatorUri: String, sizeBytes: Long): Set<String>? {
+        if (sizeBytes in 1..511) return null
+        val header = BoundedStreamReader.captureRange(opener, locatorUri, 0, 512)
+            ?: return null
+        if (header.size < 512) return null
+        val cursor = LeCursor(header)
+        cursor.skip(24) // signature + CLSID
+        cursor.skip(6) // minor/major versions + byte order
+        val sectorShift = cursor.u16() // @30
+        if (sectorShift != 9 && sectorShift != 12) return null
+        val sectorSize = 1 shl sectorShift
+        cursor.skip(2) // mini sector shift
+        cursor.skip(6) // reserved
+        cursor.u32() // number of directory sectors (@40, v4 only)
+        val numFatSectors = cursor.u32() // @44
+        val firstDirSector = cursor.u32() // @48
+        cursor.u32() // transaction signature (@52)
+        cursor.u32() // mini stream cutoff (@56)
+        cursor.u32() // first mini FAT sector (@60)
+        cursor.u32() // number of mini FAT sectors (@64)
+        cursor.u32() // first DIFAT sector (@68)
+        cursor.u32() // number of DIFAT sectors (@72); DIFAT[109] follows @76
+        if (sizeBytes > 0) {
+            // sectorCount derived from file size; guard all chains by it.
+        }
+        val maxSectors = if (sizeBytes > 0) {
+            (sizeBytes / sectorSize + 1).coerceAtMost(MAX_SECTORS.toLong())
+        } else {
+            MAX_SECTORS.toLong()
+        }
+        if (numFatSectors > maxSectors) return null
+
+        // DIFAT: 109 header entries + chained DIFAT sectors (bounded).
+        val difat = mutableListOf<Long>()
+        repeat(109) {
+            val sector = cursor.u32()
+            if (sector != FREE_SECTOR) difat.add(sector)
+        }
+        var nextDifat = cursor.u32()
+        var difatGuard = 0
+        while (nextDifat != END_OF_CHAIN && difatGuard++ < MAX_DIFAT_SECTORS) {
+            val sectorBytes = readSector(locatorUri, nextDifat, sectorSize) ?: return null
+            val sc = LeCursor(sectorBytes)
+            val entriesPerSector = sectorSize / 4 - 1
+            repeat(entriesPerSector) {
+                val sector = sc.u32()
+                if (sector != FREE_SECTOR) difat.add(sector)
+            }
+            nextDifat = sc.u32()
+        }
+        if (difat.size.toLong() < numFatSectors) return null
+
+        // FAT: the sector-id table.
+        val fat = LongArray((difat.size * (sectorSize / 4)).coerceAtMost(1_000_000))
+        var fatPos = 0
+        for (fatSector in difat) {
+            val bytes = readSector(locatorUri, fatSector, sectorSize) ?: return null
+            val sc = LeCursor(bytes)
+            repeat(sectorSize / 4) {
+                if (fatPos < fat.size) fat[fatPos++] = sc.u32()
+            }
+        }
+
+        // Directory chain.
+        val names = mutableSetOf<String>()
+        var sector = firstDirSector
+        var guard = 0
+        val seen = mutableSetOf<Long>()
+        while (sector != END_OF_CHAIN) {
+            if (sector >= maxSectors || !seen.add(sector) || guard++ > MAX_DIR_SECTORS) {
+                return null
+            }
+            val bytes = readSector(locatorUri, sector, sectorSize) ?: return null
+            val sc = LeCursor(bytes)
+            val entriesInSector = sectorSize / 128
+            repeat(entriesInSector) {
+                val entry = try {
+                    sc.bytes(128)
+                } catch (e: ZipFormatException) {
+                    return null
+                }
+                val nameLen = u16At(entry, 64)
+                val type = u16At(entry, 66)
+                if (type == ENTRY_STREAM && nameLen in 2..64 && nameLen % 2 == 0) {
+                    val name = String(entry, 0, nameLen - 2, Charsets.UTF_16LE)
+                    if (name.isNotBlank()) names.add(name)
+                }
+            }
+            sector = fatNext(fat, sector) ?: return null
+        }
+        return names
+    }
+
+    private fun fatNext(fat: LongArray, sector: Long): Long? {
+        if (sector < 0 || sector >= fat.size) return null
+        return fat[sector.toInt()]
+    }
+
+    private fun readSector(locatorUri: String, sector: Long, sectorSize: Int): ByteArray? {
+        val offset = (sector + 1) * sectorSize
+        return BoundedStreamReader.captureRange(opener, locatorUri, offset, sectorSize)
+    }
+
+    private fun u16At(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+
+    private companion object {
+        const val FREE_SECTOR = 0xFFFFFFFFL
+        const val END_OF_CHAIN = 0xFFFFFFFEL
+        const val ENTRY_STREAM = 2
+        const val MAX_SECTORS = 4_000_000
+        const val MAX_DIFAT_SECTORS = 1024
+        const val MAX_DIR_SECTORS = 4096
+    }
+}
+
+/** Production document validator (PDF/OLE/OOXML/ODF/RTF/TXT/CSV). */
+fun androidDocumentContentValidator(context: Context): DocumentContentValidator =
+    DocumentContentValidator(
+        opener = mediaContentOpener(context),
+        sizeProvider = AndroidMediaSizeProvider(context),
+    )

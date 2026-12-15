@@ -43,7 +43,9 @@ class RecoverySourceRegistry {
 
     /** Descriptors whose category falls inside [scope] (registration order). */
     fun descriptorsForScope(scope: ScanScope): List<SourceDescriptor> =
-        descriptors().filter { scope.includes(it.category) }
+        descriptors().filter { descriptor ->
+            descriptor.categories.any { scope.includes(it) }
+        }
 
     /**
      * Sources authorised by [snapshot] (AVAILABLE or LIMITED), in
@@ -68,7 +70,7 @@ class RecoverySourceRegistry {
         return synchronized(sourcesById) {
             sourcesById.values.filter { source ->
                 source.descriptor.sourceId in authorisedIds &&
-                    scope.includes(source.descriptor.category) &&
+                    source.descriptor.categories.any { scope.includes(it) } &&
                     (requestedIds == null || source.descriptor.sourceId in requestedIds)
             }
         }

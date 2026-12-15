@@ -6,6 +6,7 @@ import androidx.documentfile.provider.DocumentFile
 import app.photorecovery.photo_recovery.engine.capability.SafGrantManager
 import app.photorecovery.photo_recovery.engine.model.AccessPlane
 import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.SourceOutcome
 import app.photorecovery.photo_recovery.engine.model.SourceScanStatus
@@ -50,6 +51,9 @@ abstract class BaseWalkPhotoSource(
      * (plane-agnostic; null keeps those lanes honestly unsupported). */
     protected val videoValidator: ContentValidator? = null,
     protected val audioValidator: ContentValidator? = null,
+    /** Phase 5A document/archive validators (null = lane unsupported). */
+    protected val documentValidator: ContentValidator? = null,
+    protected val archiveValidator: ContentValidator? = null,
 ) : RecoverySource {
 
     protected abstract val kind: WalkSourceKind
@@ -90,6 +94,8 @@ abstract class BaseWalkPhotoSource(
             uriValidator = uriValidator,
             videoValidator = videoValidator,
             audioValidator = audioValidator,
+            documentValidator = documentValidator,
+            archiveValidator = archiveValidator,
         )
         return { item ->
             processor.process(item, emit)
@@ -169,6 +175,16 @@ abstract class BaseWalkPhotoSource(
     }
 
     companion object {
+        /** Categories the generalised walk substrate genuinely serves
+         * (Phase 5A): photos, videos, audio, documents, archives. */
+        val WALK_CATEGORIES: Set<FileCategory> = setOf(
+            FileCategory.PHOTO,
+            FileCategory.VIDEO,
+            FileCategory.AUDIO,
+            FileCategory.DOCUMENT,
+            FileCategory.ARCHIVE,
+        )
+
         const val DETAIL_NO_LOCATIONS = "no_discovery_locations"
         const val DETAIL_LOCATIONS_INACCESSIBLE = "locations_inaccessible"
         const val DETAIL_PARTIAL_INACCESSIBLE = "partial_location_inaccessible"
@@ -211,9 +227,12 @@ class HiddenSurvivorWalkSource(
     checkpointStore: WalkCheckpointStore,
     videoValidator: ContentValidator? = null,
     audioValidator: ContentValidator? = null,
+    documentValidator: ContentValidator? = null,
+    archiveValidator: ContentValidator? = null,
 ) : BaseWalkPhotoSource(
     sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
     volumeRootsProvider, checkpointStore, videoValidator, audioValidator,
+    documentValidator, archiveValidator,
 ) {
 
     override val kind: WalkSourceKind = WalkSourceKind.HIDDEN_SURVIVORS
@@ -225,6 +244,7 @@ class HiddenSurvivorWalkSource(
         plane = AccessPlane.LEGACY_FILE_SYSTEM,
         minSdk = 24,
         accessRequirement = AccessRequirement.ANY_PHOTO_ACCESS,
+        categories = WALK_CATEGORIES,
     )
 
     override suspend fun runWalks(
@@ -312,9 +332,12 @@ class ThumbnailStoreWalkSource(
     checkpointStore: WalkCheckpointStore,
     videoValidator: ContentValidator? = null,
     audioValidator: ContentValidator? = null,
+    documentValidator: ContentValidator? = null,
+    archiveValidator: ContentValidator? = null,
 ) : BaseWalkPhotoSource(
     sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
     volumeRootsProvider, checkpointStore, videoValidator, audioValidator,
+    documentValidator, archiveValidator,
 ) {
 
     override val kind: WalkSourceKind = WalkSourceKind.THUMBNAIL_STORES
@@ -328,6 +351,7 @@ class ThumbnailStoreWalkSource(
         plane = AccessPlane.LEGACY_FILE_SYSTEM,
         minSdk = 24,
         accessRequirement = AccessRequirement.ANY_PHOTO_ACCESS,
+        categories = WALK_CATEGORIES,
     )
 
     override suspend fun runWalks(
@@ -481,9 +505,12 @@ class CacheSurvivorWalkSource(
     private val safGrantManager: SafGrantManager,
     videoValidator: ContentValidator? = null,
     audioValidator: ContentValidator? = null,
+    documentValidator: ContentValidator? = null,
+    archiveValidator: ContentValidator? = null,
 ) : BaseWalkPhotoSource(
     sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
     volumeRootsProvider, checkpointStore, videoValidator, audioValidator,
+    documentValidator, archiveValidator,
 ) {
 
     override val kind: WalkSourceKind = WalkSourceKind.CACHE_SURVIVORS
@@ -495,6 +522,7 @@ class CacheSurvivorWalkSource(
         plane = AccessPlane.SAF,
         minSdk = 24,
         accessRequirement = AccessRequirement.NONE,
+        categories = WALK_CATEGORIES,
     )
 
     override suspend fun runWalks(

@@ -356,6 +356,12 @@ object ActiveMediaIndexer {
         when (category) {
             FileCategory.VIDEO -> MediaStore.Video.Media.getContentUri(volumeName)
             FileCategory.AUDIO -> MediaStore.Audio.Media.getContentUri(volumeName)
+            // Documents/archives/other: the Files collection is the only
+            // MediaStore surface that indexes them (paths + sizes for
+            // active identity; never deletion evidence by itself).
+            FileCategory.DOCUMENT, FileCategory.ARCHIVE, FileCategory.OTHER ->
+                MediaStore.Files.getContentUri(volumeName)
+
             else -> MediaStore.Images.Media.getContentUri(volumeName)
         }
 
@@ -363,6 +369,9 @@ object ActiveMediaIndexer {
     private fun legacyCollection(category: FileCategory): android.net.Uri = when (category) {
         FileCategory.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         FileCategory.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        FileCategory.DOCUMENT, FileCategory.ARCHIVE, FileCategory.OTHER ->
+            MediaStore.Files.EXTERNAL_CONTENT_URI
+
         else -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     }
 

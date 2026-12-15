@@ -78,7 +78,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 7;
+const int recoveryContractVersion = 8;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -264,6 +264,10 @@ enum FileFormat {
   pptx,
   txt,
   csv,
+  rtf,
+  odt,
+  ods,
+  odp,
   zip,
   rar,
   sevenZip,
@@ -390,7 +394,7 @@ class ScanRequestDto {
 }
 
 class CandidateDto {
-  CandidateDto({required this.candidateId, required this.sessionId, required this.sourceId, required this.domain, required this.volumeId, required this.locatorKind, this.locatorUri, this.hostLocatorUri, this.containerOffset, this.containerLength, required this.format, this.widthPx, this.heightPx, this.sizeBytes, this.capturedAtEpochMs, required this.discoveredAtEpochMs, required this.evidenceTier, required this.qualityClass, required this.existingMediaRelationship, this.sha256, this.perceptualHash, required this.validationStatus, required this.accessibility, required this.restorationEligibility, required this.restorationStatus, required this.failureReason, required this.recoveryClass, this.displayName, this.exactDuplicateGroupId, this.perceptualGroupId, required this.category, required this.fileFormat, this.mimeType, this.durationMs, this.pageCount, required this.hashVerificationState, required this.previewAvailable});
+  CandidateDto({required this.candidateId, required this.sessionId, required this.sourceId, required this.domain, required this.volumeId, required this.locatorKind, this.locatorUri, this.hostLocatorUri, this.containerOffset, this.containerLength, required this.format, this.widthPx, this.heightPx, this.sizeBytes, this.capturedAtEpochMs, required this.discoveredAtEpochMs, required this.evidenceTier, required this.qualityClass, required this.existingMediaRelationship, this.sha256, this.perceptualHash, required this.validationStatus, required this.accessibility, required this.restorationEligibility, required this.restorationStatus, required this.failureReason, required this.recoveryClass, this.displayName, this.exactDuplicateGroupId, this.perceptualGroupId, required this.category, required this.fileFormat, this.mimeType, this.durationMs, this.pageCount, required this.hashVerificationState, required this.previewAvailable, required this.encrypted});
   String candidateId;
   String sessionId;
   String sourceId;
@@ -436,6 +440,8 @@ class CandidateDto {
   /// candidate (category/format supported), regardless of whether a
   /// preview file has been generated yet.
   bool previewAvailable;
+  /// True when the validated structure declares encryption (Phase 5A).
+  bool encrypted;
 }
 
 class CandidatePreviewDto {
@@ -469,7 +475,7 @@ class CandidateBatchDto {
 }
 
 class SourceOutcomeDto {
-  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected});
+  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount});
   String sessionId;
   String sourceId;
   SourceScanStatus status;
@@ -538,11 +544,14 @@ class SourceOutcomeDto {
   int messagingArtifactsValidated;
   int backupArtifactsValidated;
   int removableVolumeFilesInspected;
+  // Phase 5A document/archive accounting.
+  int encryptedFileCount;
+  int unsupportedFormatCount;
 
 }
 
 class ScanTerminatedDto {
-  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected});
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount});
   String sessionId;
   ScanTerminalState state;
   int totalCandidates;
@@ -602,11 +611,14 @@ class ScanTerminatedDto {
   int messagingArtifactsValidated;
   int backupArtifactsValidated;
   int removableVolumeFilesInspected;
+  // Phase 5A aggregated document/archive accounting.
+  int encryptedFileCount;
+  int unsupportedFormatCount;
 
 }
 
 class DiagnosticsDto {
-  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected});
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents, required this.deferredHashCount, required this.verifiedHashCount, required this.messagingArtifactsValidated, required this.backupArtifactsValidated, required this.removableVolumeFilesInspected, required this.encryptedFileCount, required this.unsupportedFormatCount});
   String sessionId;
   int contractVersion;
   ScanTerminalState state;
@@ -678,6 +690,9 @@ class DiagnosticsDto {
   int messagingArtifactsValidated;
   int backupArtifactsValidated;
   int removableVolumeFilesInspected;
+  // Phase 5A aggregated document/archive accounting.
+  int encryptedFileCount;
+  int unsupportedFormatCount;
 
 }
 

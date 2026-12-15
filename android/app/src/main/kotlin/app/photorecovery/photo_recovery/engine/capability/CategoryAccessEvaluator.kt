@@ -58,20 +58,29 @@ object CategoryAccessEvaluator {
                     unsupportedReason = "audio_access_unsupported",
                 )
 
-                FileCategory.DOCUMENT, FileCategory.ARCHIVE,
-                FileCategory.OTHER,
-                -> CategoryAccess(
+                FileCategory.DOCUMENT, FileCategory.ARCHIVE -> CategoryAccess(
                     category = category,
-                    status = if (safGranted) {
-                        CapabilityStatus.LIMITED
-                    } else {
-                        CapabilityStatus.DENIED
+                    status = when {
+                        photoAccess == PhotoAccessState.LEGACY_FULL_ACCESS ->
+                            CapabilityStatus.AVAILABLE
+
+                        safGranted -> CapabilityStatus.LIMITED
+                        else -> CapabilityStatus.DENIED
                     },
-                    reasonCode = if (safGranted) {
-                        "document_engine_not_implemented"
-                    } else {
-                        "no_saf_grant"
+                    reasonCode = when {
+                        photoAccess == PhotoAccessState.LEGACY_FULL_ACCESS ->
+                            "legacy_storage_access"
+
+                        safGranted -> "saf_folder_access"
+                        else -> "no_document_access"
                     },
+                    engineImplemented = implemented,
+                )
+
+                FileCategory.OTHER -> CategoryAccess(
+                    category = category,
+                    status = CapabilityStatus.DENIED,
+                    reasonCode = "no_other_format_engine",
                     engineImplemented = implemented,
                 )
             }

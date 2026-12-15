@@ -427,7 +427,9 @@ class DiagnosticsScreen extends StatelessWidget {
               'deferredHashes=${outcome.deferredHashCount} '
               'messaging=${outcome.messagingArtifactsValidated} '
               'backupCopies=${outcome.backupArtifactsValidated} '
-              'removableFiles=${outcome.removableVolumeFilesInspected}',
+              'removableFiles=${outcome.removableVolumeFilesInspected} '
+              'encrypted=${outcome.encryptedFileCount} '
+              'unsupported=${outcome.unsupportedFormatCount}',
               style: AppText.technical,
             ),
             const SizedBox(height: 4),
@@ -598,6 +600,14 @@ class DiagnosticsScreen extends StatelessWidget {
           InfoRow(
             label: 'Files inspected on SD / removable volumes',
             value: '${diag.removableVolumeFilesInspected}',
+          ),
+          InfoRow(
+            label: 'Encrypted files identified',
+            value: '${diag.encryptedFileCount}',
+          ),
+          InfoRow(
+            label: 'Unsupported formats rejected',
+            value: '${diag.unsupportedFormatCount}',
           ),
           InfoRow(
             label: 'Published candidates',

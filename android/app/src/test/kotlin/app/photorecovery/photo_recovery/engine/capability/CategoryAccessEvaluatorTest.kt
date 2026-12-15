@@ -63,7 +63,7 @@ class CategoryAccessEvaluatorTest {
     }
 
     @Test
-    fun documentPlaneFollowsSafGrantsButEngineStaysUnimplemented() {
+    fun documentPlaneFollowsSafGrantsAndEngineIsImplemented() {
         val withoutSaf = CategoryAccessEvaluator.evaluate(
             photoAccess = PhotoAccessState.FULL_ACCESS,
             safGranted = false,
@@ -71,8 +71,8 @@ class CategoryAccessEvaluatorTest {
         )
         val docDenied = byCategory(withoutSaf).getValue(FileCategory.DOCUMENT)
         assertEquals(CapabilityStatus.DENIED, docDenied.status)
-        assertEquals("no_saf_grant", docDenied.reasonCode)
-        assertFalse(docDenied.engineImplemented)
+        assertEquals("no_document_access", docDenied.reasonCode)
+        assertTrue(docDenied.engineImplemented)
         assertEquals(
             CapabilityStatus.DENIED,
             withoutSaf.safAccess.status,
@@ -85,7 +85,8 @@ class CategoryAccessEvaluatorTest {
         )
         val docLimited = byCategory(withSaf).getValue(FileCategory.DOCUMENT)
         assertEquals(CapabilityStatus.LIMITED, docLimited.status)
-        assertFalse(docLimited.engineImplemented)
+        assertEquals("saf_folder_access", docLimited.reasonCode)
+        assertTrue(docLimited.engineImplemented)
         assertEquals(CapabilityStatus.AVAILABLE, withSaf.safAccess.status)
         assertEquals(
             CapabilityStatus.LIMITED,

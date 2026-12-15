@@ -236,6 +236,10 @@ internal fun NativeFileFormat.toDto(): FileFormat = when (this) {
     NativeFileFormat.PPTX -> FileFormat.PPTX
     NativeFileFormat.TXT -> FileFormat.TXT
     NativeFileFormat.CSV -> FileFormat.CSV
+    NativeFileFormat.RTF -> FileFormat.RTF
+    NativeFileFormat.ODT -> FileFormat.ODT
+    NativeFileFormat.ODS -> FileFormat.ODS
+    NativeFileFormat.ODP -> FileFormat.ODP
     NativeFileFormat.ZIP -> FileFormat.ZIP
     NativeFileFormat.RAR -> FileFormat.RAR
     NativeFileFormat.SEVEN_ZIP -> FileFormat.SEVEN_ZIP
@@ -317,6 +321,7 @@ internal fun RecoveryCandidate.toDto(): CandidateDto = CandidateDto(
     pageCount = pageCount?.toLong(),
     hashVerificationState = hashVerificationState.toDto(),
     previewAvailable = previewAvailable,
+    encrypted = encrypted,
 )
 
 internal fun StorageVolumeInfo.toDto(): VolumeInfoDto = VolumeInfoDto(
@@ -407,6 +412,8 @@ internal fun SourceOutcome.toDto(): SourceOutcomeDto = SourceOutcomeDto(
         messagingArtifactsValidated = messagingArtifactsValidated.toLong(),
         backupArtifactsValidated = backupArtifactsValidated.toLong(),
         removableVolumeFilesInspected = removableVolumeFilesInspected.toLong(),
+        encryptedFileCount = encryptedFileCount.toLong(),
+        unsupportedFormatCount = unsupportedFormatCount.toLong(),
 
 )
 
@@ -458,6 +465,8 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
         messagingArtifactsValidated = messagingArtifactsValidated.toLong(),
         backupArtifactsValidated = backupArtifactsValidated.toLong(),
         removableVolumeFilesInspected = removableVolumeFilesInspected.toLong(),
+        encryptedFileCount = encryptedFileCount.toLong(),
+        unsupportedFormatCount = unsupportedFormatCount.toLong(),
 
 )
 
@@ -505,6 +514,8 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
         messagingArtifactsValidated = messagingArtifactsValidated.toLong(),
         backupArtifactsValidated = backupArtifactsValidated.toLong(),
         removableVolumeFilesInspected = removableVolumeFilesInspected.toLong(),
+        encryptedFileCount = encryptedFileCount.toLong(),
+        unsupportedFormatCount = unsupportedFormatCount.toLong(),
 
 )
 

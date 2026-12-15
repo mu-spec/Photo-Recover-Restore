@@ -19,6 +19,7 @@
 // its own bytes when readable. On Android versions without a system trash
 // the scan honestly reports that limitation instead of inventing results.
 // No fake progress, counts, previews, or success is ever shown.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -225,6 +226,12 @@ class RecoveryScreen extends StatelessWidget {
                     : null,
                 allowLabel: 'Allow audio access',
               ),
+              const SizedBox(height: 12),
+              _accessRow(
+                presentation: _documentAccessPresentation(c),
+                onAllow: () => widget.onOpenSettings(),
+                allowLabel: 'Grant folders',
+              ),
             ],
           ),
         ),
@@ -382,6 +389,22 @@ class RecoveryScreen extends StatelessWidget {
           label: 'Audio',
           scope: ScanScope.audio,
           category: FileCategory.audio,
+        ),
+        const SizedBox(height: 8),
+        _categoryEntry(
+          c,
+          icon: Icons.description_outlined,
+          label: 'Documents',
+          scope: ScanScope.document,
+          category: FileCategory.document,
+        ),
+        const SizedBox(height: 8),
+        _categoryEntry(
+          c,
+          icon: Icons.archive_outlined,
+          label: 'Other files',
+          scope: ScanScope.other,
+          category: FileCategory.archive,
         ),
         if (!scanning && _incompleteCoverage(c)) ...[
           const SizedBox(height: 10),
@@ -544,6 +567,17 @@ class RecoveryScreen extends StatelessWidget {
       }
     }
     if (entry == null) return 'Tap to search';
+    if (category == FileCategory.document ||
+        category == FileCategory.archive) {
+      return switch (entry.status) {
+        CapabilityStatus.available => 'Access on — ready to search',
+        CapabilityStatus.limited => 'Searches granted folders',
+        CapabilityStatus.denied => 'Grant folders in Settings',
+        CapabilityStatus.unsupported => 'Not available on this device',
+        CapabilityStatus.inaccessible => 'Unavailable right now',
+        CapabilityStatus.unmounted => 'Storage unavailable',
+      };
+    }
     return switch (entry.status) {
       CapabilityStatus.available => 'Access on — ready to search',
       CapabilityStatus.limited => 'Selected media only',
@@ -848,6 +882,8 @@ class RecoveryScreen extends StatelessWidget {
       (FileCategory.photo, 'Photos'),
       (FileCategory.video, 'Videos'),
       (FileCategory.audio, 'Audio'),
+      (FileCategory.document, 'Documents'),
+      (FileCategory.archive, 'Archives'),
     ];
     for (final (category, label) in categories) {
       final count = c.candidateCountFor(category);
@@ -918,6 +954,9 @@ class RecoveryScreen extends StatelessWidget {
       if (candidate.category != FileCategory.photo &&
           candidate.durationMs != null)
         _durationLabel(candidate.durationMs!),
+      if (candidate.pageCount != null)
+        '${candidate.pageCount} ${candidate.pageCount == 1 ? 'page' : 'pages'}',
+      if (candidate.encrypted) 'Encrypted',
       if (candidate.sizeBytes != null) _sizeLabel(candidate.sizeBytes!),
       if (candidate.widthPx != null)
         '${candidate.widthPx}×${candidate.heightPx}',
@@ -1043,6 +1082,33 @@ class RecoveryScreen extends StatelessWidget {
                 size: 24,
                 color: AppColors.accent,
               ),
+            ),
+          ),
+        ),
+      );
+    }
+    // Documents/archives (except PDF page renders) use a professional
+    // format-icon tile; the details sheet carries the genuine text
+    // preview. Stock imagery is never substituted.
+    if ((candidate.category == FileCategory.document ||
+            candidate.category == FileCategory.archive) &&
+        candidate.fileFormat != FileFormat.pdf) {
+      final icon = _fileFormatIcon(candidate);
+      return Semantics(
+        button: true,
+        label: 'View ${candidate.fileFormat == FileFormat.zip ? 'archive' : 'document'} details: $displayTitle',
+        child: InkWell(
+          borderRadius: AppRadius.smallBorder,
+          onTap: () => _showCandidateDetails(context, c, candidate),
+          child: Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppColors.surfaceRaised,
+              borderRadius: AppRadius.smallBorder,
+            ),
+            child: Center(
+              child: Icon(icon, size: 24, color: AppColors.accent),
             ),
           ),
         ),
@@ -1286,6 +1352,20 @@ class RecoveryScreen extends StatelessWidget {
       FileFormat.ogg => 'Ogg audio',
       FileFormat.amr => 'AMR audio',
       FileFormat.awb => 'AWB audio',
+      FileFormat.pdf => 'PDF document',
+      FileFormat.doc => 'DOC document',
+      FileFormat.docx => 'DOCX document',
+      FileFormat.xls => 'XLS spreadsheet',
+      FileFormat.xlsx => 'XLSX spreadsheet',
+      FileFormat.ppt => 'PPT presentation',
+      FileFormat.pptx => 'PPTX presentation',
+      FileFormat.txt => 'Text file',
+      FileFormat.csv => 'CSV spreadsheet',
+      FileFormat.rtf => 'RTF document',
+      FileFormat.odt => 'ODT document',
+      FileFormat.ods => 'ODS spreadsheet',
+      FileFormat.odp => 'ODP presentation',
+      FileFormat.zip => 'ZIP archive',
       _ => _kindWord(candidate.category),
     };
   }
@@ -1386,6 +1466,8 @@ class RecoveryScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 if (isAudio)
                   _audioHero(sheetContext, c, candidate)
+                else if (_isTextPreviewCandidate(candidate))
+                  _documentTextHero(sheetContext, c, candidate)
                 else
                   Semantics(
                     label:
@@ -1481,6 +1563,10 @@ class RecoveryScreen extends StatelessWidget {
                         'Date taken',
                         _expiryLabel(candidate.capturedAtEpochMs!),
                       ),
+                    if (candidate.pageCount != null)
+                      _fact('Pages', '${candidate.pageCount}'),
+                    if (candidate.encrypted)
+                      _fact('Encryption', 'Password-protected'),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -1613,6 +1699,124 @@ class RecoveryScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  ({String title, String meaning, Color color, IconData icon})
+      _documentAccessPresentation(ScanController c) {
+    CapabilityStatus? status;
+    final access = c.capabilities?.categoryAccess;
+    if (access != null) {
+      for (final entry in access) {
+        if (entry.category == FileCategory.document) {
+          status = entry.status;
+          break;
+        }
+      }
+    }
+    final ready = status == CapabilityStatus.available ||
+        status == CapabilityStatus.limited;
+    return (
+      title: 'Documents & archives',
+      meaning: ready
+          ? 'Ready to search readable documents and archives.'
+          : 'Grant a folder in Settings to search documents and archives.',
+      color: ready ? AppColors.accent : AppColors.warning,
+      icon: Icons.description_outlined,
+    );
+  }
+
+  IconData _fileFormatIcon(RecoveryCandidate candidate) =>
+      switch (candidate.fileFormat) {
+        FileFormat.pdf => Icons.picture_as_pdf_outlined,
+        FileFormat.doc ||
+        FileFormat.docx ||
+        FileFormat.odt =>
+          Icons.description_outlined,
+        FileFormat.xls ||
+        FileFormat.xlsx ||
+        FileFormat.csv ||
+        FileFormat.ods =>
+          Icons.table_chart_outlined,
+        FileFormat.ppt ||
+        FileFormat.pptx ||
+        FileFormat.odp =>
+          Icons.slideshow_outlined,
+        FileFormat.zip => Icons.archive_outlined,
+        _ => Icons.text_snippet_outlined,
+      };
+
+  bool _isTextPreviewCandidate(RecoveryCandidate candidate) =>
+      !candidate.encrypted &&
+      ((candidate.category == FileCategory.document &&
+              candidate.fileFormat != FileFormat.pdf) ||
+          candidate.category == FileCategory.archive);
+
+  /// Genuine bounded text preview (Phase 5A): the native generator's
+  /// own excerpt/listing of this candidate's bytes, shown as text —
+  /// never interpreted as markup or executed.
+  Widget _documentTextHero(
+    BuildContext context,
+    ScanController c,
+    RecoveryCandidate candidate,
+  ) {
+    return Semantics(
+      label:
+          'Preview text of ${candidate.displayName ?? candidate.candidateId}',
+      child: Container(
+        constraints: const BoxConstraints(maxHeight: 220),
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceRaised,
+          borderRadius: AppRadius.mediumBorder,
+        ),
+        child: FutureBuilder<CandidatePreview>(
+          future: c.previewFor(candidate.candidateId),
+          builder: (context, snapshot) {
+            final preview = snapshot.data;
+            if (preview != null &&
+                preview.available &&
+                preview.filePath != null) {
+              return FutureBuilder<String>(
+                future: _readPreviewText(preview.filePath!),
+                builder: (context, textSnapshot) {
+                  final text = textSnapshot.data;
+                  if (text == null) {
+                    return const Center(
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    );
+                  }
+                  return SingleChildScrollView(
+                    child: SelectableText(text, style: AppText.technical),
+                  );
+                },
+              );
+            }
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                preview == null) {
+              return const Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              );
+            }
+            return _detailsUnavailable(candidate);
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<String> _readPreviewText(String path) async {
+    final bytes = await File(path).readAsBytes();
+    final bounded = bytes.length > 32000 ? bytes.sublist(0, 32000) : bytes;
+    return utf8.decode(bounded, allowMalformed: true);
   }
 
   Widget _fact(String label, String value) {

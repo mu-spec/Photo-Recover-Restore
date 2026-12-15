@@ -21,6 +21,7 @@ import app.photorecovery.photo_recovery.engine.sources.ActiveMediaIndexer
 import app.photorecovery.photo_recovery.engine.sources.AndroidVolumeRoots
 import app.photorecovery.photo_recovery.engine.sources.BinaryArtifactCarvingSource
 import app.photorecovery.photo_recovery.engine.sources.CacheSurvivorWalkSource
+import app.photorecovery.photo_recovery.engine.sources.MediaStoreFilesTrashSource
 import app.photorecovery.photo_recovery.engine.sources.HiddenSurvivorWalkSource
 import app.photorecovery.photo_recovery.engine.sources.SharedActiveMediaIndex
 import app.photorecovery.photo_recovery.engine.sources.ThumbnailStoreWalkSource
@@ -34,6 +35,8 @@ import app.photorecovery.photo_recovery.engine.validation.ConservativeCandidateC
 import app.photorecovery.photo_recovery.engine.validation.InvariantCandidateValidator
 import app.photorecovery.photo_recovery.engine.validation.androidAudioContentValidator
 import app.photorecovery.photo_recovery.engine.validation.androidVideoContentValidator
+import app.photorecovery.photo_recovery.engine.validation.androidDocumentContentValidator
+import app.photorecovery.photo_recovery.engine.validation.androidArchiveContentValidator
 import app.photorecovery.photo_recovery.engine.validation.hashFully
 import app.photorecovery.photo_recovery.engine.validation.mediaContentOpener
 import app.photorecovery.photo_recovery.engine.volumes.AndroidStorageVolumeProvider
@@ -92,6 +95,12 @@ class RecoveryEngine(
     /** Audio validator: header integrity + sampled decode (Phase 4A). */
     val audioContentValidator = androidAudioContentValidator(appContext)
 
+    /** Document validator: PDF/OLE/OOXML/ODF/RTF/text structure (Phase 5A). */
+    val documentContentValidator = androidDocumentContentValidator(appContext)
+
+    /** Archive validator: bounded ZIP central-directory + CRC (Phase 5A). */
+    val archiveContentValidator = androidArchiveContentValidator(appContext)
+
     /** Shared media stream opener (restore-time full hashing). */
     val mediaStreamOpener = mediaContentOpener(appContext)
 
@@ -104,6 +113,8 @@ class RecoveryEngine(
         register(photoContentValidator)
         register(videoContentValidator)
         register(audioContentValidator)
+        register(documentContentValidator)
+        register(archiveContentValidator)
     }
 
     /** Genuine user-initiated audio playback (Phase 4A). */
@@ -160,6 +171,16 @@ class RecoveryEngine(
                 config = MediaStoreTrashConfigs.AUDIO,
             ),
         )
+        // Phase 5A E1 document/archive trash (MediaStore.Files,
+        // probe-gated CONDITIONAL — see the source's class doc).
+        register(
+            MediaStoreFilesTrashSource(
+                contentResolver = appContext.contentResolver,
+                documentValidator = documentContentValidator,
+                archiveValidator = archiveContentValidator,
+                sharedActiveIndex = sharedActiveMediaIndex,
+            ),
+        )
         // Phase 3 bounded file walks (E3/E4). Each capability-gates on its
         // own plane: legacy walks need the legacy grant (API 24–32 window,
         // readability probed per seed), the SAF walk needs a user grant.
@@ -176,6 +197,8 @@ class RecoveryEngine(
                 checkpointStore = walkCheckpointStore,
                 videoValidator = videoContentValidator,
                 audioValidator = audioContentValidator,
+                documentValidator = documentContentValidator,
+                archiveValidator = archiveContentValidator,
             ),
         )
         register(
@@ -188,6 +211,8 @@ class RecoveryEngine(
                 checkpointStore = walkCheckpointStore,
                 videoValidator = videoContentValidator,
                 audioValidator = audioContentValidator,
+                documentValidator = documentContentValidator,
+                archiveValidator = archiveContentValidator,
             ),
         )
         register(
@@ -202,6 +227,8 @@ class RecoveryEngine(
                 safGrantManager = safGrantManager,
                 videoValidator = videoContentValidator,
                 audioValidator = audioContentValidator,
+                documentValidator = documentContentValidator,
+                archiveValidator = archiveContentValidator,
             ),
         )
         // Phase 4 bounded binary-artifact carving (E3/E4): streams

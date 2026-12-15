@@ -8,11 +8,18 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.graphics.pdf.PdfRenderer
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.sources.ContainerByteSources
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.FileFormat
 import app.photorecovery.photo_recovery.engine.sources.LimitingInputStream
+import app.photorecovery.photo_recovery.engine.validation.ZipLimits
+import app.photorecovery.photo_recovery.engine.validation.ZipPackageReader
+import app.photorecovery.photo_recovery.engine.validation.mediaContentOpener
 import app.photorecovery.photo_recovery.engine.validation.ImageSampling
 import java.io.BufferedInputStream
 import java.io.File
@@ -81,10 +88,18 @@ class AndroidCandidatePreviewGenerator(
         val file = File(dir, fileNameFor(candidate.candidateId, target))
         val lock = locks.computeIfAbsent(file.absolutePath) { Mutex() }
         lock.withLock {
-            // Embedded candidates always revalidate segment integrity
-            // below; a cached file from an earlier byte state of the
-            // container is never served.
-            if (embedded) {
+            // Phase 5A: documents/archives preview from their own bytes
+            // through the document preview lane (PDF page render, text
+            // excerpt, package text, archive listing) — never through
+            // the bitmap cache checks below.
+            if (!embedded && (candidate.category == FileCategory.DOCUMENT ||
+                    candidate.category == FileCategory.ARCHIVE)
+            ) {
+                produceDocumentPreview(candidate, locator, target, dir)
+            } else if (embedded) {
+                // Embedded candidates always revalidate segment integrity
+                // below; a cached file from an earlier byte state of the
+                // container is never served.
                 producePreview(candidate, locator, target, file, dir)
             } else {
                 existingPreview(candidate.candidateId, file)
@@ -447,6 +462,323 @@ class AndroidCandidatePreviewGenerator(
         }
     }
 
+    /**
+     * Phase 5A document/archive previews from the candidate's own bytes:
+     * PDF first-page render (bounded), text/CSV/RTF excerpts (bounded,
+     * decoded as text, never interpreted as markup), OOXML/ODF package
+     * text extraction (tags stripped, nothing executed), and ZIP member
+     * listings (names stored as text data — never used as paths).
+     * Encrypted or unreadable sources fail honestly with a reason code.
+     */
+    private fun produceDocumentPreview(
+        candidate: RecoveryCandidate,
+        locatorUri: String,
+        targetWidthPx: Int,
+        dir: File,
+    ): PreviewOutcome {
+        val candidateId = candidate.candidateId
+        if (candidate.encrypted) return unavailable(candidateId, REASON_ENCRYPTED)
+        return try {
+            when (candidate.fileFormat) {
+                FileFormat.PDF -> producePdfPage(candidate, locatorUri, targetWidthPx, dir)
+                FileFormat.TXT, FileFormat.CSV, FileFormat.RTF ->
+                    produceTextExcerpt(candidate, locatorUri, targetWidthPx, dir)
+
+                FileFormat.DOCX, FileFormat.XLSX, FileFormat.PPTX,
+                FileFormat.ODT, FileFormat.ODS, FileFormat.ODP ->
+                    producePackageText(candidate, locatorUri, targetWidthPx, dir)
+
+                FileFormat.ZIP -> produceArchiveListing(candidate, locatorUri, targetWidthPx, dir)
+                else -> unavailable(candidateId, REASON_METADATA_ONLY)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            unavailable(candidateId, REASON_IO_ERROR)
+        }
+    }
+
+    private fun producePdfPage(
+        candidate: RecoveryCandidate,
+        locatorUri: String,
+        targetWidthPx: Int,
+        dir: File,
+    ): PreviewOutcome {
+        val candidateId = candidate.candidateId
+        val file = File(dir, fileNameFor(candidateId, targetWidthPx))
+        val pfd = try {
+            when {
+                candidate.locatorKind == LocatorKind.FILE_PATH ->
+                    ParcelFileDescriptor.open(File(locatorUri), ParcelFileDescriptor.MODE_READ_ONLY)
+
+                locatorUri.startsWith("file://") -> {
+                    val path = Uri.parse(locatorUri).path
+                        ?: return unavailable(candidateId, REASON_IO_ERROR)
+                    ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
+                }
+
+                else -> appContext.contentResolver.openFileDescriptor(
+                    Uri.parse(locatorUri), "r",
+                ) ?: return unavailable(candidateId, REASON_IO_ERROR)
+            }
+        } catch (e: Exception) {
+            return unavailable(candidateId, REASON_IO_ERROR)
+        }
+        return try {
+            PdfRenderer(pfd).use { renderer ->
+                if (renderer.pageCount < 1) {
+                    return@use unavailable(candidateId, REASON_DECODE_FAILED)
+                }
+                renderer.openPage(0).use { page ->
+                    val scale = minOf(
+                        1f,
+                        targetWidthPx.toFloat() / maxOf(1, page.width).toFloat(),
+                    )
+                    val w = maxOf(1, (page.width * scale).toInt())
+                    val h = maxOf(1, (page.height * scale).toInt())
+                    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(0xFFFFFFFF.toInt())
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val written = file.outputStream().use { out ->
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                        }
+                        if (!written) {
+                            file.delete()
+                            return@use unavailable(candidateId, REASON_DECODE_FAILED)
+                        }
+                        pruneCache(dir)
+                        PreviewOutcome(
+                            candidateId = candidateId,
+                            available = true,
+                            filePath = file.absolutePath,
+                            widthPx = w,
+                            heightPx = h,
+                        )
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            }
+        } catch (e: SecurityException) {
+            unavailable(candidateId, REASON_ENCRYPTED)
+        } catch (e: Exception) {
+            if (e.message?.contains("ncrypt") == true) {
+                unavailable(candidateId, REASON_ENCRYPTED)
+            } else {
+                unavailable(candidateId, REASON_IO_ERROR)
+            }
+        }
+    }
+
+    private fun produceTextExcerpt(
+        candidate: RecoveryCandidate,
+        locatorUri: String,
+        targetWidthPx: Int,
+        dir: File,
+    ): PreviewOutcome {
+        val file = textFileFor(candidate.candidateId, targetWidthPx, dir)
+        existingTextPreview(candidate.candidateId, file)?.let { return it }
+        val bytes = openBoundedBytes(locatorUri, TEXT_READ_CAP_BYTES)
+            ?: return unavailable(candidate.candidateId, REASON_IO_ERROR)
+        var text = decodePreviewText(bytes)
+        if (candidate.fileFormat == FileFormat.RTF) text = stripRtf(text)
+        return writeTextPreview(candidate.candidateId, file, dir, text.take(MAX_TEXT_CHARS))
+    }
+
+    private fun producePackageText(
+        candidate: RecoveryCandidate,
+        locatorUri: String,
+        targetWidthPx: Int,
+        dir: File,
+    ): PreviewOutcome {
+        val file = textFileFor(candidate.candidateId, targetWidthPx, dir)
+        existingTextPreview(candidate.candidateId, file)?.let { return it }
+        val reader = ZipPackageReader(mediaContentOpener(appContext))
+        val info = try {
+            reader.inspect(locatorUri, candidate.sizeBytes)
+        } catch (e: Exception) {
+            return unavailable(candidate.candidateId, REASON_IO_ERROR)
+        }
+        val partName = when (candidate.fileFormat) {
+            FileFormat.DOCX -> "word/document.xml"
+            FileFormat.XLSX -> "xl/workbook.xml"
+            FileFormat.PPTX -> "ppt/presentation.xml"
+            FileFormat.ODT, FileFormat.ODS, FileFormat.ODP -> "content.xml"
+            else -> return unavailable(candidate.candidateId, REASON_METADATA_ONLY)
+        }
+        val entry = info.entryNamed(partName)
+            ?: return unavailable(candidate.candidateId, REASON_METADATA_ONLY)
+        val xmlBytes = reader.readEntryBytes(locatorUri, entry, PACKAGE_TEXT_CAP_BYTES)
+            ?: return unavailable(candidate.candidateId, REASON_DECODE_FAILED)
+        val xml = String(xmlBytes, Charsets.UTF_8)
+        val text = xml
+            .replace(Regex("<[^>]*>"), " ")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (text.isBlank()) return unavailable(candidate.candidateId, REASON_METADATA_ONLY)
+        return writeTextPreview(candidate.candidateId, file, dir, text.take(MAX_TEXT_CHARS))
+    }
+
+    private fun produceArchiveListing(
+        candidate: RecoveryCandidate,
+        locatorUri: String,
+        targetWidthPx: Int,
+        dir: File,
+    ): PreviewOutcome {
+        val file = textFileFor(candidate.candidateId, targetWidthPx, dir)
+        existingTextPreview(candidate.candidateId, file)?.let { return it }
+        val reader = ZipPackageReader(mediaContentOpener(appContext))
+        val info = try {
+            reader.inspect(locatorUri, candidate.sizeBytes)
+        } catch (e: Exception) {
+            return unavailable(candidate.candidateId, REASON_IO_ERROR)
+        }
+        val total = info.entries.sumOf { it.uncompressedSize }
+        val builder = StringBuilder()
+        builder.append("entries=").append(info.entries.size)
+            .append(" totalUncompressed=").append(total)
+            .append(" encrypted=").append(info.encryptedAny).append('\n')
+        for (entry in info.entries.take(MAX_LISTING_ENTRIES)) {
+            // Names are data: control characters are flattened so the
+            // listing can never masquerade as markup or instructions.
+            val safeName = entry.name
+                .replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
+            val method = when (entry.method) {
+                0 -> "stored"
+                8 -> "deflate"
+                else -> "method-" + entry.method
+            }
+            builder.append(safeName).append('\t').append(entry.uncompressedSize)
+                .append('\t').append(method)
+            if (entry.encrypted) builder.append("\tencrypted")
+            builder.append('\n')
+        }
+        if (info.entries.size > MAX_LISTING_ENTRIES) {
+            builder.append("… ").append(info.entries.size - MAX_LISTING_ENTRIES)
+                .append(" more entries not listed\n")
+        }
+        return writeTextPreview(candidate.candidateId, file, dir, builder.toString())
+    }
+
+    private fun writeTextPreview(
+        candidateId: String,
+        file: File,
+        dir: File,
+        text: String,
+    ): PreviewOutcome {
+        if (text.isBlank()) return unavailable(candidateId, REASON_METADATA_ONLY)
+        file.outputStream().use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        pruneCache(dir)
+        return PreviewOutcome(
+            candidateId = candidateId,
+            available = true,
+            filePath = file.absolutePath,
+        )
+    }
+
+    private fun existingTextPreview(candidateId: String, file: File): PreviewOutcome? =
+        if (file.exists() && file.length() > 0) {
+            PreviewOutcome(candidateId = candidateId, available = true, filePath = file.absolutePath)
+        } else {
+            null
+        }
+
+    private fun openBoundedBytes(locatorUri: String, maxBytes: Int): ByteArray? {
+        val stream: InputStream = when {
+            locatorUri.startsWith("content://") -> runCatching {
+                appContext.contentResolver.openInputStream(Uri.parse(locatorUri))
+            }.getOrNull()
+
+            locatorUri.startsWith("file://") -> runCatching {
+                File(Uri.parse(locatorUri).path ?: return null).inputStream()
+            }.getOrNull()
+
+            else -> runCatching { File(locatorUri).inputStream() }.getOrNull()
+        } ?: return null
+        return stream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var left = maxBytes
+            while (left > 0) {
+                val n = input.read(buffer, 0, minOf(buffer.size, left))
+                if (n < 0) break
+                if (n == 0) continue
+                out.write(buffer, 0, n)
+                left -= n
+            }
+            out.toByteArray()
+        }
+    }
+
+    private fun decodePreviewText(bytes: ByteArray): String {
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return String(bytes, Charsets.UTF_16LE)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return String(bytes, Charsets.UTF_16BE)
+        }
+        return try {
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        } catch (e: Exception) {
+            String(bytes, Charsets.ISO_8859_1)
+        }
+    }
+
+    /** Bounded RTF flattening for preview only (never executed). */
+    private fun stripRtf(rtf: String): String {
+        val out = StringBuilder()
+        var i = 0
+        while (i < rtf.length && out.length < MAX_TEXT_CHARS * 2) {
+            val c = rtf[i]
+            when {
+                c == '\\' && i + 1 < rtf.length -> {
+                    var j = i + 1
+                    if (rtf[j].isLetter()) {
+                        while (j < rtf.length && rtf[j].isLetter()) j++
+                        if (j < rtf.length && (rtf[j] == '-' || rtf[j].isDigit())) {
+                            if (rtf[j] == '-') j++
+                            while (j < rtf.length && rtf[j].isDigit()) j++
+                        }
+                        if (j < rtf.length && rtf[j] == ' ') j++
+                        i = j
+                    } else {
+                        // Escaped literal (\, \{, \}) or \'hh hex char.
+                        if (rtf[j] == '\'' && j + 2 < rtf.length) {
+                            val hex = rtf.substring(j + 1, j + 3)
+                            val code = hex.toIntOrNull(16)
+                            if (code != null) out.append(code.toChar())
+                            i = j + 3
+                        } else {
+                            out.append(rtf[j])
+                            i = j + 1
+                        }
+                    }
+                }
+
+                c == '{' || c == '}' -> i++
+                else -> {
+                    out.append(c)
+                    i++
+                }
+            }
+        }
+        return out.toString().replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun textFileFor(candidateId: String, targetWidthPx: Int, dir: File): File {
+        val safe = candidateId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return File(dir, "preview_" + safe + "_" + targetWidthPx + ".txt")
+    }
+
     private fun applyOrientation(source: Bitmap, orientation: Int): Bitmap {
         val matrix = Matrix()
         when (orientation) {
@@ -500,6 +832,12 @@ class AndroidCandidatePreviewGenerator(
         private const val REASON_DECODE_FAILED = "decode_failed"
         private const val REASON_SEGMENT_CHANGED = "segment_changed"
         private const val REASON_OUT_OF_MEMORY = "insufficient_memory"
+        const val REASON_ENCRYPTED = "encrypted"
+        const val REASON_METADATA_ONLY = "metadata_only"
+        private const val TEXT_READ_CAP_BYTES = 256 * 1024
+        private const val PACKAGE_TEXT_CAP_BYTES = 2L * 1024L * 1024L
+        private const val MAX_TEXT_CHARS = 8000
+        private const val MAX_LISTING_ENTRIES = 512
 
         /** Cache-safe file name (candidate ids are never used as raw paths). */
         fun fileNameFor(candidateId: String, targetWidthPx: Int): String {

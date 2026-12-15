@@ -35,9 +35,13 @@ data class SourceDescriptor(
     val plane: AccessPlane,
     val minSdk: Int = 24,
     val accessRequirement: AccessRequirement = AccessRequirement.ANY_PHOTO_ACCESS,
-    /** Category this source publishes candidates for (Phase 3A). Sources
-     * are category-isolated: a source only ever emits its own category. */
+    /** Primary category this source publishes candidates for (Phase 3A).
+     * Category-isolated sources emit only their own category. */
     val category: FileCategory = FileCategory.PHOTO,
+    /** Every category this source may publish (Phase 5A: the generalised
+     * walk substrate serves photo/video/audio/document/archive through
+     * one descriptor; scan-scope filtering matches ANY of these). */
+    val categories: Set<FileCategory> = setOf(category),
     /** False for prepared-but-unimplemented sources. The capability
      * evaluator reports these UNSUPPORTED and the coordinator must never
      * execute them as if they could recover anything. */

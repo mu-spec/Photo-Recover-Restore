@@ -127,6 +127,7 @@ bridge.CandidateDto bridgeCandidateDto({
   bridge.HashVerificationState hashVerificationState =
       bridge.HashVerificationState.verified,
   bool previewAvailable = true,
+  bool encrypted = false,
 }) {
   return bridge.CandidateDto(
     candidateId: candidateId,
@@ -160,6 +161,7 @@ bridge.CandidateDto bridgeCandidateDto({
     pageCount: pageCount,
     hashVerificationState: hashVerificationState,
     previewAvailable: previewAvailable,
+    encrypted: encrypted,
   );
 }
 
@@ -261,6 +263,8 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
   int messagingArtifactsValidated = 0,
   int backupArtifactsValidated = 0,
   int removableVolumeFilesInspected = 0,
+  int encryptedFileCount = 0,
+  int unsupportedFormatCount = 0,
 }) {
   return bridge.DiagnosticsDto(
     sessionId: kSessionId,
@@ -306,6 +310,8 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
     messagingArtifactsValidated: messagingArtifactsValidated,
     backupArtifactsValidated: backupArtifactsValidated,
     removableVolumeFilesInspected: removableVolumeFilesInspected,
+    encryptedFileCount: encryptedFileCount,
+    unsupportedFormatCount: unsupportedFormatCount,
     verifiedHashCount: verifiedHashCount,
   );
 }

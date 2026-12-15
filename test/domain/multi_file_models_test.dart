@@ -21,6 +21,7 @@ void main() {
           durationMs: 125000,
           hashVerificationState: bridge.HashVerificationState.notAvailable,
           previewAvailable: false,
+    encrypted: false,
         ),
       );
       expect(video.category, domain.FileCategory.video);
@@ -43,6 +44,7 @@ void main() {
           mimeType: 'application/pdf',
           pageCount: 12,
           previewAvailable: true,
+    encrypted: false,
         ),
       );
       expect(doc.category, domain.FileCategory.document);
@@ -154,7 +156,7 @@ void main() {
 
           messagingArtifactsValidated: 0,
           backupArtifactsValidated: 0,
-          removableVolumeFilesInspected: 0,          verifiedHashCount: 0,
+          removableVolumeFilesInspected: 0, encryptedFileCount: 0, unsupportedFormatCount: 0,          verifiedHashCount: 0,
           categoryCounts: [
             bridge.CategoryCountDto(
               category: bridge.FileCategory.photo,

@@ -51,6 +51,13 @@ data class ContentValidationResult(
      * no decoded frame at validation time means no preview claim.
      */
     val sampledFrameDecoded: Boolean = false,
+    /**
+     * True when the validated structure itself declares encryption
+     * (PDF `/Encrypt`, ZIP general-purpose encryption flag). The file
+     * can still be genuinely identified; previews of its contents are
+     * unavailable and diagnostics count it honestly.
+     */
+    val encrypted: Boolean = false,
 ) {
     val isValid: Boolean get() = status == ValidationStatus.VALID
 }
