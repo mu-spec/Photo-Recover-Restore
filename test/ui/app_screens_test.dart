@@ -214,13 +214,15 @@ void main() {
 
       expect(find.text('Photo Recovery'), findsOneWidget);
       expect(find.text('DEVICE ACCESS'), findsOneWidget);
+      // Above the fold: assert before scrolling down, because the lazy
+      // ListView stops building this section once it leaves the cache.
+      expect(find.text('Full photo access'), findsOneWidget);
       // Below the fold in the lazy ListView at this size/scale: scroll
       // the real layout until each exists in the viewport, then assert.
       await _scrollToText(tester, 'Recover Photos');
       expect(find.text('Recover Photos'), findsOneWidget);
       await _scrollToText(tester, 'No scan yet');
       expect(find.text('No scan yet'), findsOneWidget);
-      expect(find.text('Full photo access'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
