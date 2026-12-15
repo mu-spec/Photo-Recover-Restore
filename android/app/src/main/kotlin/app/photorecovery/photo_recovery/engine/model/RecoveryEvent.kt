@@ -39,6 +39,36 @@ data class ScanTerminatedEvent(
     val detailCode: String? = null,
     /** Per-category published/verified-deleted counts (Phase 3A). */
     val categoryCounts: List<CategoryCount> = emptyList(),
+    // Aggregated Phase 2 accounting at termination (mirrors
+    // [RecoveryDiagnostics]). Restored by Phase 3: the coordinator and
+    // bridge mapper have always carried these fields, but the model
+    // declaration had lost them in the Phase 3A counter rename, which
+    // left the committed source non-compiling.
+    val recordsInspected: Int = 0,
+    val verifiedDeletedCandidates: Int = 0,
+    val rejectedOrdinaryPhotos: Int = 0,
+    val identicalContentExtraCopies: Int = 0,
+    val invalidOrInaccessibleCount: Int = 0,
+    val publishedCandidates: Int = 0,
+    val restorationVerifiedCount: Int = 0,
+    val restorationFailedCount: Int = 0,
+    // Phase 3 survivor/thumbnail walk accounting (aggregated).
+    /** Valid E3 surviving copies published by file-walk sources. */
+    val survivingCopiesValidated: Int = 0,
+    /** Valid E4 thumbnail-class artifacts published by walk sources. */
+    val thumbnailArtifactsValidated: Int = 0,
+    /** Published artifacts found in hidden/temp/extensionless locations. */
+    val hiddenArtifactsValidated: Int = 0,
+    /** Same underlying item rediscovered via another plane/source. */
+    val identityDuplicatesSuppressed: Int = 0,
+    /** Files excluded because they are (or match) active gallery media. */
+    val activeMediaExcluded: Int = 0,
+    /** Valid images filtered as icons/stickers/tiny assets. */
+    val filteredIrrelevantCount: Int = 0,
+    /** Discovery locations that existed but could not be read. */
+    val locationsInaccessible: Int = 0,
+    /** Directories actually descended during bounded walks. */
+    val directoriesInspected: Int = 0,
 ) : RecoveryEvent
 
 /** Genuine per-category accounting derived from the retained candidate
@@ -68,6 +98,23 @@ data class SourceOutcome(
      * the counter describes presentation grouping, never rejection. */
     val identicalContentExtraCopies: Int = 0,
     val invalidOrInaccessibleCount: Int = 0,
+    // Phase 3 file-walk accounting (all zero for sources that do not walk).
+    /** Valid E3 surviving copies published by this source. */
+    val survivingCopiesValidated: Int = 0,
+    /** Valid E4 thumbnail-class artifacts published by this source. */
+    val thumbnailArtifactsValidated: Int = 0,
+    /** Published artifacts from hidden/temp/extensionless locations. */
+    val hiddenArtifactsValidated: Int = 0,
+    /** Same underlying item rediscovered via another plane/source. */
+    val identityDuplicatesSuppressed: Int = 0,
+    /** Files excluded because they are (or match) active gallery media. */
+    val activeMediaExcluded: Int = 0,
+    /** Valid images filtered as icons/stickers/tiny assets. */
+    val filteredIrrelevantCount: Int = 0,
+    /** Discovery locations that existed but could not be read. */
+    val locationsInaccessible: Int = 0,
+    /** Directories actually descended by bounded walks. */
+    val directoriesInspected: Int = 0,
 )
 
 /** Immutable per-session diagnostics snapshot (on-device only). */
@@ -99,4 +146,13 @@ data class RecoveryDiagnostics(
     val categoryCounts: List<CategoryCount> = emptyList(),
     val restorationVerifiedCount: Int = 0,
     val restorationFailedCount: Int = 0,
+    // Phase 3 aggregated walk accounting (contract v4).
+    val survivingCopiesValidated: Int = 0,
+    val thumbnailArtifactsValidated: Int = 0,
+    val hiddenArtifactsValidated: Int = 0,
+    val identityDuplicatesSuppressed: Int = 0,
+    val activeMediaExcluded: Int = 0,
+    val filteredIrrelevantCount: Int = 0,
+    val locationsInaccessible: Int = 0,
+    val directoriesInspected: Int = 0,
 )

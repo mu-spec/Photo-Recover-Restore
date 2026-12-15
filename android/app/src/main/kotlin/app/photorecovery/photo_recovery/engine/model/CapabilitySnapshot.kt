@@ -1,9 +1,9 @@
 package app.photorecovery.photo_recovery.engine.model
 
-/** Bridge/model contract version (v3 in Phase 3A: multi-file categories,
- * formats, scan scopes, per-category access/counters). Bump only with a
- * schema change (see pigeons/recovery_api.dart). */
-const val RECOVERY_CONTRACT_VERSION: Int = 3
+/** Bridge/model contract version (v4 in Phase 3: file-walk survivor/
+ * thumbnail counters on source outcomes/diagnostics/termination). Bump
+ * only with a schema change (see pigeons/recovery_api.dart). */
+const val RECOVERY_CONTRACT_VERSION: Int = 4
 
 /**
  * Immutable snapshot of *authorised* access at a moment in time.

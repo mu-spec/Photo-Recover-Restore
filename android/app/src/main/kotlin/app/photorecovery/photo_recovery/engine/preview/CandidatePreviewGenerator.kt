@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import app.photorecovery.photo_recovery.engine.model.LocatorKind
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.validation.ImageSampling
 import java.io.File
@@ -69,7 +70,7 @@ class AndroidCandidatePreviewGenerator(
         val lock = locks.computeIfAbsent(file.absolutePath) { Mutex() }
         lock.withLock {
             existingPreview(candidate.candidateId, file)
-                ?: producePreview(candidate.candidateId, locator, target, file, dir)
+                ?: producePreview(candidate, locator, target, file, dir)
         }
     }
 
@@ -93,24 +94,35 @@ class AndroidCandidatePreviewGenerator(
     }
 
     private fun producePreview(
-        candidateId: String,
+        candidate: RecoveryCandidate,
         locatorUri: String,
         targetWidthPx: Int,
         file: File,
         dir: File,
     ): PreviewOutcome {
+        val candidateId = candidate.candidateId
         val uri = try {
             Uri.parse(locatorUri)
         } catch (e: Exception) {
             return unavailable(candidateId, REASON_IO_ERROR)
         }
-        val resolver = appContext.contentResolver
+
+        // Phase 3: FILE_PATH candidates carry raw paths, which the
+        // ContentResolver cannot open. Open those from the filesystem;
+        // media/SAF locators keep the resolver path. Either way the
+        // preview is always decoded from the candidate's own bytes.
+        fun openStream(): java.io.InputStream? =
+            if (candidate.locatorKind == LocatorKind.FILE_PATH) {
+                runCatching { File(locatorUri).inputStream() }.getOrNull()
+            } else {
+                runCatching { appContext.contentResolver.openInputStream(uri) }.getOrNull()
+            }
 
         // Pass 1: bounds only (no allocation of pixel data).
         var boundsWidth = 0
         var boundsHeight = 0
         try {
-            resolver.openInputStream(uri)?.use { input ->
+            openStream()?.use { input ->
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeStream(input, null, options)
                 boundsWidth = options.outWidth
@@ -127,7 +139,7 @@ class AndroidCandidatePreviewGenerator(
 
         // EXIF orientation from a separate stream (reading it consumes one).
         val orientation = try {
-            resolver.openInputStream(uri)?.use { input ->
+            openStream()?.use { input ->
                 ExifInterface(input).getAttributeInt(
                     ExifInterface.TAG_ORIENTATION,
                     ExifInterface.ORIENTATION_NORMAL,
@@ -140,7 +152,7 @@ class AndroidCandidatePreviewGenerator(
         val sampleSize = ImageSampling.sampleSize(boundsWidth, boundsHeight, targetWidthPx)
         var bitmap: Bitmap? = null
         try {
-            resolver.openInputStream(uri)?.use { input ->
+            openStream()?.use { input ->
                 val options = BitmapFactory.Options().apply {
                     inSampleSize = sampleSize
                     inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -148,7 +160,14 @@ class AndroidCandidatePreviewGenerator(
                 bitmap = BitmapFactory.decodeStream(input, null, options)
             }
             if (bitmap == null && Build.VERSION.SDK_INT >= 28) {
-                bitmap = decodeViaImageDecoder(uri, boundsWidth, boundsHeight, targetWidthPx)
+                bitmap = decodeViaImageDecoder(
+                    uri, boundsWidth, boundsHeight, targetWidthPx,
+                    filePath = if (candidate.locatorKind == LocatorKind.FILE_PATH) {
+                        File(locatorUri)
+                    } else {
+                        null
+                    },
+                )
             }
         } catch (e: OutOfMemoryError) {
             return unavailable(candidateId, REASON_OUT_OF_MEMORY)
@@ -192,6 +211,7 @@ class AndroidCandidatePreviewGenerator(
         sourceWidth: Int,
         sourceHeight: Int,
         targetWidthPx: Int,
+        filePath: File? = null,
     ): Bitmap? {
         if (Build.VERSION.SDK_INT < 28) return null
         val longest = maxOf(sourceWidth, sourceHeight)
@@ -203,7 +223,11 @@ class AndroidCandidatePreviewGenerator(
         val targetW = maxOf(1, (sourceWidth * scale).toInt())
         val targetH = maxOf(1, (sourceHeight * scale).toInt())
         return try {
-            val source = ImageDecoder.createSource(appContext.contentResolver, uri)
+            val source = if (filePath != null) {
+                ImageDecoder.createSource(filePath)
+            } else {
+                ImageDecoder.createSource(appContext.contentResolver, uri)
+            }
             ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.setTargetSize(targetW, targetH)

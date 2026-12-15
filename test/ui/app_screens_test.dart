@@ -381,7 +381,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('diagnostics shows v3 identical-content and category rows',
+  testWidgets('diagnostics shows v4 identical-content and category rows',
       (tester) async {
     tester.view.physicalSize = const Size(360, 1200);
     tester.view.devicePixelRatio = 1.0;
@@ -390,7 +390,7 @@ void main() {
     final host = _FakeHost()
       ..diagnosticsResult = const domain.Diagnostics(
         sessionId: 'session-1',
-        contractVersion: 3,
+        contractVersion: 4,
         state: domain.ScanTerminalState.completed,
         totalCandidates: 2,
         progressEventsDropped: 0,
@@ -1014,5 +1014,236 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  // -- Phase 3 walk presentation: honest E3/E4 labelling ------------------------
+
+  Future<void> _seedWalkCandidate(
+    WidgetTester tester,
+    ScanController controller, {
+    required String candidateId,
+    required String displayName,
+    required domain.RecoveryClass recoveryClass,
+    required domain.EvidenceTier evidenceTier,
+    required domain.QualityClass qualityClass,
+    int widthPx = 4000,
+    int heightPx = 3000,
+  }) async {
+    controller.onCandidateBatch(
+      domain.CandidateBatchEvent('session-1', [
+        domainCandidate(
+          candidateId: candidateId,
+          displayName: displayName,
+          recoveryClass: recoveryClass,
+          evidenceTier: evidenceTier,
+          qualityClass: qualityClass,
+          widthPx: widthPx,
+          heightPx: heightPx,
+          // Walk-surfaced copies have no restoration handler in this
+          // build (Phase 8): they must never be offered for restore.
+          restorationEligibility: domain.RestorationEligibility.ineligible,
+        ),
+      ]),
+    );
+    controller.onScanTerminated(
+      domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 1,
+        sources: const [],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  testWidgets('surviving copy badge and details never claim deletion', (
+    tester,
+  ) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+    );
+    await _seedWalkCandidate(
+      tester,
+      controller,
+      candidateId: 'walk-e3',
+      displayName: 'hidden.jpg',
+      recoveryClass: domain.RecoveryClass.possibleSurvivingCopy,
+      evidenceTier: domain.EvidenceTier.e3SurvivingCopy,
+      qualityClass: domain.QualityClass.fullSize,
+    );
+
+    await _scrollToText(tester, 'Found photos');
+    expect(find.text('Copy found'), findsOneWidget);
+    // No restore affordance for walk-surfaced copies.
+    expect(
+      find.bySemanticsLabel('Select hidden.jpg for restore'),
+      findsNothing,
+    );
+
+    await _scrollToText(tester, 'hidden.jpg');
+    await tester.tap(
+      find.bySemanticsLabel('View photo details: hidden.jpg'),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('was not confirmed as deleted'),
+      findsWidgets,
+    );
+    expect(
+      find.textContaining('Confirmed in the system trash'),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('thumbnail-size cache copy is labelled a thumbnail', (
+    tester,
+  ) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+    );
+    await _seedWalkCandidate(
+      tester,
+      controller,
+      candidateId: 'walk-e4t',
+      displayName: '1700000001',
+      recoveryClass: domain.RecoveryClass.cachedOrThumbnail,
+      evidenceTier: domain.EvidenceTier.e4ThumbnailQuality,
+      qualityClass: domain.QualityClass.thumbnailSize,
+      widthPx: 320,
+      heightPx: 240,
+    );
+
+    await _scrollToText(tester, 'Found photos');
+    expect(find.text('Thumbnail copy'), findsOneWidget);
+    await _scrollToText(tester, '320×240');
+    expect(find.textContaining('320×240'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('full-size cache copy is not labelled a thumbnail', (
+    tester,
+  ) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+    );
+    await _seedWalkCandidate(
+      tester,
+      controller,
+      candidateId: 'walk-e4f',
+      displayName: 'cachefull.jpg',
+      recoveryClass: domain.RecoveryClass.cachedOrThumbnail,
+      evidenceTier: domain.EvidenceTier.e4ThumbnailQuality,
+      qualityClass: domain.QualityClass.fullSize,
+    );
+
+    await _scrollToText(tester, 'Found photos');
+    expect(find.text('Cache copy'), findsOneWidget);
+    expect(find.text('Thumbnail copy'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('empty result wording covers storage search when walks ran', (
+    tester,
+  ) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+    );
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 0,
+        sources: [
+          domain.SourceOutcome(
+            sessionId: 'session-1',
+            sourceId: 'hidden_survivor_walk_images',
+            status: domain.SourceScanStatus.completed,
+            candidatesEmitted: 0,
+            failureReason: domain.FailureReason.none,
+            directoriesInspected: 12,
+          ),
+        ],
+        failureReason: domain.FailureReason.none,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await _scrollToText(tester, 'Search complete');
+    expect(
+      find.textContaining(
+        'no surviving or thumbnail copies were found in accessible storage',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('diagnostics shows Phase 3 walk rows when counters ran', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final host = _FakeHost()
+      ..diagnosticsResult = const domain.Diagnostics(
+        sessionId: 'session-1',
+        contractVersion: 4,
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 3,
+        progressEventsDropped: 0,
+        candidateBatchesDropped: 0,
+        elapsedMs: 42,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+        recordsInspected: 900,
+        publishedCandidates: 3,
+        survivingCopiesValidated: 2,
+        thumbnailArtifactsValidated: 1,
+        hiddenArtifactsValidated: 1,
+        identityDuplicatesSuppressed: 4,
+        activeMediaExcluded: 61,
+        filteredIrrelevantCount: 3,
+        locationsInaccessible: 2,
+        directoriesInspected: 318,
+      );
+    final controller = ScanController(host: host);
+    addTearDown(controller.dispose);
+    await controller.startScan();
+    await controller.reconcileDiagnostics();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: DiagnosticsScreen(controller: controller),
+      ),
+    );
+    await tester.pump();
+
+    await _scrollToText(tester, 'Surviving copies validated (E3)');
+    expect(find.text('Surviving copies validated (E3)'), findsOneWidget);
+    await _scrollToText(tester, 'Thumbnail artifacts validated (E4)');
+    expect(
+      find.text('Thumbnail artifacts validated (E4)'),
+      findsOneWidget,
+    );
+    await _scrollToText(tester, 'Active media excluded');
+    expect(find.text('Active media excluded'), findsOneWidget);
+    await _scrollToText(tester, 'Directories inspected');
+    expect(find.text('Directories inspected'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
 
 }

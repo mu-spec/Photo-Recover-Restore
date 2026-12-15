@@ -11,7 +11,7 @@ import 'package:meta/meta.dart' show immutable, protected, visibleForTesting;
 
 /// Regeneration (from the project root, after `flutter pub get`):
 ///   dart run pigeon --input pigeons/recovery_api.dart
-const int recoveryContractVersion = 3;
+const int recoveryContractVersion = 4;
 
 Object? _extractReplyValueOrThrow(
     List<Object?>? replyList,
@@ -1404,6 +1404,14 @@ class SourceOutcomeDto {
     required this.rejectedOrdinaryPhotos,
     required this.identicalContentExtraCopies,
     required this.invalidOrInaccessibleCount,
+    required this.survivingCopiesValidated,
+    required this.thumbnailArtifactsValidated,
+    required this.hiddenArtifactsValidated,
+    required this.identityDuplicatesSuppressed,
+    required this.activeMediaExcluded,
+    required this.filteredIrrelevantCount,
+    required this.locationsInaccessible,
+    required this.directoriesInspected,
   });
 
   String sessionId;
@@ -1431,6 +1439,31 @@ class SourceOutcomeDto {
 
   int invalidOrInaccessibleCount;
 
+  /// Valid E3 surviving copies published by this source.
+  int survivingCopiesValidated;
+
+  /// Valid E4 thumbnail-class artifacts published by this source.
+  int thumbnailArtifactsValidated;
+
+  /// Published artifacts found in hidden/temp/extensionless locations.
+  int hiddenArtifactsValidated;
+
+  /// Same underlying item rediscovered via another plane/source and
+  /// suppressed (identity-level; distinct identical-byte items are kept).
+  int identityDuplicatesSuppressed;
+
+  /// Files excluded because they are, or byte-match, active gallery media.
+  int activeMediaExcluded;
+
+  /// Valid images filtered as icons/stickers/tiny assets.
+  int filteredIrrelevantCount;
+
+  /// Discovery locations that existed but could not be read.
+  int locationsInaccessible;
+
+  /// Directories actually descended by bounded walks.
+  int directoriesInspected;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1444,6 +1477,14 @@ class SourceOutcomeDto {
       rejectedOrdinaryPhotos,
       identicalContentExtraCopies,
       invalidOrInaccessibleCount,
+      survivingCopiesValidated,
+      thumbnailArtifactsValidated,
+      hiddenArtifactsValidated,
+      identityDuplicatesSuppressed,
+      activeMediaExcluded,
+      filteredIrrelevantCount,
+      locationsInaccessible,
+      directoriesInspected,
     ];
   }
 
@@ -1464,6 +1505,14 @@ class SourceOutcomeDto {
       rejectedOrdinaryPhotos: result[8]! as int,
       identicalContentExtraCopies: result[9]! as int,
       invalidOrInaccessibleCount: result[10]! as int,
+      survivingCopiesValidated: result[11]! as int,
+      thumbnailArtifactsValidated: result[12]! as int,
+      hiddenArtifactsValidated: result[13]! as int,
+      identityDuplicatesSuppressed: result[14]! as int,
+      activeMediaExcluded: result[15]! as int,
+      filteredIrrelevantCount: result[16]! as int,
+      locationsInaccessible: result[17]! as int,
+      directoriesInspected: result[18]! as int,
     );
   }
 
@@ -1476,7 +1525,7 @@ class SourceOutcomeDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(status, other.status) && _deepEquals(candidatesEmitted, other.candidatesEmitted) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(status, other.status) && _deepEquals(candidatesEmitted, other.candidatesEmitted) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected);
   }
 
   @override
@@ -1485,7 +1534,7 @@ class SourceOutcomeDto {
 
   @override
   String toString() {
-    return 'SourceOutcomeDto(sessionId: $sessionId, sourceId: $sourceId, status: $status, candidatesEmitted: $candidatesEmitted, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount)';
+    return 'SourceOutcomeDto(sessionId: $sessionId, sourceId: $sourceId, status: $status, candidatesEmitted: $candidatesEmitted, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected)';
   }
 }
 
@@ -1506,6 +1555,14 @@ class ScanTerminatedDto {
     required this.restorationVerifiedCount,
     required this.restorationFailedCount,
     required this.categoryCounts,
+    required this.survivingCopiesValidated,
+    required this.thumbnailArtifactsValidated,
+    required this.hiddenArtifactsValidated,
+    required this.identityDuplicatesSuppressed,
+    required this.activeMediaExcluded,
+    required this.filteredIrrelevantCount,
+    required this.locationsInaccessible,
+    required this.directoriesInspected,
   });
 
   String sessionId;
@@ -1540,6 +1597,22 @@ class ScanTerminatedDto {
   /// without an implemented engine are absent — they were not scanned).
   List<CategoryCountDto> categoryCounts;
 
+  int survivingCopiesValidated;
+
+  int thumbnailArtifactsValidated;
+
+  int hiddenArtifactsValidated;
+
+  int identityDuplicatesSuppressed;
+
+  int activeMediaExcluded;
+
+  int filteredIrrelevantCount;
+
+  int locationsInaccessible;
+
+  int directoriesInspected;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1557,6 +1630,14 @@ class ScanTerminatedDto {
       restorationVerifiedCount,
       restorationFailedCount,
       categoryCounts,
+      survivingCopiesValidated,
+      thumbnailArtifactsValidated,
+      hiddenArtifactsValidated,
+      identityDuplicatesSuppressed,
+      activeMediaExcluded,
+      filteredIrrelevantCount,
+      locationsInaccessible,
+      directoriesInspected,
     ];
   }
 
@@ -1581,6 +1662,14 @@ class ScanTerminatedDto {
       restorationVerifiedCount: result[12]! as int,
       restorationFailedCount: result[13]! as int,
       categoryCounts: (result[14]! as List<Object?>).cast<CategoryCountDto>(),
+      survivingCopiesValidated: result[15]! as int,
+      thumbnailArtifactsValidated: result[16]! as int,
+      hiddenArtifactsValidated: result[17]! as int,
+      identityDuplicatesSuppressed: result[18]! as int,
+      activeMediaExcluded: result[19]! as int,
+      filteredIrrelevantCount: result[20]! as int,
+      locationsInaccessible: result[21]! as int,
+      directoriesInspected: result[22]! as int,
     );
   }
 
@@ -1593,7 +1682,7 @@ class ScanTerminatedDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected);
   }
 
   @override
@@ -1602,7 +1691,7 @@ class ScanTerminatedDto {
 
   @override
   String toString() {
-    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts)';
+    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected)';
   }
 }
 
@@ -1627,6 +1716,14 @@ class DiagnosticsDto {
     required this.restorationVerifiedCount,
     required this.restorationFailedCount,
     required this.categoryCounts,
+    required this.survivingCopiesValidated,
+    required this.thumbnailArtifactsValidated,
+    required this.hiddenArtifactsValidated,
+    required this.identityDuplicatesSuppressed,
+    required this.activeMediaExcluded,
+    required this.filteredIrrelevantCount,
+    required this.locationsInaccessible,
+    required this.directoriesInspected,
   });
 
   String sessionId;
@@ -1670,6 +1767,30 @@ class DiagnosticsDto {
   /// without an implemented engine are absent — they were not scanned).
   List<CategoryCountDto> categoryCounts;
 
+  /// Valid E3 surviving copies published in this session.
+  int survivingCopiesValidated;
+
+  /// Valid E4 thumbnail-class artifacts published in this session.
+  int thumbnailArtifactsValidated;
+
+  /// Published artifacts from hidden/temp/extensionless locations.
+  int hiddenArtifactsValidated;
+
+  /// Same-item rediscoveries suppressed across planes/sources.
+  int identityDuplicatesSuppressed;
+
+  /// Files excluded as (or byte-matching) active gallery media.
+  int activeMediaExcluded;
+
+  /// Valid images filtered as icons/stickers/tiny assets.
+  int filteredIrrelevantCount;
+
+  /// Discovery locations that existed but could not be read.
+  int locationsInaccessible;
+
+  /// Directories descended by bounded walks.
+  int directoriesInspected;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1691,6 +1812,14 @@ class DiagnosticsDto {
       restorationVerifiedCount,
       restorationFailedCount,
       categoryCounts,
+      survivingCopiesValidated,
+      thumbnailArtifactsValidated,
+      hiddenArtifactsValidated,
+      identityDuplicatesSuppressed,
+      activeMediaExcluded,
+      filteredIrrelevantCount,
+      locationsInaccessible,
+      directoriesInspected,
     ];
   }
 
@@ -1719,6 +1848,14 @@ class DiagnosticsDto {
       restorationVerifiedCount: result[16]! as int,
       restorationFailedCount: result[17]! as int,
       categoryCounts: (result[18]! as List<Object?>).cast<CategoryCountDto>(),
+      survivingCopiesValidated: result[19]! as int,
+      thumbnailArtifactsValidated: result[20]! as int,
+      hiddenArtifactsValidated: result[21]! as int,
+      identityDuplicatesSuppressed: result[22]! as int,
+      activeMediaExcluded: result[23]! as int,
+      filteredIrrelevantCount: result[24]! as int,
+      locationsInaccessible: result[25]! as int,
+      directoriesInspected: result[26]! as int,
     );
   }
 
@@ -1731,7 +1868,7 @@ class DiagnosticsDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected);
   }
 
   @override
@@ -1740,7 +1877,7 @@ class DiagnosticsDto {
 
   @override
   String toString() {
-    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts)';
+    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected)';
   }
 }
 

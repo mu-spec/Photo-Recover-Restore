@@ -87,6 +87,14 @@ class RecoveryCoordinator(
     private val restoreCounters: app.photorecovery.photo_recovery.engine.restore.RestoreOutcomeCounters? = null,
     private val classifier: CandidateClassifier = ConservativeCandidateClassifier(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** Active-media facts for classification (Phase 3). The production
+     * provider is backed by the shared per-scan active index; the default
+     * keeps Phase 1/2 unit harnesses behaviour-identical. */
+    private val classificationContextProvider: () -> ClassificationContext =
+        { ClassificationContext() },
+    /** Runs once per scan before any source starts (Phase 3: invalidates
+     * the shared active-media index so each scan re-derives it). */
+    private val onScanStarting: () -> Unit = {},
 ) {
 
     @Volatile
@@ -209,6 +217,7 @@ class RecoveryCoordinator(
                     detailCode = DETAIL_NO_SOURCES_AUTHORISED
                 }
                 else -> {
+                    onScanStarting()
                     val semaphore = Semaphore(maxConcurrency)
                     coroutineScope {
                         authorised.map { source ->
@@ -364,7 +373,7 @@ class RecoveryCoordinator(
                 }
                 val classified = classifier.classify(
                     validated,
-                    ClassificationContext(), // active index sets arrive in Phases 6-7
+                    classificationContextProvider(),
                 )
                 candidateStore.add(classified)
                 emitted.incrementAndGet()
@@ -508,6 +517,22 @@ class RecoveryCoordinator(
             identicalContentExtraCopies =
                 orderedOutcomes.sumOf { it.identicalContentExtraCopies },
             invalidOrInaccessibleCount = orderedOutcomes.sumOf { it.invalidOrInaccessibleCount },
+            survivingCopiesValidated =
+                orderedOutcomes.sumOf { it.survivingCopiesValidated },
+            thumbnailArtifactsValidated =
+                orderedOutcomes.sumOf { it.thumbnailArtifactsValidated },
+            hiddenArtifactsValidated =
+                orderedOutcomes.sumOf { it.hiddenArtifactsValidated },
+            identityDuplicatesSuppressed =
+                orderedOutcomes.sumOf { it.identityDuplicatesSuppressed },
+            activeMediaExcluded =
+                orderedOutcomes.sumOf { it.activeMediaExcluded },
+            filteredIrrelevantCount =
+                orderedOutcomes.sumOf { it.filteredIrrelevantCount },
+            locationsInaccessible =
+                orderedOutcomes.sumOf { it.locationsInaccessible },
+            directoriesInspected =
+                orderedOutcomes.sumOf { it.directoriesInspected },
             publishedCandidates = orderedOutcomes.sumOf { it.candidatesEmitted },
             categoryCounts = categoryCountsFor(session.sessionId),
             restorationVerifiedCount = restoreCounters?.snapshot()?.verifiedCount ?: 0,
@@ -540,6 +565,14 @@ class RecoveryCoordinator(
                     restorationVerifiedCount = diagnostics.restorationVerifiedCount,
                     restorationFailedCount = diagnostics.restorationFailedCount,
                     categoryCounts = diagnostics.categoryCounts,
+                    survivingCopiesValidated = diagnostics.survivingCopiesValidated,
+                    thumbnailArtifactsValidated = diagnostics.thumbnailArtifactsValidated,
+                    hiddenArtifactsValidated = diagnostics.hiddenArtifactsValidated,
+                    identityDuplicatesSuppressed = diagnostics.identityDuplicatesSuppressed,
+                    activeMediaExcluded = diagnostics.activeMediaExcluded,
+                    filteredIrrelevantCount = diagnostics.filteredIrrelevantCount,
+                    locationsInaccessible = diagnostics.locationsInaccessible,
+                    directoriesInspected = diagnostics.directoriesInspected,
                 ),
             )
         }

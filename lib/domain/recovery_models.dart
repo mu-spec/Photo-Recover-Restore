@@ -689,6 +689,15 @@ class SourceOutcome {
     this.rejectedOrdinaryPhotos = 0,
     this.identicalContentExtraCopies = 0,
     this.invalidOrInaccessibleCount = 0,
+    // Phase 3 file-walk accounting (walk sources only; zero elsewhere).
+    this.survivingCopiesValidated = 0,
+    this.thumbnailArtifactsValidated = 0,
+    this.hiddenArtifactsValidated = 0,
+    this.identityDuplicatesSuppressed = 0,
+    this.activeMediaExcluded = 0,
+    this.filteredIrrelevantCount = 0,
+    this.locationsInaccessible = 0,
+    this.directoriesInspected = 0,
   });
 
   factory SourceOutcome.fromDto(bridge.SourceOutcomeDto dto) => SourceOutcome(
@@ -703,6 +712,14 @@ class SourceOutcome {
         rejectedOrdinaryPhotos: dto.rejectedOrdinaryPhotos,
         identicalContentExtraCopies: dto.identicalContentExtraCopies,
         invalidOrInaccessibleCount: dto.invalidOrInaccessibleCount,
+        survivingCopiesValidated: dto.survivingCopiesValidated,
+        thumbnailArtifactsValidated: dto.thumbnailArtifactsValidated,
+        hiddenArtifactsValidated: dto.hiddenArtifactsValidated,
+        identityDuplicatesSuppressed: dto.identityDuplicatesSuppressed,
+        activeMediaExcluded: dto.activeMediaExcluded,
+        filteredIrrelevantCount: dto.filteredIrrelevantCount,
+        locationsInaccessible: dto.locationsInaccessible,
+        directoriesInspected: dto.directoriesInspected,
       );
 
   final String sessionId;
@@ -718,6 +735,30 @@ class SourceOutcome {
   final int rejectedOrdinaryPhotos;
   final int identicalContentExtraCopies;
   final int invalidOrInaccessibleCount;
+  /// Valid E3 surviving copies published (Phase 3 walk sources only;
+  /// zero for non-file sources).
+  final int survivingCopiesValidated;
+
+  /// Valid E4 thumbnail-class artifacts published (Phase 3).
+  final int thumbnailArtifactsValidated;
+
+  /// Published artifacts from hidden/temp/extensionless locations.
+  final int hiddenArtifactsValidated;
+
+  /// Same-item rediscoveries suppressed by walk identity checks.
+  final int identityDuplicatesSuppressed;
+
+  /// Files excluded because they are (or byte-match) active gallery media.
+  final int activeMediaExcluded;
+
+  /// Valid images filtered as icons/stickers/tiny assets.
+  final int filteredIrrelevantCount;
+
+  /// Discovery locations that existed but could not be read.
+  final int locationsInaccessible;
+
+  /// Directories actually descended by bounded walks.
+  final int directoriesInspected;
 }
 
 class Diagnostics {
@@ -740,6 +781,15 @@ class Diagnostics {
     this.publishedCandidates = 0,
     this.restorationVerifiedCount = 0,
     this.restorationFailedCount = 0,
+    // Phase 3 aggregated walk accounting (walk sources only; zero elsewhere).
+    this.survivingCopiesValidated = 0,
+    this.thumbnailArtifactsValidated = 0,
+    this.hiddenArtifactsValidated = 0,
+    this.identityDuplicatesSuppressed = 0,
+    this.activeMediaExcluded = 0,
+    this.filteredIrrelevantCount = 0,
+    this.locationsInaccessible = 0,
+    this.directoriesInspected = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -762,6 +812,14 @@ class Diagnostics {
         publishedCandidates: dto.publishedCandidates,
         restorationVerifiedCount: dto.restorationVerifiedCount,
         restorationFailedCount: dto.restorationFailedCount,
+        survivingCopiesValidated: dto.survivingCopiesValidated,
+        thumbnailArtifactsValidated: dto.thumbnailArtifactsValidated,
+        hiddenArtifactsValidated: dto.hiddenArtifactsValidated,
+        identityDuplicatesSuppressed: dto.identityDuplicatesSuppressed,
+        activeMediaExcluded: dto.activeMediaExcluded,
+        filteredIrrelevantCount: dto.filteredIrrelevantCount,
+        locationsInaccessible: dto.locationsInaccessible,
+        directoriesInspected: dto.directoriesInspected,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -786,6 +844,31 @@ class Diagnostics {
   final int publishedCandidates;
   final int restorationVerifiedCount;
   final int restorationFailedCount;
+
+  /// Valid E3 surviving copies published (Phase 3 walk sources only;
+  /// zero for non-file sources).
+  final int survivingCopiesValidated;
+
+  /// Valid E4 thumbnail-class artifacts published (Phase 3).
+  final int thumbnailArtifactsValidated;
+
+  /// Published artifacts from hidden/temp/extensionless locations.
+  final int hiddenArtifactsValidated;
+
+  /// Same-item rediscoveries suppressed by walk identity checks.
+  final int identityDuplicatesSuppressed;
+
+  /// Files excluded because they are (or byte-match) active gallery media.
+  final int activeMediaExcluded;
+
+  /// Valid images filtered as icons/stickers/tiny assets.
+  final int filteredIrrelevantCount;
+
+  /// Discovery locations that existed but could not be read.
+  final int locationsInaccessible;
+
+  /// Directories actually descended by bounded walks.
+  final int directoriesInspected;
 
   /// Per-category counts (terminal only; empty while running).
   final List<CategoryCount> categoryCounts;
@@ -1001,6 +1084,15 @@ class ScanTerminatedEvent extends RecoveryEvent {
     this.publishedCandidates = 0,
     this.restorationVerifiedCount = 0,
     this.restorationFailedCount = 0,
+    // Phase 3 aggregated walk accounting (walk sources only; zero elsewhere).
+    this.survivingCopiesValidated = 0,
+    this.thumbnailArtifactsValidated = 0,
+    this.hiddenArtifactsValidated = 0,
+    this.identityDuplicatesSuppressed = 0,
+    this.activeMediaExcluded = 0,
+    this.filteredIrrelevantCount = 0,
+    this.locationsInaccessible = 0,
+    this.directoriesInspected = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -1020,6 +1112,14 @@ class ScanTerminatedEvent extends RecoveryEvent {
         publishedCandidates: dto.publishedCandidates,
         restorationVerifiedCount: dto.restorationVerifiedCount,
         restorationFailedCount: dto.restorationFailedCount,
+        survivingCopiesValidated: dto.survivingCopiesValidated,
+        thumbnailArtifactsValidated: dto.thumbnailArtifactsValidated,
+        hiddenArtifactsValidated: dto.hiddenArtifactsValidated,
+        identityDuplicatesSuppressed: dto.identityDuplicatesSuppressed,
+        activeMediaExcluded: dto.activeMediaExcluded,
+        filteredIrrelevantCount: dto.filteredIrrelevantCount,
+        locationsInaccessible: dto.locationsInaccessible,
+        directoriesInspected: dto.directoriesInspected,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1038,6 +1138,31 @@ class ScanTerminatedEvent extends RecoveryEvent {
   final int publishedCandidates;
   final int restorationVerifiedCount;
   final int restorationFailedCount;
+
+  /// Valid E3 surviving copies published (Phase 3 walk sources only;
+  /// zero for non-file sources).
+  final int survivingCopiesValidated;
+
+  /// Valid E4 thumbnail-class artifacts published (Phase 3).
+  final int thumbnailArtifactsValidated;
+
+  /// Published artifacts from hidden/temp/extensionless locations.
+  final int hiddenArtifactsValidated;
+
+  /// Same-item rediscoveries suppressed by walk identity checks.
+  final int identityDuplicatesSuppressed;
+
+  /// Files excluded because they are (or byte-match) active gallery media.
+  final int activeMediaExcluded;
+
+  /// Valid images filtered as icons/stickers/tiny assets.
+  final int filteredIrrelevantCount;
+
+  /// Discovery locations that existed but could not be read.
+  final int locationsInaccessible;
+
+  /// Directories actually descended by bounded walks.
+  final int directoriesInspected;
 
   /// Per-category counts at termination (mirrors Diagnostics).
   final List<CategoryCount> categoryCounts;

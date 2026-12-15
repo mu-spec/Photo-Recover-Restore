@@ -7,13 +7,16 @@
 // session ids, raw codes) lives in the separate Engineering Diagnostics
 // destination reached from Settings — never on this surface.
 //
-// Phase 2 results are genuine: every row is a photo the native engine
-// verified in the MediaStore system trash (IS_TRASHED evidence), shows a
-// real preview of its own bytes when readable, and restores only through
-// the Android system confirmation with post-restore verification. On
-// Android versions without a system trash the scan honestly reports that
-// limitation instead of inventing results. No fake progress, counts,
-// previews, or success is ever shown.
+// Results are genuine and labelled by evidence: Phase 2 rows are photos
+// verified in the MediaStore system trash (IS_TRASHED evidence, restorable
+// through the Android system confirmation with post-restore verification);
+// Phase 3 rows are surviving copies (E3) or cache/thumbnail artifacts (E4)
+// found by bounded file walks — labelled "Copy found" / "Thumbnail copy" /
+// "Cache copy", never as confirmed deletions, and offered no restore action
+// until a safe handler exists (Phase 8). Every row shows a real preview of
+// its own bytes when readable. On Android versions without a system trash
+// the scan honestly reports that limitation instead of inventing results.
+// No fake progress, counts, previews, or success is ever shown.
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -416,7 +419,10 @@ class RecoveryScreen extends StatelessWidget {
                   const Text(
                     'This Android version has no system photo trash to '
                     'restore from. Deleted photos in the trash can be '
-                    'recovered on Android 11 and newer.',
+                    'recovered on Android 11 and newer. Surviving-copy '
+                    'and thumbnail search needs legacy storage access '
+                    '(Android 12 or older) or a folder granted in '
+                    'Settings.',
                     style: AppText.secondary,
                   ),
                   const SizedBox(height: 2),
@@ -440,7 +446,11 @@ class RecoveryScreen extends StatelessWidget {
       ScanTerminalState.completed => (
           'Search complete',
           terminal.totalCandidates == 0
-              ? 'No deleted photos were found in the system trash.'
+              ? (terminal.sources.any((s) => _walkSourceIds.contains(s.sourceId))
+                  ? 'No deleted photos were found in the system trash, and '
+                      'no surviving or thumbnail copies were found in '
+                      'accessible storage.'
+                  : 'No deleted photos were found in the system trash.')
               : '${terminal.totalCandidates} ${_photoWord(terminal.totalCandidates)} found. '
                   'Review the labelled results below.',
           Icons.check_circle_outline,
@@ -590,7 +600,7 @@ class RecoveryScreen extends StatelessWidget {
     ScanController c,
     RecoveryCandidate candidate,
   ) {
-    final (classLabel, classColor) = _classPresentation(candidate.recoveryClass);
+    final (classLabel, classColor) = _classPresentationFor(candidate);
     final meta = [
       _domainLabel(candidate.domain),
       _formatLabel(candidate.format),
@@ -905,8 +915,7 @@ class RecoveryScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'Confirmed in the system trash. '
-                  'Restoring puts this exact photo back where it was.',
+                  _evidenceDescription(candidate),
                   style: AppText.secondary,
                 ),
                 if (candidate.existingMediaRelationship ==
@@ -970,15 +979,55 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
-  (String, Color) _classPresentation(RecoveryClass cls) => switch (cls) {
+  (String, Color) _classPresentationFor(RecoveryCandidate candidate) =>
+      switch (candidate.recoveryClass) {
         RecoveryClass.verifiedDeleted =>
           ('Confirmed in Trash', AppColors.success),
         RecoveryClass.possibleSurvivingCopy =>
           ('Copy found', AppColors.accent),
-        RecoveryClass.cachedOrThumbnail =>
-          ('Thumbnail copy', AppColors.warning),
+        // Phase 3: cache/thumbnail artifacts carry their true measured
+        // quality. A reduced-size copy is labelled a thumbnail; a
+        // full-size cache copy is labelled a cache copy. Never both.
+        RecoveryClass.cachedOrThumbnail => candidate.qualityClass ==
+                QualityClass.thumbnailSize
+            ? ('Thumbnail copy', AppColors.warning)
+            : ('Cache copy', AppColors.warning),
         RecoveryClass.existingMedia => ('Existing photo', AppColors.neutral),
         RecoveryClass.invalidOrIrrelevant => ('Invalid', AppColors.error),
+      };
+
+  /// Phase 3 walk source ids (mirror the Kotlin engine). Used only to
+  /// word the empty-result summary honestly when file walks ran.
+  static const Set<String> _walkSourceIds = {
+    'hidden_survivor_walk_images',
+    'thumbnail_store_walk_images',
+    'cache_survivor_walk_images',
+  };
+
+  /// Evidence-tier description for the details sheet. E1/E2 keep their
+  /// confirmed-deletion wording; E3/E4 walk discoveries state plainly
+  /// that deletion was NOT confirmed — a hidden name, a `.nomedia` file
+  /// or a missing gallery entry is not proof a photo was deleted.
+  String _evidenceDescription(RecoveryCandidate candidate) =>
+      switch (candidate.evidenceTier) {
+        EvidenceTier.e1MediaStoreTrashed =>
+          'Confirmed in the system trash. '
+              'Restoring puts this exact photo back where it was.',
+        EvidenceTier.e2OemBin =>
+          'Found in a system recovery bin. '
+              'Restoring puts this exact photo back where it was.',
+        EvidenceTier.e3SurvivingCopy =>
+          'A surviving copy of an image found in storage. It was not '
+              'confirmed as deleted — it may be a remaining copy of a '
+              'photo.',
+        EvidenceTier.e4ThumbnailQuality =>
+          candidate.qualityClass == QualityClass.thumbnailSize
+              ? 'A smaller thumbnail copy found in a cache or thumbnail '
+                  'store. This is a reduced-size copy, not the original '
+                  'photo.'
+              : 'A copy found in a cache or thumbnail store, shown at '
+                  'its measured size.',
+        EvidenceTier.none => 'Found in storage. Deletion was not confirmed.',
       };
 
   String _domainLabel(SourceDomain domain) => switch (domain) {

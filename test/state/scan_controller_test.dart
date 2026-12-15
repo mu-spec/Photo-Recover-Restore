@@ -758,7 +758,7 @@ void main() {
       final host = _FakeHost()
         ..diagnosticsResult = const domain.Diagnostics(
           sessionId: 'session-1',
-          contractVersion: 3,
+          contractVersion: 4,
           state: domain.ScanTerminalState.completed,
           totalCandidates: 3,
           progressEventsDropped: 0,

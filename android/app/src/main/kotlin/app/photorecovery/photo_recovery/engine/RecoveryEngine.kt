@@ -16,6 +16,14 @@ import app.photorecovery.photo_recovery.engine.restore.RestoreOutcomeCounters
 import app.photorecovery.photo_recovery.engine.sources.MediaStoreTrashSource
 import app.photorecovery.photo_recovery.engine.sources.RecoverySourceRegistry
 import app.photorecovery.photo_recovery.engine.sources.MediaStoreTrashConfigs
+import app.photorecovery.photo_recovery.engine.sources.ActiveMediaIndexer
+import app.photorecovery.photo_recovery.engine.sources.AndroidVolumeRoots
+import app.photorecovery.photo_recovery.engine.sources.CacheSurvivorWalkSource
+import app.photorecovery.photo_recovery.engine.sources.HiddenSurvivorWalkSource
+import app.photorecovery.photo_recovery.engine.sources.SharedActiveMediaIndex
+import app.photorecovery.photo_recovery.engine.sources.ThumbnailStoreWalkSource
+import app.photorecovery.photo_recovery.engine.sources.WalkIdentityRegistry
+import app.photorecovery.photo_recovery.engine.sources.filePathContentValidator
 import app.photorecovery.photo_recovery.engine.validation.AndroidCandidateContentValidator
 import app.photorecovery.photo_recovery.engine.validation.ImageContentValidatorAdapter
 import app.photorecovery.photo_recovery.engine.validation.ValidatorRegistry
@@ -33,9 +41,13 @@ import kotlinx.coroutines.SupervisorJob
  *
  * Phase 2 registers the genuine E1 MediaStore trash source
  * ([MediaStoreTrashSource], API 30+). On API 24–29 the capability evaluator
- * marks it UNSUPPORTED (sdk_below_min), so older devices report no
- * authorised source for system-trash recovery — honestly, without ever
- * invoking unavailable trash APIs.
+ * marks it UNSUPPORTED (sdk_below_min).
+ *
+ * Phase 3 adds the bounded file-walk sources (hidden survivors and
+ * thumbnail stores on the legacy plane, cache survivors inside
+ * user-granted SAF trees), all sharing one per-scan active-media index
+ * and one cross-source identity registry so the same underlying item is
+ * never presented twice and active gallery media is never mislabelled.
  */
 class RecoveryEngine(
     context: Context,
@@ -67,6 +79,23 @@ class RecoveryEngine(
         register(ImageContentValidatorAdapter(contentValidator))
     }
 
+    /** Genuine content validation over raw file bytes (Phase 3 walks). */
+    val fileContentValidator = filePathContentValidator()
+
+    /**
+     * Per-scan active-media index shared by the walk sources and the
+     * coordinator classifier (Phase 3). Invalidated at every scan start.
+     */
+    val sharedActiveMediaIndex = SharedActiveMediaIndex {
+        ActiveMediaIndexer.build(
+            contentResolver = appContext.contentResolver,
+            volumes = volumeProvider.listVolumes(),
+        )
+    }
+
+    /** Cross-source identity claims for walk discoveries (per scan). */
+    val walkIdentityRegistry = WalkIdentityRegistry()
+
     val registry = RecoverySourceRegistry().apply {
         // Phase 3A: only the implemented Images trash config is registered.
         // VIDEO/AUDIO configs are prepared (MediaStoreTrashConfigs) but not
@@ -77,6 +106,41 @@ class RecoveryEngine(
                 contentResolver = appContext.contentResolver,
                 contentValidator = contentValidator,
                 config = MediaStoreTrashConfigs.IMAGES,
+            ),
+        )
+        // Phase 3 bounded file walks (E3/E4). Each capability-gates on its
+        // own plane: legacy walks need the legacy grant (API 24–32 window,
+        // readability probed per seed), the SAF walk needs a user grant.
+        val volumeRoots: (List<app.photorecovery.photo_recovery.engine.model.StorageVolumeInfo>) ->
+            List<app.photorecovery.photo_recovery.engine.sources.VolumeRoot> =
+            { snapshotVolumes -> AndroidVolumeRoots.resolve(appContext, snapshotVolumes) }
+        register(
+            HiddenSurvivorWalkSource(
+                sharedActiveIndex = sharedActiveMediaIndex,
+                identityRegistry = walkIdentityRegistry,
+                uriValidator = contentValidator,
+                fileValidator = fileContentValidator,
+                volumeRootsProvider = volumeRoots,
+            ),
+        )
+        register(
+            ThumbnailStoreWalkSource(
+                sharedActiveIndex = sharedActiveMediaIndex,
+                identityRegistry = walkIdentityRegistry,
+                uriValidator = contentValidator,
+                fileValidator = fileContentValidator,
+                volumeRootsProvider = volumeRoots,
+            ),
+        )
+        register(
+            CacheSurvivorWalkSource(
+                sharedActiveIndex = sharedActiveMediaIndex,
+                identityRegistry = walkIdentityRegistry,
+                uriValidator = contentValidator,
+                fileValidator = fileContentValidator,
+                volumeRootsProvider = volumeRoots,
+                contentResolver = appContext.contentResolver,
+                safGrantManager = safGrantManager,
             ),
         )
     }
@@ -102,6 +166,8 @@ class RecoveryEngine(
         restoreCounters = restoreCounters,
         classifier = ConservativeCandidateClassifier(),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        classificationContextProvider = { sharedActiveMediaIndex.classificationContext() },
+        onScanStarting = { sharedActiveMediaIndex.invalidate() },
     )
 
     /** System-consent launcher for un-trash requests (Activity-bound). */

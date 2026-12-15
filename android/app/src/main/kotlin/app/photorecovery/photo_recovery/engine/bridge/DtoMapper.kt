@@ -368,6 +368,14 @@ internal fun SourceOutcome.toDto(): SourceOutcomeDto = SourceOutcomeDto(
     rejectedOrdinaryPhotos = rejectedOrdinaryPhotos.toLong(),
     identicalContentExtraCopies = identicalContentExtraCopies.toLong(),
     invalidOrInaccessibleCount = invalidOrInaccessibleCount.toLong(),
+        survivingCopiesValidated = survivingCopiesValidated.toLong(),
+        thumbnailArtifactsValidated = thumbnailArtifactsValidated.toLong(),
+        hiddenArtifactsValidated = hiddenArtifactsValidated.toLong(),
+        identityDuplicatesSuppressed = identityDuplicatesSuppressed.toLong(),
+        activeMediaExcluded = activeMediaExcluded.toLong(),
+        filteredIrrelevantCount = filteredIrrelevantCount.toLong(),
+        locationsInaccessible = locationsInaccessible.toLong(),
+        directoriesInspected = directoriesInspected.toLong(),
 )
 
 internal fun ScanProgressEvent.toDto(): ScanProgressDto = ScanProgressDto(
@@ -394,6 +402,14 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
     restorationVerifiedCount = restorationVerifiedCount.toLong(),
     restorationFailedCount = restorationFailedCount.toLong(),
     categoryCounts = categoryCounts.map { it.toDto() },
+        survivingCopiesValidated = survivingCopiesValidated.toLong(),
+        thumbnailArtifactsValidated = thumbnailArtifactsValidated.toLong(),
+        hiddenArtifactsValidated = hiddenArtifactsValidated.toLong(),
+        identityDuplicatesSuppressed = identityDuplicatesSuppressed.toLong(),
+        activeMediaExcluded = activeMediaExcluded.toLong(),
+        filteredIrrelevantCount = filteredIrrelevantCount.toLong(),
+        locationsInaccessible = locationsInaccessible.toLong(),
+        directoriesInspected = directoriesInspected.toLong(),
 )
 
 internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
@@ -416,6 +432,14 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
     restorationVerifiedCount = restorationVerifiedCount.toLong(),
     restorationFailedCount = restorationFailedCount.toLong(),
     categoryCounts = categoryCounts.map { it.toDto() },
+        survivingCopiesValidated = survivingCopiesValidated.toLong(),
+        thumbnailArtifactsValidated = thumbnailArtifactsValidated.toLong(),
+        hiddenArtifactsValidated = hiddenArtifactsValidated.toLong(),
+        identityDuplicatesSuppressed = identityDuplicatesSuppressed.toLong(),
+        activeMediaExcluded = activeMediaExcluded.toLong(),
+        filteredIrrelevantCount = filteredIrrelevantCount.toLong(),
+        locationsInaccessible = locationsInaccessible.toLong(),
+        directoriesInspected = directoriesInspected.toLong(),
 )
 
 internal fun CandidatePage.toDto(): CandidatePageDto = CandidatePageDto(

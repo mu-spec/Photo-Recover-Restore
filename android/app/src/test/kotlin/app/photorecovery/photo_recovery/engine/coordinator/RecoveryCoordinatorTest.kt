@@ -23,6 +23,7 @@ import app.photorecovery.photo_recovery.engine.sources.RecoverySource
 import app.photorecovery.photo_recovery.engine.sources.RecoverySourceRegistry
 import app.photorecovery.photo_recovery.engine.sources.SourceDescriptor
 import app.photorecovery.photo_recovery.engine.sources.SourceScanContext
+import app.photorecovery.photo_recovery.engine.validation.ClassificationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -135,6 +136,45 @@ class RecoveryCoordinatorTest {
         ): SourceOutcome = throw RuntimeException("source boom")
     }
 
+    /** Source reporting Phase 3 walk counters (contract v4). */
+    private class WalkCountingSource(
+        sourceId: String,
+        private val templates: List<RecoveryCandidate>,
+    ) : RecoverySource {
+        override val descriptor: SourceDescriptor =
+            SourceDescriptor(sourceId = sourceId, plane = AccessPlane.LEGACY_FILE_SYSTEM)
+
+        override suspend fun scan(
+            context: SourceScanContext,
+            emit: suspend (RecoveryCandidate) -> Unit,
+        ): SourceOutcome {
+            for (template in templates) {
+                context.checkActive()
+                emit(
+                    template.copy(
+                        sessionId = context.sessionId,
+                        sourceId = descriptor.sourceId,
+                    ),
+                )
+            }
+            return SourceOutcome(
+                sessionId = context.sessionId,
+                sourceId = descriptor.sourceId,
+                status = SourceScanStatus.COMPLETED,
+                candidatesEmitted = templates.size,
+                recordsInspected = 57,
+                survivingCopiesValidated = templates.size,
+                thumbnailArtifactsValidated = 3,
+                hiddenArtifactsValidated = 2,
+                identityDuplicatesSuppressed = 1,
+                activeMediaExcluded = 40,
+                filteredIrrelevantCount = 5,
+                locationsInaccessible = 2,
+                directoriesInspected = 42,
+            )
+        }
+    }
+
     private class HangingSource(sourceId: String) : RecoverySource {
         override val descriptor: SourceDescriptor =
             SourceDescriptor(sourceId = sourceId, plane = AccessPlane.MEDIA_STORE)
@@ -155,6 +195,9 @@ class RecoveryCoordinatorTest {
     private class Harness(
         scheduler: TestCoroutineScheduler,
         snapshot: CapabilitySnapshot,
+        classificationContextProvider: () -> ClassificationContext =
+            { ClassificationContext() },
+        onScanStarting: () -> Unit = {},
     ) {
         val registry = RecoverySourceRegistry()
         val store = CandidateStore()
@@ -172,6 +215,8 @@ class RecoveryCoordinatorTest {
             candidateStore = store,
             capabilityResolver = FixedResolver(snapshot),
             scope = CoroutineScope(StandardTestDispatcher(scheduler) + SupervisorJob()),
+            classificationContextProvider = classificationContextProvider,
+            onScanStarting = onScanStarting,
         ).apply { eventListener = listener }
     }
 
@@ -519,5 +564,108 @@ class RecoveryCoordinatorTest {
         assertEquals(2, terminal.categoryCounts[0].verifiedDeleted)
         val diagnostics = harness.coordinator.diagnostics(sessionId)
         assertEquals(2, diagnostics?.categoryCounts?.single()?.published)
+    }
+
+    // -- Phase 3 walk integration ------------------------------------------------
+
+    @Test
+    fun walkCountersAggregateIntoDiagnosticsAndTerminated() = runTest {
+        val harness = Harness(
+            testScheduler,
+            availableSnapshot("hidden_survivor_walk_images"),
+        )
+        harness.registry.register(
+            WalkCountingSource("hidden_survivor_walk_images", templates(1)),
+        )
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.COMPLETED, terminal.state)
+        assertEquals(1, terminal.survivingCopiesValidated)
+        assertEquals(3, terminal.thumbnailArtifactsValidated)
+        assertEquals(2, terminal.hiddenArtifactsValidated)
+        assertEquals(1, terminal.identityDuplicatesSuppressed)
+        assertEquals(40, terminal.activeMediaExcluded)
+        assertEquals(5, terminal.filteredIrrelevantCount)
+        assertEquals(2, terminal.locationsInaccessible)
+        assertEquals(42, terminal.directoriesInspected)
+        assertEquals(57, terminal.recordsInspected)
+
+        val diagnostics = harness.coordinator.diagnostics(sessionId)
+        assertNotNull(diagnostics)
+        assertEquals(42, diagnostics!!.directoriesInspected)
+        assertEquals(40, diagnostics.activeMediaExcluded)
+    }
+
+    @Test
+    fun classificationContextBackstopMarksActiveLocatorExisting() = runTest {
+        // Phase 3: the coordinator supplies the shared active index to the
+        // classifier. An E3 walk candidate whose locator is active gallery
+        // media must be demoted to EXISTING_MEDIA by the backstop even if
+        // the source missed it.
+        val candidate = TestFixtures.candidate(
+            candidateId = "walk-1",
+            locatorUri = "content://media/external/images/media/99",
+        )
+        val harness = Harness(
+            testScheduler,
+            availableSnapshot("src-a"),
+            classificationContextProvider = {
+                ClassificationContext(
+                    activeLocatorUris = setOf(
+                        "content://media/external/images/media/99",
+                    ),
+                )
+            },
+        )
+        harness.registry.register(EmittingSource("src-a", listOf(candidate)))
+
+        val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+
+        val stored = harness.store.candidates(sessionId)
+        assertEquals(1, stored.size)
+        assertEquals(RecoveryClass.EXISTING_MEDIA, stored.single().recoveryClass)
+    }
+
+    @Test
+    fun onScanStartingRunsOncePerScan() = runTest {
+        var starts = 0
+        val harness = Harness(
+            testScheduler,
+            availableSnapshot("src-a"),
+            onScanStarting = { starts++ },
+        )
+        harness.registry.register(EmittingSource("src-a", templates(1)))
+
+        assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, starts)
+
+        assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, starts)
+    }
+
+    @Test
+    fun consecutiveScansDoNotLeakCandidates() = runTest {
+        // Phase 3 consecutive-scan safety: a second scan starts from an
+        // empty store (retainOnly) and re-derives everything.
+        val harness = Harness(
+            testScheduler,
+            availableSnapshot("src-a"),
+        )
+        harness.registry.register(EmittingSource("src-a", templates(2)))
+
+        val first = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, harness.store.count(first))
+
+        val second = assertStarted(harness.coordinator.start(ScanRequest()))
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, harness.store.count(second))
+        assertEquals(0, harness.store.count(first))
     }
 }

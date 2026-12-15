@@ -132,6 +132,14 @@ Future<void> _injectTerminated(String sessionId) async {
       restorationVerifiedCount: 0,
       restorationFailedCount: 0,
       categoryCounts: const [],
+      survivingCopiesValidated: 0,
+      thumbnailArtifactsValidated: 0,
+      hiddenArtifactsValidated: 0,
+      identityDuplicatesSuppressed: 0,
+      activeMediaExcluded: 0,
+      filteredIrrelevantCount: 0,
+      locationsInaccessible: 0,
+      directoriesInspected: 0,
     ),
   ]);
   await messenger.handlePlatformMessage(

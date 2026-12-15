@@ -27,6 +27,9 @@ domain.RecoveryCandidate domainCandidate({
   int? trashExpiresAtEpochMs,
   domain.ExistingMediaRelationship existingMediaRelationship =
       domain.ExistingMediaRelationship.none,
+  domain.QualityClass qualityClass = domain.QualityClass.fullSize,
+  int widthPx = 4000,
+  int heightPx = 3000,
 }) {
   return domain.RecoveryCandidate(
     candidateId: candidateId,
@@ -37,12 +40,12 @@ domain.RecoveryCandidate domainCandidate({
     locatorKind: domain.LocatorKind.mediaStoreUri,
     locatorUri: 'content://media/external/images/media/1',
     format: domain.ImageFormat.jpeg,
-    widthPx: 4000,
-    heightPx: 3000,
+    widthPx: widthPx,
+    heightPx: heightPx,
     sizeBytes: 2000000,
     discoveredAtEpochMs: 1000,
     evidenceTier: evidenceTier,
-    qualityClass: domain.QualityClass.fullSize,
+    qualityClass: qualityClass,
     existingMediaRelationship: existingMediaRelationship,
     sha256: sha256 ?? 'a' * 64,
     validationStatus: validationStatus,
@@ -62,7 +65,7 @@ domain.RecoveryCandidate domainCandidate({
 }
 
 domain.CapabilitySnapshot domainSnapshot({
-  int contractVersion = 3,
+  int contractVersion = bridge.recoveryContractVersion,
   domain.PhotoAccessState photoAccess = domain.PhotoAccessState.fullAccess,
   List<domain.SourceCapability> sources = const [],
   List<domain.VolumeInfo> volumes = const [],
@@ -88,7 +91,7 @@ domain.Diagnostics domainDiagnostics({
 }) {
   return domain.Diagnostics(
     sessionId: sessionId,
-    contractVersion: 3,
+    contractVersion: bridge.recoveryContractVersion,
     state: state,
     totalCandidates: totalCandidates,
     progressEventsDropped: 0,
@@ -153,7 +156,7 @@ bridge.CandidateDto bridgeCandidateDto({
 }
 
 bridge.CapabilitySnapshotDto bridgeCapabilitiesDto({
-  int contractVersion = 3,
+  int contractVersion = bridge.recoveryContractVersion,
   bridge.PhotoAccessState photoAccess = bridge.PhotoAccessState.selectedAccess,
 }) {
   return bridge.CapabilitySnapshotDto(
@@ -209,7 +212,7 @@ bridge.CapabilitySnapshotDto bridgeCapabilitiesDto({
 }
 
 bridge.DiagnosticsDto bridgeDiagnosticsDto({
-  int contractVersion = 3,
+  int contractVersion = bridge.recoveryContractVersion,
   bridge.ScanTerminalState state = bridge.ScanTerminalState.failed,
   String? detailCode = 'no_sources_registered',
   int recordsInspected = 0,
@@ -220,6 +223,15 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
   int publishedCandidates = 0,
   int restorationVerifiedCount = 0,
   int restorationFailedCount = 0,
+  // Phase 3 walk counters (contract v4).
+  int survivingCopiesValidated = 0,
+  int thumbnailArtifactsValidated = 0,
+  int hiddenArtifactsValidated = 0,
+  int identityDuplicatesSuppressed = 0,
+  int activeMediaExcluded = 0,
+  int filteredIrrelevantCount = 0,
+  int locationsInaccessible = 0,
+  int directoriesInspected = 0,
 }) {
   return bridge.DiagnosticsDto(
     sessionId: kSessionId,
@@ -241,5 +253,13 @@ bridge.DiagnosticsDto bridgeDiagnosticsDto({
     restorationVerifiedCount: restorationVerifiedCount,
     restorationFailedCount: restorationFailedCount,
     categoryCounts: const [],
+    survivingCopiesValidated: survivingCopiesValidated,
+    thumbnailArtifactsValidated: thumbnailArtifactsValidated,
+    hiddenArtifactsValidated: hiddenArtifactsValidated,
+    identityDuplicatesSuppressed: identityDuplicatesSuppressed,
+    activeMediaExcluded: activeMediaExcluded,
+    filteredIrrelevantCount: filteredIrrelevantCount,
+    locationsInaccessible: locationsInaccessible,
+    directoriesInspected: directoriesInspected,
   );
 }

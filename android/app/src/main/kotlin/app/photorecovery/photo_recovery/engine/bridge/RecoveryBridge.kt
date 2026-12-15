@@ -137,9 +137,11 @@ class RecoveryHostApiImpl(
         const val CODE_SCAN_ALREADY_RUNNING = "scan_already_running"
         const val CODE_SESSION_NOT_FOUND = "session_not_found"
 
-        // Mirrors RECOVERY_CONTRACT_VERSION in the model package; kept local
-        // so the bridge never depends on wire-payload ordering.
-        const val RECOVERY_CONTRACT_VERSION_DTO = 1L
+        // Follows the generated schema constant (v4 in Phase 3). The
+        // previously hard-coded 1L value had drifted from the schema and
+        // would have rejected every modern startScan request; Phase 3
+        // binds it to the generated constant so it cannot drift again.
+        val RECOVERY_CONTRACT_VERSION_DTO: Long = recoveryContractVersion
     }
 }
 

@@ -1,0 +1,867 @@
+package app.photorecovery.photo_recovery.engine.sources
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
+import app.photorecovery.photo_recovery.engine.model.CandidateAccessibility
+import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.FileFormatRegistry
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
+import app.photorecovery.photo_recovery.engine.model.LocatorKind
+import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
+import app.photorecovery.photo_recovery.engine.model.SourceDomain
+import app.photorecovery.photo_recovery.engine.model.SourceOutcome
+import app.photorecovery.photo_recovery.engine.model.SourceScanStatus
+import app.photorecovery.photo_recovery.engine.model.StorageVolumeInfo
+import app.photorecovery.photo_recovery.engine.model.ValidationStatus
+import app.photorecovery.photo_recovery.engine.model.toFileFormat
+import app.photorecovery.photo_recovery.engine.validation.AndroidDecodeProber
+import app.photorecovery.photo_recovery.engine.validation.CandidateContentValidator
+import app.photorecovery.photo_recovery.engine.validation.ContentOpener
+import app.photorecovery.photo_recovery.engine.validation.ImageHeaderParser
+import app.photorecovery.photo_recovery.engine.validation.ResolverCandidateContentValidator
+import app.photorecovery.photo_recovery.engine.volumes.StableVolumeIds
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+
+/**
+ * Phase 3 bounded file-walk substrate: traversal (legacy `java.io` trees
+ * and SAF document trees), magic-sniff prefiltering, genuine content
+ * validation, active-media exclusion, identity claiming and honest
+ * publication through [WalkPublicationLogic].
+ *
+ * Budgets ([WalkBudgets]) are hard caps owned by each source. Hitting a
+ * cap never silently truncates results away: counters stop, the walked
+ * state is recorded on the source outcome (`walk_budget_reached`), and
+ * everything published so far stays published.
+ */
+
+/** Mutable per-scan accounting for one walk source. */
+class WalkCounters(val sourceId: String) {
+    var recordsInspected: Int = 0
+    var rejectedOrdinary: Int = 0
+    var identicalContentExtraCopies: Int = 0
+    var invalidOrInaccessible: Int = 0
+    var published: Int = 0
+    var survivingCopiesValidated: Int = 0
+    var thumbnailArtifactsValidated: Int = 0
+    var hiddenArtifactsValidated: Int = 0
+    var identityDuplicatesSuppressed: Int = 0
+    var activeMediaExcluded: Int = 0
+    var filteredIrrelevant: Int = 0
+    var locationsInaccessible: Int = 0
+    var directoriesInspected: Int = 0
+
+    /** Bounded same-size active hash comparisons performed. */
+    var activeHashChecks: Int = 0
+
+    /** True when a hard budget stopped the walk early. */
+    var budgetTruncated: Boolean = false
+
+    /** Presentation-only: hashes already published by this source (FR-21). */
+    val publishedHashes: MutableSet<String> = mutableSetOf()
+
+    fun toOutcome(
+        sessionId: String,
+        status: SourceScanStatus,
+        failureReason: FailureReason = FailureReason.NONE,
+        detailCode: String? = null,
+    ): SourceOutcome = SourceOutcome(
+        sessionId = sessionId,
+        sourceId = sourceId,
+        status = status,
+        candidatesEmitted = published,
+        failureReason = failureReason,
+        detailCode = detailCode,
+        recordsInspected = recordsInspected,
+        verifiedDeletedCandidates = 0,
+        rejectedOrdinaryPhotos = rejectedOrdinary,
+        identicalContentExtraCopies = identicalContentExtraCopies,
+        invalidOrInaccessibleCount = invalidOrInaccessible,
+        survivingCopiesValidated = survivingCopiesValidated,
+        thumbnailArtifactsValidated = thumbnailArtifactsValidated,
+        hiddenArtifactsValidated = hiddenArtifactsValidated,
+        identityDuplicatesSuppressed = identityDuplicatesSuppressed,
+        activeMediaExcluded = activeMediaExcluded,
+        filteredIrrelevantCount = filteredIrrelevant,
+        locationsInaccessible = locationsInaccessible,
+        directoriesInspected = directoriesInspected,
+    )
+}
+
+/** One discovered file, normalised across legacy and SAF planes. */
+data class WalkItem(
+    val identityKeys: Set<String>,
+    val locatorKind: LocatorKind,
+    val locatorUri: String,
+    val volumeId: String,
+    val isRemovableVolume: Boolean,
+    val displayName: String,
+    /** Declared size; -1 when the provider does not report one. */
+    val declaredSizeBytes: Long,
+    val lastModifiedMs: Long,
+    /** Lower-cased volume-relative directory segments (excl. file name). */
+    val pathSegmentsLower: List<String>,
+    val inNomediaDir: Boolean,
+    val hasUsableExtension: Boolean,
+    /** Canonical absolute path for index identity, when derivable. */
+    val canonicalPathForIndex: String?,
+    val opener: () -> InputStream?,
+)
+
+/** Shared traversal state: cycle prevention + budget stop. */
+class WalkTraversalState(
+    val visitedCanonicalDirs: MutableSet<String> = mutableSetOf(),
+    @Volatile var stopped: Boolean = false,
+)
+
+/** Whether a seed root existed and could be listed. */
+enum class RootProbe { READABLE, ABSENT, INACCESSIBLE }
+
+/** Stream opener over raw files (the FILE_PATH plane of the validator). */
+object FileStreamOpener : ContentOpener {
+    override fun open(locatorUri: String): InputStream? = try {
+        val file = File(locatorUri)
+        if (file.isFile) file.inputStream() else null
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/** Genuine photo validation over raw file bytes (same pipeline as E1). */
+fun filePathContentValidator(): CandidateContentValidator =
+    ResolverCandidateContentValidator(
+        opener = FileStreamOpener,
+        prober = AndroidDecodeProber(FileStreamOpener),
+    )
+
+/**
+ * The per-file pipeline shared by all walk sources:
+ * size prefilter → magic sniff → full content validation → relevance →
+ * active exclusion → publication gate → identity claim → emit.
+ */
+class WalkFileProcessor(
+    private val sourceKind: WalkSourceKind,
+    private val sourceId: String,
+    private val sessionId: String,
+    private val budgets: WalkBudgets,
+    private val counters: WalkCounters,
+    private val activeIndex: SharedActiveMediaIndex,
+    private val identityRegistry: WalkIdentityRegistry,
+    private val fileValidator: CandidateContentValidator,
+    private val uriValidator: CandidateContentValidator,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+
+    suspend fun process(item: WalkItem, emit: suspend (RecoveryCandidate) -> Unit) {
+        counters.recordsInspected++
+
+        val declaredSize = item.declaredSizeBytes
+        if (declaredSize >= 0 &&
+            (declaredSize < budgets.minFileBytes || declaredSize > budgets.maxFileBytes)
+        ) {
+            counters.invalidOrInaccessible++
+            return
+        }
+
+        // Magic sniff first: ≤64 KiB decides "could this be a photo" before
+        // any full streaming hash. Extensionless/hidden files are judged
+        // purely on bytes, exactly like named ones.
+        val sniffed = sniff(item) ?: run {
+            counters.invalidOrInaccessible++
+            return
+        }
+        if (!sniffed) {
+            counters.invalidOrInaccessible++
+            return
+        }
+
+        val validation = try {
+            val validator = if (item.locatorKind == LocatorKind.FILE_PATH) {
+                fileValidator
+            } else {
+                uriValidator
+            }
+            validator.validate(item.locatorUri)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (validation == null || !validation.isValid ||
+            validation.widthPx == null || validation.heightPx == null ||
+            validation.sha256 == null
+        ) {
+            counters.invalidOrInaccessible++
+            return
+        }
+        val width = validation.widthPx!!
+        val height = validation.heightPx!!
+        val sha = validation.sha256!!
+        val longestEdge = maxOf(width, height)
+
+        val fileNameLower = item.displayName.lowercase()
+        val irrelevant = WalkRelevanceLogic.isIrrelevant(
+            fileNameLower = fileNameLower,
+            pathSegmentsLower = item.pathSegmentsLower,
+            longestEdgePx = longestEdge,
+            applySizeRule = sourceKind != WalkSourceKind.THUMBNAIL_STORES,
+        )
+
+        val index = activeIndex.get()
+        val isActivePath = item.canonicalPathForIndex?.let { index.isActivePath(it) } == true
+
+        // Bounded same-size hash comparison against active media. Format
+        // is not an input: byte equality is the evidence.
+        var hashMatchesActive = false
+        if (!isActivePath && counters.activeHashChecks < budgets.maxActiveHashChecks) {
+            val bucket = index.bySize[validation.sizeBytes]
+            if (!bucket.isNullOrEmpty()) {
+                val toExamine = minOf(bucket.size, budgets.maxActiveRowsPerCandidate)
+                counters.activeHashChecks += toExamine
+                hashMatchesActive = index.hasActiveHashMatch(
+                    sizeBytes = validation.sizeBytes,
+                    sha256 = sha,
+                    validator = uriValidator,
+                    maxRowsToHash = toExamine,
+                )
+            }
+        }
+
+        val tiedToActive = sourceKind == WalkSourceKind.THUMBNAIL_STORES &&
+            index.thumbnailTiedToActive(fileNameLower, longestEdge)
+
+        val locationKind = WalkLocationClassifier.kindOf(
+            segments = item.pathSegmentsLower,
+            inNomediaDir = item.inNomediaDir,
+            extensionless = !item.hasUsableExtension,
+        )
+
+        when (
+            val decision = WalkPublicationLogic.decide(
+                sourceKind = sourceKind,
+                locationKind = locationKind,
+                hasUsableExtension = item.hasUsableExtension,
+                isActivePath = isActivePath,
+                hashMatchesActive = hashMatchesActive,
+                thumbnailTiedToActive = tiedToActive,
+                irrelevant = irrelevant,
+                activeIndexCoversVolume = index.coversVolume(item.volumeId),
+            )
+        ) {
+            WalkPublication.ExcludeActive -> counters.activeMediaExcluded++
+            WalkPublication.FilteredIrrelevant -> counters.filteredIrrelevant++
+            WalkPublication.RejectOrdinary -> counters.rejectedOrdinary++
+            is WalkPublication.Publish -> {
+                val keys = item.identityKeys +
+                    item.canonicalPathForIndex
+                        ?.let { index.uriByPath[it] }
+                        ?.let { WalkIdentityRegistry.mediaKey(it) }
+                        ?.let { setOf(it) }.orEmpty()
+                if (!identityRegistry.tryClaim(keys)) {
+                    counters.identityDuplicatesSuppressed++
+                    return
+                }
+                if (!counters.publishedHashes.add(sha)) {
+                    counters.identicalContentExtraCopies++
+                }
+                val candidate = RecoveryCandidate(
+                    candidateId = candidateIdFor(item, sourceKind),
+                    sessionId = sessionId,
+                    sourceId = sourceId,
+                    domain = WalkDomainClassifier.classifySegments(
+                        item.pathSegmentsLower, item.isRemovableVolume,
+                    ),
+                    volumeId = item.volumeId,
+                    locatorKind = item.locatorKind,
+                    locatorUri = item.locatorUri,
+                    format = validation.format,
+                    widthPx = width,
+                    heightPx = height,
+                    sizeBytes = validation.sizeBytes,
+                    capturedAtEpochMs = item.lastModifiedMs.takeIf { it > 0L },
+                    discoveredAtEpochMs = clock(),
+                    evidenceTier = decision.evidenceTier,
+                    qualityClass = MediaStoreTrashLogic.qualityClass(width, height),
+                    sha256 = sha,
+                    validationStatus = ValidationStatus.VALID,
+                    accessibility = CandidateAccessibility.ACCESSIBLE,
+                    // No safe restoration handler exists for walk-surfaced
+                    // copies in this build (general copy restore is the
+                    // Phase 8 handler). Never offer restore for these.
+                    restorationEligibility =
+                        app.photorecovery.photo_recovery.engine.model.RestorationEligibility.INELIGIBLE,
+                    displayName = item.displayName,
+                    recoveryClass = decision.recoveryClass,
+                    category = app.photorecovery.photo_recovery.engine.model.FileCategory.PHOTO,
+                    fileFormat = validation.format.toFileFormat(),
+                    mimeType = FileFormatRegistry.mimeTypeOf(validation.format.toFileFormat()),
+                    hashVerificationState = HashVerificationState.VERIFIED,
+                    previewAvailable = true,
+                    exactDuplicateGroupId = MediaStoreTrashLogic.identicalContentGroupId(sha),
+                )
+                emit(candidate)
+                counters.published++
+                when (decision.recoveryClass) {
+                    app.photorecovery.photo_recovery.engine.model.RecoveryClass.CACHED_OR_THUMBNAIL ->
+                        counters.thumbnailArtifactsValidated++
+
+                    else -> counters.survivingCopiesValidated++
+                }
+                if (locationKind == WalkLocationKind.HIDDEN_TEMP ||
+                    !item.hasUsableExtension
+                ) {
+                    counters.hiddenArtifactsValidated++
+                }
+            }
+        }
+    }
+
+    /** True when the first bytes parse as a supported photo header. */
+    private fun sniff(item: WalkItem): Boolean? {
+        val stream = try {
+            item.opener()
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        return try {
+            stream.use { input ->
+                val buffer = ByteArray(SNIFF_CAP_BYTES)
+                var read = 0
+                while (read < buffer.size) {
+                    val n = input.read(buffer, read, buffer.size - read)
+                    if (n < 0) break
+                    if (n == 0) continue
+                    read += n
+                }
+                if (read <= 0) false else ImageHeaderParser.parse(
+                    if (read == buffer.size) buffer else buffer.copyOf(read),
+                ) != null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun candidateIdFor(item: WalkItem, kind: WalkSourceKind): String {
+        val prefix = when (kind) {
+            WalkSourceKind.HIDDEN_SURVIVORS -> "e3h:"
+            WalkSourceKind.THUMBNAIL_STORES -> "e4t:"
+            WalkSourceKind.CACHE_SURVIVORS -> "e3c:"
+        }
+        val identityMaterial = item.canonicalPathForIndex
+            ?: item.identityKeys.minOrNull().orEmpty()
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(identityMaterial.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        return prefix + hex.take(24)
+    }
+
+    private companion object {
+        const val SNIFF_CAP_BYTES = 64 * 1024
+    }
+}
+
+/** Bounded `java.io` DFS walker for the legacy plane. */
+object LegacyTreeWalker {
+
+    /**
+     * Walks [seedDir] (already probed readable). [seedSegmentsLower] are
+     * the volume-relative segments of the seed itself (e.g. `["dcim"]`).
+     * Directory segments in [pruneDirNamesLower] are never descended.
+     */
+    suspend fun walk(
+        seedDir: File,
+        seedSegmentsLower: List<String>,
+        volumeId: String,
+        isRemovableVolume: Boolean,
+        budgets: WalkBudgets,
+        counters: WalkCounters,
+        state: WalkTraversalState,
+        pruneDirNamesLower: Set<String>,
+        denyRelativePrefixesLower: Set<String>,
+        checkActive: () -> Unit,
+        onFile: suspend (WalkItem) -> Unit,
+    ) {
+        val seedCanonical = canonicalOf(seedDir)
+        if (!state.visitedCanonicalDirs.add(seedCanonical)) return
+        walkDir(
+            dir = seedDir,
+            segmentsLower = seedSegmentsLower,
+            depth = 0,
+            inNomediaInherited = false,
+            volumeId = volumeId,
+            isRemovableVolume = isRemovableVolume,
+            budgets = budgets,
+            counters = counters,
+            state = state,
+            pruneDirNamesLower = pruneDirNamesLower,
+            denyRelativePrefixesLower = denyRelativePrefixesLower,
+            checkActive = checkActive,
+            onFile = onFile,
+        )
+    }
+
+    private suspend fun walkDir(
+        dir: File,
+        segmentsLower: List<String>,
+        depth: Int,
+        inNomediaInherited: Boolean,
+        volumeId: String,
+        isRemovableVolume: Boolean,
+        budgets: WalkBudgets,
+        counters: WalkCounters,
+        state: WalkTraversalState,
+        pruneDirNamesLower: Set<String>,
+        denyRelativePrefixesLower: Set<String>,
+        checkActive: () -> Unit,
+        onFile: suspend (WalkItem) -> Unit,
+    ) {
+        if (state.stopped) return
+        val entries = try {
+            dir.listFiles()
+        } catch (e: Exception) {
+            null
+        }
+        if (entries == null) {
+            counters.locationsInaccessible++
+            return
+        }
+        counters.directoriesInspected++
+        val inNomedia = inNomediaInherited ||
+            entries.any { it.name.equals(".nomedia", ignoreCase = true) }
+        val ordered = entries.sortedBy { it.name.lowercase() }
+        var examined = 0
+        for (entry in ordered) {
+            if (state.stopped) return
+            if (examined >= budgets.maxEntriesPerDir) {
+                counters.budgetTruncated = true
+                return
+            }
+            examined++
+            checkActive()
+            val nameLower = entry.name.lowercase()
+            if (entry.isDirectory) {
+                if (depth >= budgets.maxDepth) continue
+                if (nameLower in pruneDirNamesLower) continue
+                val childSegments = segmentsLower + nameLower
+                if (isDenied(childSegments, denyRelativePrefixesLower)) continue
+                if (isAndroidDataOrObb(childSegments)) continue
+                val canonical = canonicalOf(entry)
+                if (!state.visitedCanonicalDirs.add(canonical)) continue
+                walkDir(
+                    dir = entry,
+                    segmentsLower = childSegments,
+                    depth = depth + 1,
+                    inNomediaInherited = inNomedia,
+                    volumeId = volumeId,
+                    isRemovableVolume = isRemovableVolume,
+                    budgets = budgets,
+                    counters = counters,
+                    state = state,
+                    pruneDirNamesLower = pruneDirNamesLower,
+                    denyRelativePrefixesLower = denyRelativePrefixesLower,
+                    checkActive = checkActive,
+                    onFile = onFile,
+                )
+            } else if (entry.isFile) {
+                if (counters.recordsInspected >= budgets.maxFilesInspected) {
+                    counters.budgetTruncated = true
+                    state.stopped = true
+                    return
+                }
+                val canonical = canonicalOf(entry)
+                onFile(
+                    WalkItem(
+                        identityKeys = setOf(WalkIdentityRegistry.pathKey(canonical)),
+                        locatorKind = LocatorKind.FILE_PATH,
+                        locatorUri = entry.absolutePath,
+                        volumeId = volumeId,
+                        isRemovableVolume = isRemovableVolume,
+                        displayName = entry.name,
+                        declaredSizeBytes = try {
+                            entry.length()
+                        } catch (e: Exception) {
+                            -1L
+                        },
+                        lastModifiedMs = try {
+                            entry.lastModified()
+                        } catch (e: Exception) {
+                            0L
+                        },
+                        pathSegmentsLower = segmentsLower,
+                        inNomediaDir = inNomedia,
+                        hasUsableExtension = hasUsableExtension(entry.name),
+                        canonicalPathForIndex = canonical,
+                        opener = { FileStreamOpener.open(entry.absolutePath) },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Restored-output trees (Pictures/File Recovery/…) are never rediscovered. */
+    fun isDenied(segmentsLower: List<String>, denyRelativePrefixesLower: Set<String>): Boolean {
+        if (denyRelativePrefixesLower.isEmpty()) return false
+        val joined = segmentsLower.joinToString("/")
+        return denyRelativePrefixesLower.any { prefix ->
+            joined == prefix || joined.startsWith("$prefix/")
+        }
+    }
+
+    /** `Android/data` and `Android/obb` are app-private: never descended. */
+    fun isAndroidDataOrObb(segmentsLower: List<String>): Boolean {
+        for (i in 0 until segmentsLower.size - 1) {
+            if (segmentsLower[i] == "android" &&
+                (segmentsLower[i + 1] == "data" || segmentsLower[i + 1] == "obb")
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun hasUsableExtension(fileName: String): Boolean {
+        val dot = fileName.lastIndexOf('.')
+        return dot > 0 && dot < fileName.length - 1
+    }
+
+    fun canonicalOf(file: File): String = try {
+        file.canonicalPath
+    } catch (e: Exception) {
+        file.absolutePath
+    }
+}
+
+/** Bounded SAF document-tree walker for user-granted folders. */
+object SafTreeWalker {
+
+    /**
+     * Walks one granted tree. [volumeRootPath] (when known) normalises
+     * document ids to absolute paths so SAF and legacy identities meet.
+     */
+    suspend fun walk(
+        root: DocumentFile,
+        treeVolumeId: String,
+        volumeRootPath: String?,
+        isRemovableVolume: Boolean,
+        budgets: WalkBudgets,
+        counters: WalkCounters,
+        state: WalkTraversalState,
+        openStream: (Uri) -> InputStream?,
+        checkActive: () -> Unit,
+        onFile: suspend (WalkItem) -> Unit,
+    ) {
+        val rootSegments = relativeDocSegments(root, volumeRootPath).map { it.lowercase() }
+        walkDir(
+            dir = root,
+            segmentsLower = rootSegments,
+            depth = 0,
+            inNomediaInherited = false,
+            treeVolumeId = treeVolumeId,
+            volumeRootPath = volumeRootPath,
+            isRemovableVolume = isRemovableVolume,
+            budgets = budgets,
+            counters = counters,
+            state = state,
+            openStream = openStream,
+            checkActive = checkActive,
+            onFile = onFile,
+        )
+    }
+
+    private suspend fun walkDir(
+        dir: DocumentFile,
+        segmentsLower: List<String>,
+        depth: Int,
+        inNomediaInherited: Boolean,
+        treeVolumeId: String,
+        volumeRootPath: String?,
+        isRemovableVolume: Boolean,
+        budgets: WalkBudgets,
+        counters: WalkCounters,
+        state: WalkTraversalState,
+        openStream: (Uri) -> InputStream?,
+        checkActive: () -> Unit,
+        onFile: suspend (WalkItem) -> Unit,
+    ) {
+        if (state.stopped) return
+        val children = try {
+            dir.listFiles()
+        } catch (e: Exception) {
+            null
+        }
+        if (children == null) {
+            counters.locationsInaccessible++
+            return
+        }
+        counters.directoriesInspected++
+        val inNomedia = inNomediaInherited ||
+            children.any { (it.name ?: "").equals(".nomedia", ignoreCase = true) }
+        val ordered = children.sortedBy { (it.name ?: "").lowercase() }
+        var examined = 0
+        for (child in ordered) {
+            if (state.stopped) return
+            if (examined >= budgets.maxEntriesPerDir) {
+                counters.budgetTruncated = true
+                return
+            }
+            examined++
+            checkActive()
+            val name = child.name ?: lastSegmentOf(child)
+            val nameLower = name.lowercase()
+            if (child.isDirectory) {
+                if (depth >= budgets.maxDepth) continue
+                val childSegments = segmentsLower + nameLower
+                if (LegacyTreeWalker.isAndroidDataOrObb(childSegments)) continue
+                walkDir(
+                    dir = child,
+                    segmentsLower = childSegments,
+                    depth = depth + 1,
+                    inNomediaInherited = inNomedia,
+                    treeVolumeId = treeVolumeId,
+                    volumeRootPath = volumeRootPath,
+                    isRemovableVolume = isRemovableVolume,
+                    budgets = budgets,
+                    counters = counters,
+                    state = state,
+                    openStream = openStream,
+                    checkActive = checkActive,
+                    onFile = onFile,
+                )
+            } else if (child.isFile) {
+                if (counters.recordsInspected >= budgets.maxFilesInspected) {
+                    counters.budgetTruncated = true
+                    state.stopped = true
+                    return
+                }
+                val documentId = documentIdOf(child)
+                val volumeId = volumeIdFor(treeVolumeId, documentId)
+                val normalizedPath = normalizedPath(documentId, volumeRootPath)
+                val keys = mutableSetOf<String>()
+                if (documentId != null) {
+                    keys.add(WalkIdentityRegistry.safKey(volumeId, documentId))
+                }
+                if (normalizedPath != null) {
+                    keys.add(WalkIdentityRegistry.pathKey(normalizedPath))
+                }
+                val childSegments = relativeDocSegments(child, volumeRootPath)
+                    .dropLast(1)
+                    .map { it.lowercase() }
+                    .ifEmpty { segmentsLower }
+                onFile(
+                    WalkItem(
+                        identityKeys = keys,
+                        locatorKind = LocatorKind.SAF_URI,
+                        locatorUri = child.uri.toString(),
+                        volumeId = volumeId,
+                        isRemovableVolume = isRemovableVolume,
+                        displayName = name,
+                        // DocumentFile reports 0 for unknown sizes; treat
+                        // that as unknown (-1) so the sniff decides.
+                        declaredSizeBytes = try {
+                            child.length().takeIf { it > 0 }
+                        } catch (e: Exception) {
+                            null
+                        } ?: -1L,
+                        lastModifiedMs = try {
+                            child.lastModified()
+                        } catch (e: Exception) {
+                            0L
+                        },
+                        pathSegmentsLower = childSegments,
+                        inNomediaDir = inNomedia,
+                        hasUsableExtension = LegacyTreeWalker.hasUsableExtension(name),
+                        canonicalPathForIndex = normalizedPath,
+                        opener = { openStream(child.uri) },
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun documentIdOf(doc: DocumentFile): String? = try {
+        DocumentsContract.getDocumentId(doc.uri)
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun lastSegmentOf(doc: DocumentFile): String {
+        val uriString = doc.uri.toString()
+        return uriString.substringAfterLast('/').substringAfterLast(':').ifBlank { uriString }
+    }
+
+    /** Volume-relative segments from the document id ("primary:DCIM/x"). */
+    fun docPathSegments(documentId: String?): List<String> {
+        if (documentId.isNullOrEmpty()) return emptyList()
+        val pathPart = documentId.substringAfter(':', missingDelimiterValue = documentId)
+        return pathPart.split('/').filter { it.isNotBlank() && it != "." }
+    }
+
+    private fun relativeDocSegments(doc: DocumentFile, volumeRootPath: String?): List<String> {
+        val fromId = docPathSegments(documentIdOf(doc))
+        if (fromId.isNotEmpty()) return fromId
+        return listOfNotNull(doc.name)
+    }
+
+    private fun normalizedPath(documentId: String?, volumeRootPath: String?): String? {
+        if (documentId == null || volumeRootPath == null) return null
+        val pathPart = documentId.substringAfter(':', missingDelimiterValue = "")
+        if (pathPart.isBlank()) return null
+        val rootCanonical = LegacyTreeWalker.canonicalOf(File(volumeRootPath))
+        val candidate = LegacyTreeWalker.canonicalOf(File(File(volumeRootPath), pathPart))
+        // The normalised path must stay inside the volume root.
+        return if (candidate == rootCanonical || candidate.startsWith("$rootCanonical/")) {
+            candidate
+        } else {
+            null
+        }
+    }
+
+    fun volumeIdFor(treeVolumeId: String, documentId: String?): String {
+        if (documentId != null && ':' in documentId) {
+            val prefix = documentId.substringBefore(':')
+            return when {
+                prefix.isBlank() -> treeVolumeId
+                prefix == "primary" -> StableVolumeIds.PRIMARY_VOLUME_ID
+                else -> prefix
+            }
+        }
+        return treeVolumeId
+    }
+}
+
+/** A mounted volume's filesystem root, resolved for internal walking only. */
+data class VolumeRoot(
+    val volumeId: String,
+    val root: File,
+    val isPrimary: Boolean,
+    val isRemovable: Boolean,
+)
+
+/**
+ * Resolves volume roots from platform APIs only (never fabricated):
+ * API 30+ `StorageVolume.directory`; below that the primary external
+ * directory plus app-specific external-files roots for removable
+ * volumes. Roots are used internally for walking/identity; they never
+ * leave the engine except as candidate FILE_PATH locators.
+ */
+object AndroidVolumeRoots {
+
+    fun resolve(context: Context, snapshotVolumes: List<StorageVolumeInfo>): List<VolumeRoot> {
+        val appContext = context.applicationContext
+        val roots = mutableListOf<VolumeRoot>()
+        val storageManager = appContext.getSystemService(StorageManager::class.java)
+        val platformVolumes = try {
+            storageManager?.storageVolumes.orEmpty()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        // Removable roots below API 30 come from the app-specific
+        // external-files directories the system itself hands out.
+        val appSpecificRoots = try {
+            appContext.getExternalFilesDirs(null)
+                .mapNotNull { dir -> dir?.let { rootFromAppSpecificDir(it.absolutePath) } }
+                .map { File(it) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val primaryFallback = try {
+            @Suppress("DEPRECATION")
+            Environment.getExternalStorageDirectory()
+        } catch (e: Exception) {
+            null
+        }
+
+        for (volume in platformVolumes) {
+            val directoryPath: String? = when {
+                Build.VERSION.SDK_INT >= 30 -> try {
+                    volume.directory?.absolutePath
+                } catch (e: Exception) {
+                    null
+                }
+
+                volume.isPrimary -> primaryFallback?.absolutePath
+                else -> appSpecificRoots.firstOrNull()?.absolutePath
+            } ?: continue
+            val uuid = try {
+                volume.uuid
+            } catch (e: Exception) {
+                null
+            }
+            val matched = snapshotVolumes.firstOrNull { snapshot ->
+                snapshot.isPrimary == volume.isPrimary &&
+                    (snapshot.volumeId == uuid ||
+                        snapshot.mediaStoreVolumeName == uuid ||
+                        (uuid == null && snapshot.isPrimary == volume.isPrimary))
+            }
+            val volumeId = matched?.volumeId ?: StableVolumeIds.resolve(
+                isPrimary = volume.isPrimary,
+                mediaStoreVolumeName = if (Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        volume.mediaStoreVolumeName
+                    } catch (e: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                },
+                volumeUuid = uuid,
+                directoryPath = directoryPath,
+                isRemovable = volume.isRemovable,
+            )
+            roots.add(
+                VolumeRoot(
+                    volumeId = volumeId,
+                    root = File(directoryPath),
+                    isPrimary = volume.isPrimary,
+                    isRemovable = matched?.isRemovable ?: volume.isRemovable,
+                ),
+            )
+        }
+        if (roots.none { it.isPrimary } && primaryFallback != null) {
+            val matched = snapshotVolumes.firstOrNull { it.isPrimary }
+            roots.add(
+                VolumeRoot(
+                    volumeId = matched?.volumeId ?: StableVolumeIds.PRIMARY_VOLUME_ID,
+                    root = primaryFallback,
+                    isPrimary = true,
+                    isRemovable = false,
+                ),
+            )
+        }
+        return roots.distinctBy { it.root.absolutePath }
+    }
+
+    /**
+     * Strips `/Android/data/<package>/files` (or a `files`-prefixed
+     * sibling) from an app-specific directory path, returning the volume
+     * root. Pure and JVM-testable; null when the shape does not match.
+     */
+    fun rootFromAppSpecificDir(path: String): String? {
+        val normalized = path.replace('\\', '/')
+        val marker = "/Android/data/"
+        val markerIndex = normalized.indexOf(marker)
+        if (markerIndex < 0) return null
+        val rest = normalized.substring(markerIndex + marker.length)
+        val packageEnd = rest.indexOf('/')
+        if (packageEnd < 0) return null
+        val afterPackage = rest.substring(packageEnd + 1)
+        if (!afterPackage.startsWith("files")) return null
+        return normalized.substring(0, markerIndex)
+    }
+
+    /** Volume-relative deny prefixes: restored-output trees must never be rediscovered. */
+    val RESTORED_OUTPUT_PREFIXES_LOWER: Set<String> = setOf(
+        "pictures/file recovery",
+        "movies/file recovery",
+        "music/file recovery",
+        "documents/file recovery",
+        "download/file recovery",
+    )
+}

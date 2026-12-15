@@ -92,20 +92,11 @@ object MediaStoreTrashLogic {
      * reaching this point already has independent IS_TRASHED=1 evidence.
      * Ambiguous paths stay [SourceDomain.UNKNOWN_SOURCE].
      */
-    fun classifyDomain(relativePath: String?, isRemovableVolume: Boolean): SourceDomain {
-        val path = relativePath?.lowercase().orEmpty()
-        return when {
-            "screenshot" in path -> SourceDomain.SCREENSHOTS
-            ".thumbnails" in path || "/cache" in path || "thumbnail" in path ->
-                SourceDomain.CACHE_THUMBNAILS
-            "download" in path -> SourceDomain.DOWNLOADS_SAVED
-            "whatsapp" in path || "telegram" in path || "signal" in path ||
-                "kakao" in path || "wechat" in path -> SourceDomain.MESSAGING_SHARED
-            "dcim" in path || "pictures" in path -> SourceDomain.GALLERY_CAMERA
-            isRemovableVolume -> SourceDomain.SD_CARD_OTHER_STORAGE
-            else -> SourceDomain.UNKNOWN_SOURCE
-        }
-    }
+    fun classifyDomain(relativePath: String?, isRemovableVolume: Boolean): SourceDomain =
+        // Single authority since Phase 3 (architecture §5 precedence,
+        // cache/thumbnail winning over screenshots). Walk sources and the
+        // trash source now share exactly one rule set.
+        WalkDomainClassifier.classify(relativePath?.lowercase(), isRemovableVolume)
 
     /** Measured quality: sub-640px longest edge is honestly thumbnail-size. */
     fun qualityClass(widthPx: Int, heightPx: Int): QualityClass {

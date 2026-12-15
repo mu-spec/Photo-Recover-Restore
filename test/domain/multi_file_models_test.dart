@@ -116,7 +116,7 @@ void main() {
       final diagnostics = domain.Diagnostics.fromDto(
         bridge.DiagnosticsDto(
           sessionId: kSessionId,
-          contractVersion: 3,
+          contractVersion: bridge.recoveryContractVersion,
           state: bridge.ScanTerminalState.completed,
           totalCandidates: 2,
           progressEventsDropped: 0,
@@ -132,6 +132,14 @@ void main() {
           publishedCandidates: 2,
           restorationVerifiedCount: 0,
           restorationFailedCount: 0,
+      survivingCopiesValidated: 0,
+      thumbnailArtifactsValidated: 0,
+      hiddenArtifactsValidated: 0,
+      identityDuplicatesSuppressed: 0,
+      activeMediaExcluded: 0,
+      filteredIrrelevantCount: 0,
+      locationsInaccessible: 0,
+          directoriesInspected: 0,
           categoryCounts: [
             bridge.CategoryCountDto(
               category: bridge.FileCategory.photo,

@@ -130,8 +130,8 @@ class DiagnosticsScreen extends StatelessWidget {
                   ? const Padding(
                       padding: EdgeInsets.symmetric(vertical: 10),
                       child: Text(
-                        'No sources registered. Scans terminate FAILED / '
-                        'no_sources_registered until Phase 2+ adds engines.',
+                        'No sources registered in this build. Scans '
+                        'terminate FAILED / no_sources_registered.',
                         style: AppText.secondary,
                       ),
                     )
@@ -389,7 +389,15 @@ class DiagnosticsScreen extends StatelessWidget {
               'verifiedDeleted=${outcome.verifiedDeletedCandidates} '
               'ordinaryRejected=${outcome.rejectedOrdinaryPhotos} '
               'identicalCopies=${outcome.identicalContentExtraCopies} '
-              'invalid=${outcome.invalidOrInaccessibleCount}',
+              'invalid=${outcome.invalidOrInaccessibleCount} '
+              'surviving=${outcome.survivingCopiesValidated} '
+              'thumbnails=${outcome.thumbnailArtifactsValidated} '
+              'hiddenArtifacts=${outcome.hiddenArtifactsValidated} '
+              'identityDupes=${outcome.identityDuplicatesSuppressed} '
+              'activeExcluded=${outcome.activeMediaExcluded} '
+              'filtered=${outcome.filteredIrrelevantCount} '
+              'locInaccessible=${outcome.locationsInaccessible} '
+              'dirsInspected=${outcome.directoriesInspected}',
               style: AppText.technical,
             ),
             const SizedBox(height: 4),
@@ -444,6 +452,47 @@ class DiagnosticsScreen extends StatelessWidget {
             label: 'Invalid or inaccessible',
             value: '${diag.invalidOrInaccessibleCount}',
           ),
+          if (diag.survivingCopiesValidated > 0 ||
+              diag.thumbnailArtifactsValidated > 0 ||
+              diag.hiddenArtifactsValidated > 0 ||
+              diag.identityDuplicatesSuppressed > 0 ||
+              diag.activeMediaExcluded > 0 ||
+              diag.filteredIrrelevantCount > 0 ||
+              diag.locationsInaccessible > 0 ||
+              diag.directoriesInspected > 0) ...[
+            InfoRow(
+              label: 'Surviving copies validated (E3)',
+              value: '${diag.survivingCopiesValidated}',
+            ),
+            InfoRow(
+              label: 'Thumbnail artifacts validated (E4)',
+              value: '${diag.thumbnailArtifactsValidated}',
+            ),
+            InfoRow(
+              label: 'Hidden/temp artifacts validated',
+              value: '${diag.hiddenArtifactsValidated}',
+            ),
+            InfoRow(
+              label: 'Identity duplicates suppressed',
+              value: '${diag.identityDuplicatesSuppressed}',
+            ),
+            InfoRow(
+              label: 'Active media excluded',
+              value: '${diag.activeMediaExcluded}',
+            ),
+            InfoRow(
+              label: 'Irrelevant assets filtered',
+              value: '${diag.filteredIrrelevantCount}',
+            ),
+            InfoRow(
+              label: 'Locations inaccessible',
+              value: '${diag.locationsInaccessible}',
+            ),
+            InfoRow(
+              label: 'Directories inspected',
+              value: '${diag.directoriesInspected}',
+            ),
+          ],
           InfoRow(
             label: 'Published candidates',
             value: '${diag.publishedCandidates}',

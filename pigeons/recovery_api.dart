@@ -1,4 +1,13 @@
-// Pigeon schema for All File Recovery & Restore — Phase 3A (contract v3).
+// Pigeon schema for All File Recovery & Restore — Phase 3 (contract v4).
+//
+// v4 changes (additive, both generated sides regenerated together):
+//  * SourceOutcomeDto / DiagnosticsDto / ScanTerminatedDto gain Phase 3
+//    file-walk accounting: survivingCopiesValidated,
+//    thumbnailArtifactsValidated, hiddenArtifactsValidated,
+//    identityDuplicatesSuppressed, activeMediaExcluded,
+//    filteredIrrelevantCount, locationsInaccessible, directoriesInspected.
+//    Phase 3 adds genuine hidden/cache/thumbnail survivor sources (E3/E4);
+//    these counters keep their diagnostics auditable per source.
 //
 // v3 changes (both generated sides regenerated together, Pigeon 30.0.4):
 //  * New enums: FileCategory, FileFormat, ScanScope, HashVerificationState.
@@ -53,7 +62,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 3;
+const int recoveryContractVersion = 4;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -416,7 +425,7 @@ class CandidateBatchDto {
 }
 
 class SourceOutcomeDto {
-  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount});
+  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected});
   String sessionId;
   String sourceId;
   SourceScanStatus status;
@@ -432,10 +441,29 @@ class SourceOutcomeDto {
   /// item was published and stays individually restorable (FR-21).
   int identicalContentExtraCopies;
   int invalidOrInaccessibleCount;
+  // Phase 3 file-walk accounting (genuinely reported by walk sources;
+  // zero for sources that do not walk files).
+  /// Valid E3 surviving copies published by this source.
+  int survivingCopiesValidated;
+  /// Valid E4 thumbnail-class artifacts published by this source.
+  int thumbnailArtifactsValidated;
+  /// Published artifacts found in hidden/temp/extensionless locations.
+  int hiddenArtifactsValidated;
+  /// Same underlying item rediscovered via another plane/source and
+  /// suppressed (identity-level; distinct identical-byte items are kept).
+  int identityDuplicatesSuppressed;
+  /// Files excluded because they are, or byte-match, active gallery media.
+  int activeMediaExcluded;
+  /// Valid images filtered as icons/stickers/tiny assets.
+  int filteredIrrelevantCount;
+  /// Discovery locations that existed but could not be read.
+  int locationsInaccessible;
+  /// Directories actually descended by bounded walks.
+  int directoriesInspected;
 }
 
 class ScanTerminatedDto {
-  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts});
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected});
   String sessionId;
   ScanTerminalState state;
   int totalCandidates;
@@ -454,10 +482,19 @@ class ScanTerminatedDto {
   /// Per-category published/verified-deleted counts (Phase 3A; categories
   /// without an implemented engine are absent — they were not scanned).
   List<CategoryCountDto> categoryCounts;
+  // Phase 3 aggregated walk accounting (mirrors DiagnosticsDto).
+  int survivingCopiesValidated;
+  int thumbnailArtifactsValidated;
+  int hiddenArtifactsValidated;
+  int identityDuplicatesSuppressed;
+  int activeMediaExcluded;
+  int filteredIrrelevantCount;
+  int locationsInaccessible;
+  int directoriesInspected;
 }
 
 class DiagnosticsDto {
-  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts});
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected});
   String sessionId;
   int contractVersion;
   ScanTerminalState state;
@@ -480,6 +517,23 @@ class DiagnosticsDto {
   /// Per-category published/verified-deleted counts (Phase 3A; categories
   /// without an implemented engine are absent — they were not scanned).
   List<CategoryCountDto> categoryCounts;
+  // Phase 3 aggregated walk accounting across source outcomes.
+  /// Valid E3 surviving copies published in this session.
+  int survivingCopiesValidated;
+  /// Valid E4 thumbnail-class artifacts published in this session.
+  int thumbnailArtifactsValidated;
+  /// Published artifacts from hidden/temp/extensionless locations.
+  int hiddenArtifactsValidated;
+  /// Same-item rediscoveries suppressed across planes/sources.
+  int identityDuplicatesSuppressed;
+  /// Files excluded as (or byte-matching) active gallery media.
+  int activeMediaExcluded;
+  /// Valid images filtered as icons/stickers/tiny assets.
+  int filteredIrrelevantCount;
+  /// Discovery locations that existed but could not be read.
+  int locationsInaccessible;
+  /// Directories descended by bounded walks.
+  int directoriesInspected;
 }
 
 class CandidatePageDto {

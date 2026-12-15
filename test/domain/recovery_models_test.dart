@@ -156,7 +156,7 @@ void main() {
     test('maps access state, sources and volumes', () {
       final snapshot =
           domain.CapabilitySnapshot.fromDto(bridgeCapabilitiesDto());
-      expect(snapshot.contractVersion, 3);
+      expect(snapshot.contractVersion, bridge.recoveryContractVersion);
       expect(snapshot.photoAccess, domain.PhotoAccessState.selectedAccess);
       expect(snapshot.mediaStoreTrashSupported, isTrue);
       expect(snapshot.allFilesAccessGranted, isFalse);
@@ -173,7 +173,7 @@ void main() {
       expect(diagnostics.state, domain.ScanTerminalState.failed);
       expect(diagnostics.detailCode, 'no_sources_registered');
       expect(diagnostics.failureReason, domain.FailureReason.sourceFailed);
-      expect(diagnostics.contractVersion, 3);
+      expect(diagnostics.contractVersion, bridge.recoveryContractVersion);
     });
   });
 
@@ -182,7 +182,7 @@ void main() {
       const request = domain.ScanRequest();
       expect(request.contractVersion, domain.recoveryContractVersion);
       final dto = request.toDto();
-      expect(dto.contractVersion, 3);
+      expect(dto.contractVersion, bridge.recoveryContractVersion);
       expect(dto.batchSize, 50);
       expect(dto.maxConcurrency, 0);
       expect(dto.sourceIds, isNull);
@@ -227,6 +227,14 @@ void main() {
               rejectedOrdinaryPhotos: 35,
               identicalContentExtraCopies: 1,
               invalidOrInaccessibleCount: 2,
+              survivingCopiesValidated: 11,
+              thumbnailArtifactsValidated: 4,
+              hiddenArtifactsValidated: 6,
+              identityDuplicatesSuppressed: 2,
+              activeMediaExcluded: 40,
+              filteredIrrelevantCount: 3,
+              locationsInaccessible: 1,
+              directoriesInspected: 120,
             ),
           ],
           failureReason: bridge.FailureReason.sourceFailed,
@@ -240,6 +248,14 @@ void main() {
           restorationVerifiedCount: 0,
           restorationFailedCount: 0,
           categoryCounts: const [],
+          survivingCopiesValidated: 11,
+          thumbnailArtifactsValidated: 4,
+          hiddenArtifactsValidated: 6,
+          identityDuplicatesSuppressed: 2,
+          activeMediaExcluded: 40,
+          filteredIrrelevantCount: 3,
+          locationsInaccessible: 1,
+          directoriesInspected: 120,
         ),
       );
       expect(event.state, domain.ScanTerminalState.failed);
@@ -248,6 +264,17 @@ void main() {
       expect(event.recordsInspected, 41);
       expect(event.verifiedDeletedCandidates, 3);
       expect(event.publishedCandidates, 3);
+      // Phase 3 walk counters map exhaustively (contract v4).
+      expect(event.survivingCopiesValidated, 11);
+      expect(event.thumbnailArtifactsValidated, 4);
+      expect(event.hiddenArtifactsValidated, 6);
+      expect(event.identityDuplicatesSuppressed, 2);
+      expect(event.activeMediaExcluded, 40);
+      expect(event.filteredIrrelevantCount, 3);
+      expect(event.locationsInaccessible, 1);
+      expect(event.directoriesInspected, 120);
+      expect(event.sources.single.survivingCopiesValidated, 11);
+      expect(event.sources.single.directoriesInspected, 120);
       expect(event.sources.single.rejectedOrdinaryPhotos, 35);
       expect(event.sources.single.identicalContentExtraCopies, 1);
       expect(event.sources.single.invalidOrInaccessibleCount, 2);
@@ -265,6 +292,7 @@ void main() {
     });
 
     test('Diagnostics maps all Phase 2 counters', () {
+      // (Phase 2 counters; Phase 3 walk counters covered below.)
       final diagnostics = domain.Diagnostics.fromDto(
         bridgeDiagnosticsDto(
           recordsInspected: 120,
@@ -287,10 +315,33 @@ void main() {
       expect(diagnostics.restorationFailedCount, 1);
     });
 
+    test('Diagnostics maps Phase 3 walk counters', () {
+      final diagnostics = domain.Diagnostics.fromDto(
+        bridgeDiagnosticsDto(
+          survivingCopiesValidated: 9,
+          thumbnailArtifactsValidated: 5,
+          hiddenArtifactsValidated: 7,
+          identityDuplicatesSuppressed: 3,
+          activeMediaExcluded: 61,
+          filteredIrrelevantCount: 2,
+          locationsInaccessible: 4,
+          directoriesInspected: 318,
+        ),
+      );
+      expect(diagnostics.survivingCopiesValidated, 9);
+      expect(diagnostics.thumbnailArtifactsValidated, 5);
+      expect(diagnostics.hiddenArtifactsValidated, 7);
+      expect(diagnostics.identityDuplicatesSuppressed, 3);
+      expect(diagnostics.activeMediaExcluded, 61);
+      expect(diagnostics.filteredIrrelevantCount, 2);
+      expect(diagnostics.locationsInaccessible, 4);
+      expect(diagnostics.directoriesInspected, 318);
+    });
+
     test('candidate domain defaults keep Phase 1 constructions valid', () {
       const diagnostics = domain.Diagnostics(
         sessionId: kSessionId,
-        contractVersion: 3,
+        contractVersion: bridge.recoveryContractVersion,
         state: domain.ScanTerminalState.running,
         totalCandidates: 0,
         progressEventsDropped: 0,

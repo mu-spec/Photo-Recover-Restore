@@ -69,6 +69,15 @@ Bounded walks (T-05/T-06), accessible caches (T-07), EXIF thumbs (T-08), all lab
 *Expansion:* hidden-file walks generalise per category here (extensionless/sniffed audio,
 document temp files) under the same evidence rules.
 
+*Implemented (owner-conditional continuation from 3A commit `a27a2ef`): photo-only
+bounded file walks on the Phase 3A substrate — hidden/temp survivors (E3), genuine
+thumbnail-store artifacts (E4) and SAF-tree cache survivors (E3/E4) — behind the
+shared active-media index and cross-source identity registry, bridge contract v4.
+EXIF embedded-thumbnail extraction (T-08) is Phase 4 per owner brief and is **not**
+implemented here; no thumbnails are generated from active photos. See
+`docs/PHASE_3_FINAL_REPORT.md`. Execution verification remains deferred to the
+consolidated owner milestone (3A→3→4→4A→5→5A).
+
 ### Phase 4A — Video & audio E1 + validators *(expansion; executes AFTER Phase 4 — see sequence table)*
 Collection-parameterised MediaStore trash (T-26/T-27) reusing the Phase-2 pipeline;
 video validation + sampled frame (T-30), audio header integrity (T-31), lazy-hash

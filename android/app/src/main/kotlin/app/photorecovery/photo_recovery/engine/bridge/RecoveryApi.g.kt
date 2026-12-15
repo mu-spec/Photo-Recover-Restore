@@ -24,7 +24,7 @@ import kotlin.coroutines.resumeWithException
  * Regeneration (from the project root, after `flutter pub get`):
  *   dart run pigeon --input pigeons/recovery_api.dart
  */
-const val recoveryContractVersion: Long = 3L
+const val recoveryContractVersion: Long = 4L
 private object RecoveryApiPigeonUtils {
 
   fun createConnectionError(channelName: String): FlutterError {
@@ -1506,7 +1506,26 @@ data class SourceOutcomeDto (
    * item was published and stays individually restorable (FR-21).
    */
   val identicalContentExtraCopies: Long,
-  val invalidOrInaccessibleCount: Long
+  val invalidOrInaccessibleCount: Long,
+  /** Valid E3 surviving copies published by this source. */
+  val survivingCopiesValidated: Long,
+  /** Valid E4 thumbnail-class artifacts published by this source. */
+  val thumbnailArtifactsValidated: Long,
+  /** Published artifacts found in hidden/temp/extensionless locations. */
+  val hiddenArtifactsValidated: Long,
+  /**
+   * Same underlying item rediscovered via another plane/source and
+   * suppressed (identity-level; distinct identical-byte items are kept).
+   */
+  val identityDuplicatesSuppressed: Long,
+  /** Files excluded because they are, or byte-match, active gallery media. */
+  val activeMediaExcluded: Long,
+  /** Valid images filtered as icons/stickers/tiny assets. */
+  val filteredIrrelevantCount: Long,
+  /** Discovery locations that existed but could not be read. */
+  val locationsInaccessible: Long,
+  /** Directories actually descended by bounded walks. */
+  val directoriesInspected: Long
 )
  {
   companion object {
@@ -1522,7 +1541,15 @@ data class SourceOutcomeDto (
       val rejectedOrdinaryPhotos = pigeonVar_list[8] as Long
       val identicalContentExtraCopies = pigeonVar_list[9] as Long
       val invalidOrInaccessibleCount = pigeonVar_list[10] as Long
-      return SourceOutcomeDto(sessionId, sourceId, status, candidatesEmitted, failureReason, detailCode, recordsInspected, verifiedDeletedCandidates, rejectedOrdinaryPhotos, identicalContentExtraCopies, invalidOrInaccessibleCount)
+      val survivingCopiesValidated = pigeonVar_list[11] as Long
+      val thumbnailArtifactsValidated = pigeonVar_list[12] as Long
+      val hiddenArtifactsValidated = pigeonVar_list[13] as Long
+      val identityDuplicatesSuppressed = pigeonVar_list[14] as Long
+      val activeMediaExcluded = pigeonVar_list[15] as Long
+      val filteredIrrelevantCount = pigeonVar_list[16] as Long
+      val locationsInaccessible = pigeonVar_list[17] as Long
+      val directoriesInspected = pigeonVar_list[18] as Long
+      return SourceOutcomeDto(sessionId, sourceId, status, candidatesEmitted, failureReason, detailCode, recordsInspected, verifiedDeletedCandidates, rejectedOrdinaryPhotos, identicalContentExtraCopies, invalidOrInaccessibleCount, survivingCopiesValidated, thumbnailArtifactsValidated, hiddenArtifactsValidated, identityDuplicatesSuppressed, activeMediaExcluded, filteredIrrelevantCount, locationsInaccessible, directoriesInspected)
     }
   }
   fun toList(): List<Any?> {
@@ -1538,6 +1565,14 @@ data class SourceOutcomeDto (
       rejectedOrdinaryPhotos,
       identicalContentExtraCopies,
       invalidOrInaccessibleCount,
+      survivingCopiesValidated,
+      thumbnailArtifactsValidated,
+      hiddenArtifactsValidated,
+      identityDuplicatesSuppressed,
+      activeMediaExcluded,
+      filteredIrrelevantCount,
+      locationsInaccessible,
+      directoriesInspected,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1548,7 +1583,7 @@ data class SourceOutcomeDto (
       return true
     }
     val other = other as SourceOutcomeDto
-    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.sourceId, other.sourceId) && RecoveryApiPigeonUtils.deepEquals(this.status, other.status) && RecoveryApiPigeonUtils.deepEquals(this.candidatesEmitted, other.candidatesEmitted) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode) && RecoveryApiPigeonUtils.deepEquals(this.recordsInspected, other.recordsInspected) && RecoveryApiPigeonUtils.deepEquals(this.verifiedDeletedCandidates, other.verifiedDeletedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && RecoveryApiPigeonUtils.deepEquals(this.identicalContentExtraCopies, other.identicalContentExtraCopies) && RecoveryApiPigeonUtils.deepEquals(this.invalidOrInaccessibleCount, other.invalidOrInaccessibleCount)
+    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.sourceId, other.sourceId) && RecoveryApiPigeonUtils.deepEquals(this.status, other.status) && RecoveryApiPigeonUtils.deepEquals(this.candidatesEmitted, other.candidatesEmitted) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode) && RecoveryApiPigeonUtils.deepEquals(this.recordsInspected, other.recordsInspected) && RecoveryApiPigeonUtils.deepEquals(this.verifiedDeletedCandidates, other.verifiedDeletedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && RecoveryApiPigeonUtils.deepEquals(this.identicalContentExtraCopies, other.identicalContentExtraCopies) && RecoveryApiPigeonUtils.deepEquals(this.invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && RecoveryApiPigeonUtils.deepEquals(this.survivingCopiesValidated, other.survivingCopiesValidated) && RecoveryApiPigeonUtils.deepEquals(this.thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && RecoveryApiPigeonUtils.deepEquals(this.hiddenArtifactsValidated, other.hiddenArtifactsValidated) && RecoveryApiPigeonUtils.deepEquals(this.identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && RecoveryApiPigeonUtils.deepEquals(this.activeMediaExcluded, other.activeMediaExcluded) && RecoveryApiPigeonUtils.deepEquals(this.filteredIrrelevantCount, other.filteredIrrelevantCount) && RecoveryApiPigeonUtils.deepEquals(this.locationsInaccessible, other.locationsInaccessible) && RecoveryApiPigeonUtils.deepEquals(this.directoriesInspected, other.directoriesInspected)
   }
 
   override fun hashCode(): Int {
@@ -1564,10 +1599,18 @@ data class SourceOutcomeDto (
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.rejectedOrdinaryPhotos)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.identicalContentExtraCopies)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.invalidOrInaccessibleCount)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.survivingCopiesValidated)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.thumbnailArtifactsValidated)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.hiddenArtifactsValidated)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.identityDuplicatesSuppressed)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.activeMediaExcluded)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.filteredIrrelevantCount)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.locationsInaccessible)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.directoriesInspected)
     return result
   }
   override fun toString(): String {
-    return "SourceOutcomeDto(sessionId=$sessionId, sourceId=$sourceId, status=$status, candidatesEmitted=$candidatesEmitted, failureReason=$failureReason, detailCode=$detailCode, recordsInspected=$recordsInspected, verifiedDeletedCandidates=$verifiedDeletedCandidates, rejectedOrdinaryPhotos=$rejectedOrdinaryPhotos, identicalContentExtraCopies=$identicalContentExtraCopies, invalidOrInaccessibleCount=$invalidOrInaccessibleCount)"
+    return "SourceOutcomeDto(sessionId=$sessionId, sourceId=$sourceId, status=$status, candidatesEmitted=$candidatesEmitted, failureReason=$failureReason, detailCode=$detailCode, recordsInspected=$recordsInspected, verifiedDeletedCandidates=$verifiedDeletedCandidates, rejectedOrdinaryPhotos=$rejectedOrdinaryPhotos, identicalContentExtraCopies=$identicalContentExtraCopies, invalidOrInaccessibleCount=$invalidOrInaccessibleCount, survivingCopiesValidated=$survivingCopiesValidated, thumbnailArtifactsValidated=$thumbnailArtifactsValidated, hiddenArtifactsValidated=$hiddenArtifactsValidated, identityDuplicatesSuppressed=$identityDuplicatesSuppressed, activeMediaExcluded=$activeMediaExcluded, filteredIrrelevantCount=$filteredIrrelevantCount, locationsInaccessible=$locationsInaccessible, directoriesInspected=$directoriesInspected)"
   }
 }
 
@@ -1591,7 +1634,15 @@ data class ScanTerminatedDto (
    * Per-category published/verified-deleted counts (Phase 3A; categories
    * without an implemented engine are absent — they were not scanned).
    */
-  val categoryCounts: List<CategoryCountDto>
+  val categoryCounts: List<CategoryCountDto>,
+  val survivingCopiesValidated: Long,
+  val thumbnailArtifactsValidated: Long,
+  val hiddenArtifactsValidated: Long,
+  val identityDuplicatesSuppressed: Long,
+  val activeMediaExcluded: Long,
+  val filteredIrrelevantCount: Long,
+  val locationsInaccessible: Long,
+  val directoriesInspected: Long
 )
  {
   companion object {
@@ -1611,7 +1662,15 @@ data class ScanTerminatedDto (
       val restorationVerifiedCount = pigeonVar_list[12] as Long
       val restorationFailedCount = pigeonVar_list[13] as Long
       val categoryCounts = pigeonVar_list[14] as List<CategoryCountDto>
-      return ScanTerminatedDto(sessionId, state, totalCandidates, sources, failureReason, detailCode, recordsInspected, verifiedDeletedCandidates, rejectedOrdinaryPhotos, identicalContentExtraCopies, invalidOrInaccessibleCount, publishedCandidates, restorationVerifiedCount, restorationFailedCount, categoryCounts)
+      val survivingCopiesValidated = pigeonVar_list[15] as Long
+      val thumbnailArtifactsValidated = pigeonVar_list[16] as Long
+      val hiddenArtifactsValidated = pigeonVar_list[17] as Long
+      val identityDuplicatesSuppressed = pigeonVar_list[18] as Long
+      val activeMediaExcluded = pigeonVar_list[19] as Long
+      val filteredIrrelevantCount = pigeonVar_list[20] as Long
+      val locationsInaccessible = pigeonVar_list[21] as Long
+      val directoriesInspected = pigeonVar_list[22] as Long
+      return ScanTerminatedDto(sessionId, state, totalCandidates, sources, failureReason, detailCode, recordsInspected, verifiedDeletedCandidates, rejectedOrdinaryPhotos, identicalContentExtraCopies, invalidOrInaccessibleCount, publishedCandidates, restorationVerifiedCount, restorationFailedCount, categoryCounts, survivingCopiesValidated, thumbnailArtifactsValidated, hiddenArtifactsValidated, identityDuplicatesSuppressed, activeMediaExcluded, filteredIrrelevantCount, locationsInaccessible, directoriesInspected)
     }
   }
   fun toList(): List<Any?> {
@@ -1631,6 +1690,14 @@ data class ScanTerminatedDto (
       restorationVerifiedCount,
       restorationFailedCount,
       categoryCounts,
+      survivingCopiesValidated,
+      thumbnailArtifactsValidated,
+      hiddenArtifactsValidated,
+      identityDuplicatesSuppressed,
+      activeMediaExcluded,
+      filteredIrrelevantCount,
+      locationsInaccessible,
+      directoriesInspected,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1641,7 +1708,7 @@ data class ScanTerminatedDto (
       return true
     }
     val other = other as ScanTerminatedDto
-    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.state, other.state) && RecoveryApiPigeonUtils.deepEquals(this.totalCandidates, other.totalCandidates) && RecoveryApiPigeonUtils.deepEquals(this.sources, other.sources) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode) && RecoveryApiPigeonUtils.deepEquals(this.recordsInspected, other.recordsInspected) && RecoveryApiPigeonUtils.deepEquals(this.verifiedDeletedCandidates, other.verifiedDeletedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && RecoveryApiPigeonUtils.deepEquals(this.identicalContentExtraCopies, other.identicalContentExtraCopies) && RecoveryApiPigeonUtils.deepEquals(this.invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && RecoveryApiPigeonUtils.deepEquals(this.publishedCandidates, other.publishedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.restorationVerifiedCount, other.restorationVerifiedCount) && RecoveryApiPigeonUtils.deepEquals(this.restorationFailedCount, other.restorationFailedCount) && RecoveryApiPigeonUtils.deepEquals(this.categoryCounts, other.categoryCounts)
+    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.state, other.state) && RecoveryApiPigeonUtils.deepEquals(this.totalCandidates, other.totalCandidates) && RecoveryApiPigeonUtils.deepEquals(this.sources, other.sources) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode) && RecoveryApiPigeonUtils.deepEquals(this.recordsInspected, other.recordsInspected) && RecoveryApiPigeonUtils.deepEquals(this.verifiedDeletedCandidates, other.verifiedDeletedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && RecoveryApiPigeonUtils.deepEquals(this.identicalContentExtraCopies, other.identicalContentExtraCopies) && RecoveryApiPigeonUtils.deepEquals(this.invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && RecoveryApiPigeonUtils.deepEquals(this.publishedCandidates, other.publishedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.restorationVerifiedCount, other.restorationVerifiedCount) && RecoveryApiPigeonUtils.deepEquals(this.restorationFailedCount, other.restorationFailedCount) && RecoveryApiPigeonUtils.deepEquals(this.categoryCounts, other.categoryCounts) && RecoveryApiPigeonUtils.deepEquals(this.survivingCopiesValidated, other.survivingCopiesValidated) && RecoveryApiPigeonUtils.deepEquals(this.thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && RecoveryApiPigeonUtils.deepEquals(this.hiddenArtifactsValidated, other.hiddenArtifactsValidated) && RecoveryApiPigeonUtils.deepEquals(this.identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && RecoveryApiPigeonUtils.deepEquals(this.activeMediaExcluded, other.activeMediaExcluded) && RecoveryApiPigeonUtils.deepEquals(this.filteredIrrelevantCount, other.filteredIrrelevantCount) && RecoveryApiPigeonUtils.deepEquals(this.locationsInaccessible, other.locationsInaccessible) && RecoveryApiPigeonUtils.deepEquals(this.directoriesInspected, other.directoriesInspected)
   }
 
   override fun hashCode(): Int {
@@ -1661,10 +1728,18 @@ data class ScanTerminatedDto (
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.restorationVerifiedCount)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.restorationFailedCount)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.categoryCounts)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.survivingCopiesValidated)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.thumbnailArtifactsValidated)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.hiddenArtifactsValidated)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.identityDuplicatesSuppressed)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.activeMediaExcluded)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.filteredIrrelevantCount)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.locationsInaccessible)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.directoriesInspected)
     return result
   }
   override fun toString(): String {
-    return "ScanTerminatedDto(sessionId=$sessionId, state=$state, totalCandidates=$totalCandidates, sources=$sources, failureReason=$failureReason, detailCode=$detailCode, recordsInspected=$recordsInspected, verifiedDeletedCandidates=$verifiedDeletedCandidates, rejectedOrdinaryPhotos=$rejectedOrdinaryPhotos, identicalContentExtraCopies=$identicalContentExtraCopies, invalidOrInaccessibleCount=$invalidOrInaccessibleCount, publishedCandidates=$publishedCandidates, restorationVerifiedCount=$restorationVerifiedCount, restorationFailedCount=$restorationFailedCount, categoryCounts=$categoryCounts)"
+    return "ScanTerminatedDto(sessionId=$sessionId, state=$state, totalCandidates=$totalCandidates, sources=$sources, failureReason=$failureReason, detailCode=$detailCode, recordsInspected=$recordsInspected, verifiedDeletedCandidates=$verifiedDeletedCandidates, rejectedOrdinaryPhotos=$rejectedOrdinaryPhotos, identicalContentExtraCopies=$identicalContentExtraCopies, invalidOrInaccessibleCount=$invalidOrInaccessibleCount, publishedCandidates=$publishedCandidates, restorationVerifiedCount=$restorationVerifiedCount, restorationFailedCount=$restorationFailedCount, categoryCounts=$categoryCounts, survivingCopiesValidated=$survivingCopiesValidated, thumbnailArtifactsValidated=$thumbnailArtifactsValidated, hiddenArtifactsValidated=$hiddenArtifactsValidated, identityDuplicatesSuppressed=$identityDuplicatesSuppressed, activeMediaExcluded=$activeMediaExcluded, filteredIrrelevantCount=$filteredIrrelevantCount, locationsInaccessible=$locationsInaccessible, directoriesInspected=$directoriesInspected)"
   }
 }
 
@@ -1693,7 +1768,23 @@ data class DiagnosticsDto (
    * Per-category published/verified-deleted counts (Phase 3A; categories
    * without an implemented engine are absent — they were not scanned).
    */
-  val categoryCounts: List<CategoryCountDto>
+  val categoryCounts: List<CategoryCountDto>,
+  /** Valid E3 surviving copies published in this session. */
+  val survivingCopiesValidated: Long,
+  /** Valid E4 thumbnail-class artifacts published in this session. */
+  val thumbnailArtifactsValidated: Long,
+  /** Published artifacts from hidden/temp/extensionless locations. */
+  val hiddenArtifactsValidated: Long,
+  /** Same-item rediscoveries suppressed across planes/sources. */
+  val identityDuplicatesSuppressed: Long,
+  /** Files excluded as (or byte-matching) active gallery media. */
+  val activeMediaExcluded: Long,
+  /** Valid images filtered as icons/stickers/tiny assets. */
+  val filteredIrrelevantCount: Long,
+  /** Discovery locations that existed but could not be read. */
+  val locationsInaccessible: Long,
+  /** Directories descended by bounded walks. */
+  val directoriesInspected: Long
 )
  {
   companion object {
@@ -1717,7 +1808,15 @@ data class DiagnosticsDto (
       val restorationVerifiedCount = pigeonVar_list[16] as Long
       val restorationFailedCount = pigeonVar_list[17] as Long
       val categoryCounts = pigeonVar_list[18] as List<CategoryCountDto>
-      return DiagnosticsDto(sessionId, contractVersion, state, totalCandidates, progressEventsDropped, candidateBatchesDropped, elapsedMs, sources, failureReason, detailCode, recordsInspected, verifiedDeletedCandidates, rejectedOrdinaryPhotos, identicalContentExtraCopies, invalidOrInaccessibleCount, publishedCandidates, restorationVerifiedCount, restorationFailedCount, categoryCounts)
+      val survivingCopiesValidated = pigeonVar_list[19] as Long
+      val thumbnailArtifactsValidated = pigeonVar_list[20] as Long
+      val hiddenArtifactsValidated = pigeonVar_list[21] as Long
+      val identityDuplicatesSuppressed = pigeonVar_list[22] as Long
+      val activeMediaExcluded = pigeonVar_list[23] as Long
+      val filteredIrrelevantCount = pigeonVar_list[24] as Long
+      val locationsInaccessible = pigeonVar_list[25] as Long
+      val directoriesInspected = pigeonVar_list[26] as Long
+      return DiagnosticsDto(sessionId, contractVersion, state, totalCandidates, progressEventsDropped, candidateBatchesDropped, elapsedMs, sources, failureReason, detailCode, recordsInspected, verifiedDeletedCandidates, rejectedOrdinaryPhotos, identicalContentExtraCopies, invalidOrInaccessibleCount, publishedCandidates, restorationVerifiedCount, restorationFailedCount, categoryCounts, survivingCopiesValidated, thumbnailArtifactsValidated, hiddenArtifactsValidated, identityDuplicatesSuppressed, activeMediaExcluded, filteredIrrelevantCount, locationsInaccessible, directoriesInspected)
     }
   }
   fun toList(): List<Any?> {
@@ -1741,6 +1840,14 @@ data class DiagnosticsDto (
       restorationVerifiedCount,
       restorationFailedCount,
       categoryCounts,
+      survivingCopiesValidated,
+      thumbnailArtifactsValidated,
+      hiddenArtifactsValidated,
+      identityDuplicatesSuppressed,
+      activeMediaExcluded,
+      filteredIrrelevantCount,
+      locationsInaccessible,
+      directoriesInspected,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1751,7 +1858,7 @@ data class DiagnosticsDto (
       return true
     }
     val other = other as DiagnosticsDto
-    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.contractVersion, other.contractVersion) && RecoveryApiPigeonUtils.deepEquals(this.state, other.state) && RecoveryApiPigeonUtils.deepEquals(this.totalCandidates, other.totalCandidates) && RecoveryApiPigeonUtils.deepEquals(this.progressEventsDropped, other.progressEventsDropped) && RecoveryApiPigeonUtils.deepEquals(this.candidateBatchesDropped, other.candidateBatchesDropped) && RecoveryApiPigeonUtils.deepEquals(this.elapsedMs, other.elapsedMs) && RecoveryApiPigeonUtils.deepEquals(this.sources, other.sources) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode) && RecoveryApiPigeonUtils.deepEquals(this.recordsInspected, other.recordsInspected) && RecoveryApiPigeonUtils.deepEquals(this.verifiedDeletedCandidates, other.verifiedDeletedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && RecoveryApiPigeonUtils.deepEquals(this.identicalContentExtraCopies, other.identicalContentExtraCopies) && RecoveryApiPigeonUtils.deepEquals(this.invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && RecoveryApiPigeonUtils.deepEquals(this.publishedCandidates, other.publishedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.restorationVerifiedCount, other.restorationVerifiedCount) && RecoveryApiPigeonUtils.deepEquals(this.restorationFailedCount, other.restorationFailedCount) && RecoveryApiPigeonUtils.deepEquals(this.categoryCounts, other.categoryCounts)
+    return RecoveryApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && RecoveryApiPigeonUtils.deepEquals(this.contractVersion, other.contractVersion) && RecoveryApiPigeonUtils.deepEquals(this.state, other.state) && RecoveryApiPigeonUtils.deepEquals(this.totalCandidates, other.totalCandidates) && RecoveryApiPigeonUtils.deepEquals(this.progressEventsDropped, other.progressEventsDropped) && RecoveryApiPigeonUtils.deepEquals(this.candidateBatchesDropped, other.candidateBatchesDropped) && RecoveryApiPigeonUtils.deepEquals(this.elapsedMs, other.elapsedMs) && RecoveryApiPigeonUtils.deepEquals(this.sources, other.sources) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.detailCode, other.detailCode) && RecoveryApiPigeonUtils.deepEquals(this.recordsInspected, other.recordsInspected) && RecoveryApiPigeonUtils.deepEquals(this.verifiedDeletedCandidates, other.verifiedDeletedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && RecoveryApiPigeonUtils.deepEquals(this.identicalContentExtraCopies, other.identicalContentExtraCopies) && RecoveryApiPigeonUtils.deepEquals(this.invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && RecoveryApiPigeonUtils.deepEquals(this.publishedCandidates, other.publishedCandidates) && RecoveryApiPigeonUtils.deepEquals(this.restorationVerifiedCount, other.restorationVerifiedCount) && RecoveryApiPigeonUtils.deepEquals(this.restorationFailedCount, other.restorationFailedCount) && RecoveryApiPigeonUtils.deepEquals(this.categoryCounts, other.categoryCounts) && RecoveryApiPigeonUtils.deepEquals(this.survivingCopiesValidated, other.survivingCopiesValidated) && RecoveryApiPigeonUtils.deepEquals(this.thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && RecoveryApiPigeonUtils.deepEquals(this.hiddenArtifactsValidated, other.hiddenArtifactsValidated) && RecoveryApiPigeonUtils.deepEquals(this.identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && RecoveryApiPigeonUtils.deepEquals(this.activeMediaExcluded, other.activeMediaExcluded) && RecoveryApiPigeonUtils.deepEquals(this.filteredIrrelevantCount, other.filteredIrrelevantCount) && RecoveryApiPigeonUtils.deepEquals(this.locationsInaccessible, other.locationsInaccessible) && RecoveryApiPigeonUtils.deepEquals(this.directoriesInspected, other.directoriesInspected)
   }
 
   override fun hashCode(): Int {
@@ -1775,10 +1882,18 @@ data class DiagnosticsDto (
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.restorationVerifiedCount)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.restorationFailedCount)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.categoryCounts)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.survivingCopiesValidated)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.thumbnailArtifactsValidated)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.hiddenArtifactsValidated)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.identityDuplicatesSuppressed)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.activeMediaExcluded)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.filteredIrrelevantCount)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.locationsInaccessible)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.directoriesInspected)
     return result
   }
   override fun toString(): String {
-    return "DiagnosticsDto(sessionId=$sessionId, contractVersion=$contractVersion, state=$state, totalCandidates=$totalCandidates, progressEventsDropped=$progressEventsDropped, candidateBatchesDropped=$candidateBatchesDropped, elapsedMs=$elapsedMs, sources=$sources, failureReason=$failureReason, detailCode=$detailCode, recordsInspected=$recordsInspected, verifiedDeletedCandidates=$verifiedDeletedCandidates, rejectedOrdinaryPhotos=$rejectedOrdinaryPhotos, identicalContentExtraCopies=$identicalContentExtraCopies, invalidOrInaccessibleCount=$invalidOrInaccessibleCount, publishedCandidates=$publishedCandidates, restorationVerifiedCount=$restorationVerifiedCount, restorationFailedCount=$restorationFailedCount, categoryCounts=$categoryCounts)"
+    return "DiagnosticsDto(sessionId=$sessionId, contractVersion=$contractVersion, state=$state, totalCandidates=$totalCandidates, progressEventsDropped=$progressEventsDropped, candidateBatchesDropped=$candidateBatchesDropped, elapsedMs=$elapsedMs, sources=$sources, failureReason=$failureReason, detailCode=$detailCode, recordsInspected=$recordsInspected, verifiedDeletedCandidates=$verifiedDeletedCandidates, rejectedOrdinaryPhotos=$rejectedOrdinaryPhotos, identicalContentExtraCopies=$identicalContentExtraCopies, invalidOrInaccessibleCount=$invalidOrInaccessibleCount, publishedCandidates=$publishedCandidates, restorationVerifiedCount=$restorationVerifiedCount, restorationFailedCount=$restorationFailedCount, categoryCounts=$categoryCounts, survivingCopiesValidated=$survivingCopiesValidated, thumbnailArtifactsValidated=$thumbnailArtifactsValidated, hiddenArtifactsValidated=$hiddenArtifactsValidated, identityDuplicatesSuppressed=$identityDuplicatesSuppressed, activeMediaExcluded=$activeMediaExcluded, filteredIrrelevantCount=$filteredIrrelevantCount, locationsInaccessible=$locationsInaccessible, directoriesInspected=$directoriesInspected)"
   }
 }
 
