@@ -7,6 +7,7 @@
 // system itself is established now (lib/theme, lib/components).
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'features/diagnostics/diagnostics_screen.dart';

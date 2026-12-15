@@ -5,6 +5,7 @@
 // the navy background, navy navigation bar — matching the Android window
 // theme resources in res/values*/styles.xml so there is no colour flash
 // between process start and first frame.
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'design_tokens.dart';

@@ -6,6 +6,7 @@
 // surface. With no recovery engines registered yet (Phase 1), a scan
 // terminates immediately with an honest "under development" state; no fake
 // progress, results, or percentages are ever shown.
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../components/app_components.dart';

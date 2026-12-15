@@ -4,6 +4,7 @@
 // internal failure codes, per-source diagnostics, SAF grant URIs, and the
 // manual verification actions. All values are live engine state; nothing
 // is fabricated or hard-coded.
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../components/app_components.dart';
