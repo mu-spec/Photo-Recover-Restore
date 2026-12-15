@@ -113,3 +113,124 @@ Base `6d3ef5b` and this Phase 6 commit are **local only**. Push was not possible
 ## 16. Execution verification deferred — explicit confirmation
 
 Confirmed: **no** Flutter/Dart analysis, Flutter tests, Kotlin tests, Gradle compilation, APK/AAB builds, emulator runs, physical-device testing, CI or benchmarks were executed during Phase 6. The only tool execution was Pigeon code generation from the updated schema (explicitly permitted) and read-only source inspection. All Phase 6 functionality is source-implemented and test-prepared only; compilation success is **not** claimed. Phase 7 has not begun.
+
+---
+
+# Addendum — Phase 6 Final Targeted Integrity Corrections (owner-directed)
+
+The owner conditionally accepted Phase 6 and required the following
+targeted integrity corrections before Phase 7. They are implemented
+in a separate commit on top of `0059cbc72930f37153dc58360fdc00dc627fef7b`
+(see §15 for the correction commit hash, recorded after commit).
+Bridge contract remains **v9**; no bridge, dependency, architecture,
+or configuration changes were made. Phase 1–5A engines are preserved.
+
+## C1. Source-bound publication authority (gate v2)
+
+`PublicationGate.evaluate` now takes a `PublicationContext`
+(session, emitting source, registered source IDs, permitted scan
+categories, restoration-handler registry). A candidate publishes only
+when: session matches; candidate source == registered emitting
+source; category ∈ scan scope (`ScanScope.includes`); E1 only from
+`{mediastore_trash, mediastore_trash_documents}`; E2 from nobody;
+tier/class coherence; locator-kind coherence (content:// vs `/` vs
+host locator); hash coherence (VERIFIED⇒SHA-256, DEFERRED⇒no stored
+hash, MISMATCH⇒stale); stated MIME == canonical MIME of validated
+format; positive size; VALID⇒(photos: measured dimensions;
+UNKNOWN-format: hash or computed evidence). §7 tightening:
+VALID+encrypted is rejected outright. Eligibility is handler-bound:
+only non-encrypted VERIFIED_DELETED + E1 from a registered handler
+source (`{mediastore_trash}`) may stay ELIGIBLE — everything else is
+demoted to INELIGIBLE (never upgraded). Coordinator builds the
+context from the actual emitting descriptor + request scope.
+
+## C2. Files-trash independent evidence (MediaStoreFilesTrashSource)
+
+`IS_TRASHED` is now projected and each row's own value must be
+exactly 1 (`isGenuinelyTrashedValue`) before any content I/O, and
+rows expired per DATE_EXPIRES are rejected pre-publication — the
+same discipline as `MediaStoreTrashSource`. A provider that cannot
+expose the column fails the probe honestly (CONDITIONAL), never
+publishes on selection alone. Discovery-only status unchanged
+(INELIGIBLE, no restore handler).
+
+## C3. Backup provenance compounding (WalkLogic/FileWalkEngine)
+
+Folder-name evidence alone no longer publishes: the BACKUP_SHARED
+publication exception now requires (a) whole-token backup/migration
+segment match (`backup`, `backups`, `migration`, `backup<digits>` —
+substring-only names like `notbackup` match nothing) AND (b) a
+proven-complete active index covering the file's volume
+(`index.complete && volumeId ∈ coveredVolumeIds`). Otherwise the
+file is an ordinary file and stays rejected. Legitimate backup
+recovery is preserved where active-library coverage is proven.
+
+## C4. Honest PDF page counts (DocumentValidation)
+
+The full-scan maximum-`/Count` heuristic is deleted. Page counts are
+established only through the file's own cross-reference chain:
+last trailer `/Root` → catalog `/Pages` ref → that object's written
+`/Count` (latest-revision `/Prev` sections win; object offsets must
+land on the object's own `N G obj` header). Xref-stream PDFs, absent
+trailers, broken links, or implausible counts report `null`.
+Reads are a few bounded ranges — no full-document scan.
+
+## C5. ImageDecoder exact-range isolation
+
+Fixed argument order: `ImageDecoder.createSource(contentResolver,
+uri)` (was reversed). API-28 guard and 32 MiB bounded fallback
+unchanged; file-path overloads audited correct. Embedded carving
+passes `streamingSource = null` explicitly: the segment prober only
+ever sees the bounded segment opener, never a whole-host source.
+
+## C6. Mandatory ZIP package parts (DocumentValidation/ArchiveValidation audit)
+
+Every `entryNamed()` consumer audited. Document package validation
+now resolves each mandatory part individually (OOXML:
+`[Content_Types].xml` + main part; ODF: `mimetype` +
+`META-INF/manifest.xml`): missing or duplicated (ambiguous) ⇒
+rejected — the `listOfNotNull` silent-omission path is gone.
+Optional-manifest CRC verification remains best-effort. Preview
+generator already fails closed (metadata-only). `entryNamed` itself
+is `singleOrNull` fail-closed; `duplicateNameCount` exposed.
+
+## C7. Encrypted records truthfulness
+
+Encrypted structures are never presented as validated/decoded/
+restorable: `DocumentContentValidator.valid()` now emits
+UNSUPPORTED_FORMAT (with genuine format identity) whenever
+encrypted; Files-trash and walk document lanes publish identified
+encrypted records honestly (UNSUPPORTED_FORMAT + encrypted,
+restore-ineligible, no content preview); the media-trash source
+excludes unreadable encrypted content at its own gate
+(REJECT_INVALID_CONTENT); the publication gate additionally rejects
+any VALID+encrypted claim from any source.
+
+## C8. Prepared regression tests (NOT EXECUTED)
+
+New/updated: PublicationGateTest (coherent E1 from a walk source,
+E2 from every source, source-identity mismatch, unregistered
+emitter, scope violation, locator-kind mismatch, dimension-less
+VALID photo, hash/format-less VALID, Files-trash handler-less
+ineligibility, VALID+encrypted rejection + honest encrypted form);
+WalkPhase5Test (token tightening, incomplete-index backup
+rejection, complete-index harness default, decision-level §3);
+DocumentValidationTest (root-vs-subtree /Count, missing /Root ⇒
+null, xref-stream ⇒ null, encrypted⇒UNSUPPORTED, duplicate main
+part rejected via hand-built raw ZIP, missing mandatory parts,
+ambiguous-name resolution); MediaStoreFilesTrashLogicTest (only
+IS_TRASHED==1 is evidence). All prior tests preserved (one PDF
+test renamed/re-commented for the xref-chain mechanism; encrypted
+PDF assertion strengthened to require UNSUPPORTED_FORMAT).
+No tests were executed, per workflow v1.4.
+
+## C9. Synchronization status
+
+Phase 6 base `6d3ef5b3249d5d27e7757f00178beef66f04b2c6`; Phase 6
+commit `0059cbc72930f37153dc58360fdc00dc627fef7b`; accumulated
+commits remain local (remote `main` still `9cce639`) because secure
+GitHub push authorization is unavailable in this environment
+(`fatal: could not read Username for 'https://github.com'`).
+Credentials were not requested. This correction commit is separate
+and local; its hash is reported to the owner in the completion
+message. Phase 7 (and Phase 8 restoration) not started.

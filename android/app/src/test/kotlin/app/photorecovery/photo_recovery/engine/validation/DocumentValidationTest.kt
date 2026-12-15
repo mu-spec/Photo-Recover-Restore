@@ -4,6 +4,7 @@ import app.photorecovery.photo_recovery.engine.model.FileFormat
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -38,7 +39,7 @@ class DocumentValidationTest {
         )
 
     /** Minimal structurally-valid PDF (header + xref table + trailer). */
-    private fun pdfBytes(pages: Int = 3, encrypted: Boolean = false): ByteArray {
+    private fun pdfBytes(pages: Int = 3, encrypted: Boolean = false, omitRoot: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()
         val objects = mutableListOf<Pair<Int, ByteArray>>()
         fun obj(body: String) { objects += (0 to body.toByteArray(Charsets.US_ASCII)) }
@@ -68,7 +69,10 @@ class DocumentValidationTest {
             sb.append("${p.toString().padStart(10, '0')} 00000 n \n")
             p += "${idx + 1} 0 obj\n".length + body.size + 8
         }
-        if (encrypted) sb.append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R /Encrypt 5 0 R >>\n")
+        sb.append("trailer\n<< /Size ${objects.size + 1}")
+        if (!omitRoot) sb.append(" /Root 1 0 R")
+        if (encrypted) sb.append(" /Encrypt 5 0 R")
+        sb.append(" >>\n")
         sb.append("startxref\n$xrefPos\n%%EOF\n")
         out.write(sb.toString().toByteArray(Charsets.US_ASCII))
         return out.toByteArray()
@@ -137,10 +141,168 @@ class DocumentValidationTest {
         val r = validator(pdfBytes(encrypted = true)).validate(locator)
         assertTrue("encrypted PDF must be flagged: $r", r.encrypted)
         assertEquals(FileFormat.PDF, r.fileFormat)
-        // An encrypted file is never presented as a plain valid doc.
-        assertTrue(
-            r.status == ValidationStatus.UNSUPPORTED_FORMAT || r.status == ValidationStatus.VALID,
+        // §7: an encrypted file is identified but NEVER presented as
+        // content-validated — status must be UNSUPPORTED_FORMAT and
+        // the validation verdict must not pass.
+        assertEquals(ValidationStatus.UNSUPPORTED_FORMAT, r.status)
+        assertFalse(r.isValid)
+    }
+
+    // -- §4 xref-chain page counts --------------------------------------------
+
+    @Test
+    fun pdfPageCountFollowsRootPagesNotSubtreeMaximum() {
+        // Root /Pages declares /Count 2; a subtree node declares 999.
+        // The proven root count (2) is reported — never a token maximum.
+        val r = validator(pdfWithSubtreeCounts()).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(2, r.pageCount)
+    }
+
+    @Test
+    fun pdfWithoutTrailerRootReportsNullPageCount() {
+        val r = validator(pdfBytes(pages = 4, omitRoot = true)).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(null, r.pageCount)
+    }
+
+    @Test
+    fun pdfXrefStreamReportsNullPageCount() {
+        // Xref-stream PDFs have no classic trailer to follow (§4):
+        // the count is honestly null, never estimated. (The stream
+        // bytes here are placeholders — they are never parsed.)
+        val head = "%PDF-1.5\n" +
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+            "2 0 obj\n<< /Type /Pages /Kids [] /Count 7 >>\nendobj\n"
+        val xrefObjAt = head.length
+        val bytes = (head +
+            "9 0 obj\n<< /Type /XRef /Size 13 /Root 1 0 R /W [1 4 2] /Length 4 >>\n" +
+            "stream\nXXXX\nendstream\nendobj\n" +
+            "startxref\n$xrefObjAt\n%%EOF\n").toByteArray(Charsets.US_ASCII)
+        val r = validator(bytes).validate(locator)
+        assertEquals(ValidationStatus.VALID, r.status)
+        assertEquals(FileFormat.PDF, r.fileFormat)
+        assertEquals(null, r.pageCount)
+    }
+
+    /** PDF whose root /Pages /Count (2) disagrees with a subtree /Count (999). */
+    private fun pdfWithSubtreeCounts(): ByteArray {
+        val bodies = listOf(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 2 >>",
+            "<< /Type /Pages /Parent 2 0 R /Kids [4 0 R] /Count 999 >>",
+            "<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] >>",
         )
+        val out = ByteArrayOutputStream()
+        out.write("%PDF-1.4\n".toByteArray(Charsets.US_ASCII))
+        var pos = 9
+        val offsets = mutableListOf<Int>()
+        bodies.forEachIndexed { idx, body ->
+            offsets += pos
+            val header = "${idx + 1} 0 obj\n".toByteArray(Charsets.US_ASCII)
+            val bodyBytes = body.toByteArray(Charsets.US_ASCII)
+            out.write(header); out.write(bodyBytes)
+            out.write("\nendobj\n".toByteArray(Charsets.US_ASCII))
+            pos += header.size + bodyBytes.size + 8
+        }
+        val xrefPos = pos
+        val sb = StringBuilder("xref\n0 ${bodies.size + 1}\n")
+        sb.append("0000000000 65535 f \n")
+        offsets.forEach { sb.append("${it.toString().padStart(10, '0')} 00000 n \n") }
+        sb.append("trailer\n<< /Size ${bodies.size + 1} /Root 1 0 R >>\n")
+        sb.append("startxref\n$xrefPos\n%%EOF\n")
+        out.write(sb.toString().toByteArray(Charsets.US_ASCII))
+        return out.toByteArray()
+    }
+
+    // -- §6 mandatory package parts ---------------------------------------------
+
+    @Test
+    fun docxWithDuplicateMainPartIsRejected() {
+        val bytes = rawZipBytes(listOf(
+            "[Content_Types].xml" to "<Types/>".toByteArray(),
+            "word/document.xml" to "<doc>one</doc>".toByteArray(),
+            "word/document.xml" to "<doc>two</doc>".toByteArray(),
+        ))
+        val r = validator(bytes).validate(locator)
+        assertFalse("ambiguous main part must reject: $r", r.isValid)
+        assertTrue(r.status != ValidationStatus.VALID)
+    }
+
+    @Test
+    fun docxMissingMainPartIsNotValidDocument() {
+        val bytes = zipBytes(mapOf(
+            "[Content_Types].xml" to "<Types/>".toByteArray(),
+            "word/styles.xml" to "<styles/>".toByteArray(),
+        ))
+        val r = validator(bytes).validate(locator)
+        assertFalse(r.isValid)
+        assertEquals(FileFormat.UNKNOWN, r.fileFormat)
+    }
+
+    @Test
+    fun odtMissingManifestIsNotValidDocument() {
+        val bytes = zipBytes(mapOf(
+            "mimetype" to "application/vnd.oasis.opendocument.text".toByteArray(),
+            "content.xml" to "<office/>".toByteArray(),
+        ), stored = true)
+        val r = validator(bytes).validate(locator)
+        assertFalse(r.isValid)
+    }
+
+    @Test
+    fun ambiguousEntryNameResolvesToNothing() {
+        fun entry(name: String) = ZipEntryInfo(
+            name = name, method = 0, flags = 0, crc32 = 0L,
+            compressedSize = 1L, uncompressedSize = 1L, localHeaderOffset = 0L,
+        )
+        val info = ZipPackageInfo(
+            entries = listOf(entry("a.txt"), entry("a.txt"), entry("b.txt")),
+            zip64 = false,
+        )
+        assertEquals(1, info.duplicateNameCount)
+        assertEquals(null, info.entryNamed("a.txt"))
+        assertNotNull(info.entryNamed("b.txt"))
+        assertEquals(null, info.entryNamed("missing.txt"))
+    }
+
+    /**
+     * Minimal stored-entry ZIP built by hand (ZipOutputStream refuses
+     * duplicate names, which this fixture exists to produce).
+     */
+    private fun rawZipBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        val central = ByteArrayOutputStream()
+        fun u16(buf: ByteArrayOutputStream, v: Int) {
+            buf.write(v and 0xFF); buf.write((v shr 8) and 0xFF)
+        }
+        fun u32(buf: ByteArrayOutputStream, v: Long) {
+            buf.write((v and 0xFF).toInt()); buf.write(((v shr 8) and 0xFF).toInt())
+            buf.write(((v shr 16) and 0xFF).toInt()); buf.write(((v shr 24) and 0xFF).toInt())
+        }
+        for ((name, data) in entries) {
+            val nameBytes = name.toByteArray(Charsets.UTF_8)
+            val crc = CRC32().apply { update(data) }.value
+            val offset = out.size().toLong()
+            u32(out, 0x04034b50L); u16(out, 20); u16(out, 0); u16(out, 0)
+            u16(out, 0); u16(out, 0)
+            u32(out, crc); u32(out, data.size.toLong()); u32(out, data.size.toLong())
+            u16(out, nameBytes.size); u16(out, 0)
+            out.write(nameBytes); out.write(data)
+            u32(central, 0x02014b50L); u16(central, 20); u16(central, 20)
+            u16(central, 0); u16(central, 0); u16(central, 0); u16(central, 0)
+            u32(central, crc); u32(central, data.size.toLong()); u32(central, data.size.toLong())
+            u16(central, nameBytes.size); u16(central, 0); u16(central, 0)
+            u16(central, 0); u16(central, 0); u32(central, 0L); u32(central, offset)
+            central.write(nameBytes)
+        }
+        val cdOffset = out.size().toLong()
+        val cdSize = central.size().toLong()
+        out.write(central.toByteArray())
+        u32(out, 0x06054b50L); u16(out, 0); u16(out, 0)
+        u16(out, entries.size); u16(out, entries.size)
+        u32(out, cdSize); u32(out, cdOffset); u16(out, 0)
+        return out.toByteArray()
     }
 
     // -- OOXML / ODF packages (ZIP containers) --------------------------------
@@ -360,17 +522,18 @@ class DocumentValidationTest {
         val sb = StringBuilder("xref\n0 ${objects.size + 1}\n")
         sb.append("0000000000 65535 f \n")
         offsets.forEach { sb.append("${it.toString().padStart(10, '0')} 00000 n \n") }
-        sb.append("trailer\n<< /Size ${objects.size + 1} >>\n")
+        sb.append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R >>\n")
         sb.append("startxref\n$xrefPos\n%%EOF\n")
         out.write(sb.toString().toByteArray(Charsets.US_ASCII))
         return out.toByteArray()
     }
 
     @Test
-    fun pdfPageCountMeasuredOverCompleteScan() {
+    fun pdfPageCountFollowsXrefChainBeyondCaptureWindows() {
         // The written /Count is beyond every capture window: a partial
-        // inference would report null (or worse, a subtree count). The
-        // complete bounded scan measures the root total exactly.
+        // inference would report null (or worse, a subtree count).
+        // The xref chain (trailer /Root -> catalog /Pages) reaches the
+        // root Pages object directly and measures its total exactly.
         val r = validator(pdfWithPaddedPages(pages = 7)).validate(locator)
         assertEquals(ValidationStatus.VALID, r.status)
         assertEquals(7, r.pageCount)

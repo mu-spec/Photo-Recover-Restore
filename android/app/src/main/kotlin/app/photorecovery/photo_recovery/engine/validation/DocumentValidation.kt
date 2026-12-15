@@ -86,7 +86,14 @@ class DocumentContentValidator(
             pageCount: Int? = null,
             encrypted: Boolean = false,
         ) = ContentValidationResult(
-            status = ValidationStatus.VALID,
+            // §7: an identified-but-encrypted structure is unreadable,
+            // never "content-validated". Encrypted results carry
+            // UNSUPPORTED_FORMAT with the genuine format identity.
+            status = if (encrypted) {
+                ValidationStatus.UNSUPPORTED_FORMAT
+            } else {
+                ValidationStatus.VALID
+            },
             fileFormat = format,
             mimeType = FileFormatRegistry.mimeTypeOf(format),
             sizeBytes = sizeBytes,
@@ -159,80 +166,158 @@ class DocumentContentValidator(
 
         val encrypted = tailText.contains("/Encrypt")
 
-        // Page count (§10): the explicit /Count written beside a
-        // /Type/Pages node, measured over a complete bounded streaming
-        // scan of the file — never inferred from head/tail windows,
-        // which can miss the root Pages node or mistake a subtree
-        // count for the total. Incomplete scans report null honestly.
-        val pageCount = pageCountFromStream(locatorUri, sizeBytes)
+        // Page count (§4 corrections): established through the
+        // file's own cross-reference chain — last trailer /Root →
+        // catalog /Pages → that object's written /Count. A heuristic
+        // maximum over scanned /Count tokens is NOT a proven root
+        // count and is never presented as one; any broken link
+        // (xref streams, compressed object streams, absent trailer)
+        // honestly reports null.
+        val pageCount = if (isXrefTable) {
+            pageCountFromXref(locatorUri, offset, tailText)
+        } else {
+            null
+        }
 
         return valid(FileFormat.PDF, pageCount, encrypted)
     }
 
     /**
-     * Genuine page count from actual bytes (§10): streams the whole
-     * file in bounded chunks (never held in memory), finds the written
-     * `/Count` beside every `/Type/Pages` dictionary, and returns the
-     * maximum — the root Pages node's total in a complete page tree.
-     * Returns null when the file cannot be scanned completely within
-     * [MAX_PAGE_SCAN_BYTES]: a partial or estimated count is never
-     * presented as exact. (Compressed object streams hide their
-     * dictionaries; such files honestly report null.)
+     * Page count established through the cross-reference chain (§4):
+     * last trailer's /Root → catalog object's /Pages reference → that
+     * object's written /Count. Latest-revision sections win via the
+     * /Prev chain (incremental updates). Any missing link — absent
+     * trailer, unfetchable objects, generation/header mismatch,
+     * absent or implausible count — yields null. Reads are a handful
+     * of bounded ranges; no full-document scan is performed.
      */
-    private fun pageCountFromStream(locatorUri: String, sizeBytes: Long): Int? {
-        if (sizeBytes > MAX_PAGE_SCAN_BYTES) return null
-        var best: Int? = null
-        val buffer = ByteArray(64 * 1024)
-        var totalRead = 0L
-        var carry = ""
-        try {
-            val input = opener.open(locatorUri) ?: return null
-            input.use { stream ->
-                while (true) {
-                    val read = stream.read(buffer)
-                    if (read < 0) break
-                    totalRead += read
-                    if (totalRead > MAX_PAGE_SCAN_BYTES) return null
-                    val chunk = carry + String(buffer, 0, read, Charsets.ISO_8859_1)
-                    var from = 0
-                    while (true) {
-                        val pagesAt = chunk.indexOf("/Pages", from)
-                        if (pagesAt < 0) break
-                        from = pagesAt + "/Pages".length
-                        // Require a neighbouring /Type token: whitespace
-                        // between PDF name tokens is legal, so both
-                        // "/Type/Pages" and "/Type /Pages" qualify. The
-                        // root total is the maximum /Count over the
-                        // complete scan, so a subtree pairing can never
-                        // inflate the result past the root count.
-                        val beforeStart = maxOf(0, pagesAt - 16)
-                        if (!chunk.substring(beforeStart, pagesAt)
-                            .contains("/Type")
-                        ) {
-                            continue
-                        }
-                        val windowEnd = minOf(chunk.length, pagesAt + 1024)
-                        val window = chunk.substring(pagesAt, windowEnd)
-                        val countAt = window.indexOf("/Count")
-                        if (countAt >= 0) {
-                            val parsed =
-                                parseLongAfter(window, countAt + "/Count".length)
-                            if (parsed != null && parsed in 1..1_000_000) {
-                                val candidate = parsed.toInt()
-                                if (best == null || candidate > best) best = candidate
-                            }
+    private fun pageCountFromXref(
+        locatorUri: String,
+        startxrefOffset: Long,
+        tailText: String,
+    ): Int? {
+        val trailerAt = tailText.lastIndexOf("trailer")
+        if (trailerAt < 0) return null
+        val trailerWindow = tailText.substring(
+            trailerAt, minOf(tailText.length, trailerAt + 8192),
+        )
+        val rootRef = parseReferenceAfter(trailerWindow, "/Root") ?: return null
+
+        // Object offsets from the xref chain: newest section first;
+        // /Prev sections only fill gaps (incremental updates).
+        val entries = HashMap<Int, Long>()
+        var sectionOffset: Long? = startxrefOffset
+        var sections = 0
+        while (sectionOffset != null && sections < MAX_XREF_SECTIONS) {
+            sections++
+            val chunk = BoundedStreamReader.captureRange(
+                opener, locatorUri, sectionOffset, MAX_XREF_TABLE_BYTES,
+            ) ?: return null
+            sectionOffset = parseXrefSection(
+                String(chunk, Charsets.ISO_8859_1), entries,
+            )
+        }
+        if (entries.isEmpty()) return null
+
+        fun objectDictionary(ref: Pair<Int, Int>): String? {
+            val objectOffset = entries[ref.first] ?: return null
+            val raw = BoundedStreamReader.captureRange(
+                opener, locatorUri, objectOffset, MAX_PDF_OBJECT_BYTES,
+            ) ?: return null
+            val text = String(raw, Charsets.ISO_8859_1)
+            // The xref offset must land on this object's own header.
+            if (!text.startsWith("${ref.first} ${ref.second} obj")) return null
+            val dictStart = text.indexOf("<<")
+            if (dictStart < 0) return null
+            val dictEnd = text.indexOf(">>", dictStart)
+            if (dictEnd < 0) return null
+            return text.substring(dictStart, dictEnd + 2)
+        }
+
+        val catalog = objectDictionary(rootRef) ?: return null
+        val pagesRef = parseReferenceAfter(catalog, "/Pages") ?: return null
+        val pages = objectDictionary(pagesRef) ?: return null
+        val typeAt = pages.indexOf("/Type")
+        if (typeAt < 0) return null
+        if (!pages.substring(typeAt + 5).trimStart().startsWith("/Pages")) return null
+        val countAt = pages.indexOf("/Count")
+        if (countAt < 0) return null
+        val count = parseLongAfter(pages, countAt + "/Count".length) ?: return null
+        return count.takeIf { it in 1..1_000_000L }?.toInt()
+    }
+
+    /** Parses an indirect reference `N G R` written after [key]. */
+    private fun parseReferenceAfter(text: String, key: String): Pair<Int, Int>? {
+        val at = text.indexOf(key)
+        if (at < 0) return null
+        var i = at + key.length
+        fun nextLong(): Long? {
+            while (i < text.length && text[i].isWhitespace()) i++
+            var value = 0L
+            var digits = 0
+            while (i < text.length && text[i].isDigit()) {
+                value = value * 10 + (text[i] - '0')
+                i++
+                digits++
+                if (value > 100_000_000L) return null
+            }
+            return if (digits == 0) null else value
+        }
+        val obj = nextLong() ?: return null
+        val gen = nextLong() ?: return null
+        while (i < text.length && text[i].isWhitespace()) i++
+        if (i >= text.length || text[i] != 'R') return null
+        return obj.toInt() to gen.toInt()
+    }
+
+    /**
+     * Parses one classic xref table section into [entries] (existing
+     * newest-revision entries win) and returns its trailer /Prev
+     * offset, if any.
+     */
+    private fun parseXrefSection(
+        text: String,
+        entries: MutableMap<Int, Long>,
+    ): Long? {
+        val lines = text.split("\n")
+        var i = 0
+        while (i < lines.size && lines[i].trim() != "xref") i++
+        if (i >= lines.size) return null
+        i++
+        var prev: Long? = null
+        while (i < lines.size) {
+            val header = lines[i].trim()
+            i++
+            if (header.startsWith("trailer")) {
+                val region = lines.subList(i - 1, lines.size).joinToString("\n")
+                val prevAt = region.indexOf("/Prev")
+                prev = if (prevAt >= 0) {
+                    parseLongAfter(region, prevAt + "/Prev".length)
+                } else {
+                    null
+                }
+                break
+            }
+            val parts = header.split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (parts.size != 2) return prev
+            val first = parts[0].toIntOrNull() ?: return prev
+            val count = parts[1].toIntOrNull() ?: return prev
+            if (count < 0 || count > 10_000_000) return prev
+            repeat(count) { k ->
+                if (i < lines.size) {
+                    val entry = lines[i].trimEnd('\r')
+                    i++
+                    // "%010d %05d n/f ..." — type flag at index 17.
+                    if (entry.length > 17 && entry[17] == 'n') {
+                        val off = entry.substring(0, 10).toLongOrNull()
+                        if (off != null && first + k !in entries) {
+                            entries[first + k] = off
                         }
                     }
-                    // Overlap tail so tokens split across chunks are
-                    // still found; max semantics make re-seeing a
-                    // token harmless.
-                    carry = chunk.takeLast(2048)
                 }
             }
-        } catch (e: Exception) {
-            return null
         }
-        return best
+        return prev
     }
 
     private fun parseLongAfter(text: String, fromIndex: Int): Long? {
@@ -320,17 +405,33 @@ class DocumentContentValidator(
         }
         // CRC-verify the package-declaring parts (bounded reads). A
         // corrupt declared part means a corrupt package — never a pass.
+        // §6: mandatory parts resolve individually — a missing or
+        // duplicated (ambiguous) mandatory part is a genuine rejection,
+        // never silently filtered away by listOfNotNull.
         val mainPartName = when (kind) {
             ZipPackageKind.DOCX -> "word/document.xml"
             ZipPackageKind.XLSX -> "xl/workbook.xml"
             ZipPackageKind.PPTX -> "ppt/presentation.xml"
             else -> null
         }
-        val partsToVerify = listOfNotNull(
-            info.entryNamed("[Content_Types].xml"),
-            info.entryNamed("META-INF/manifest.xml"),
-            mainPartName?.let { info.entryNamed(it) },
-        )
+        val requiredPartNames: List<String> = when (kind) {
+            ZipPackageKind.DOCX, ZipPackageKind.XLSX, ZipPackageKind.PPTX ->
+                listOfNotNull("[Content_Types].xml", mainPartName)
+            ZipPackageKind.ODT, ZipPackageKind.ODS, ZipPackageKind.ODP ->
+                listOf("mimetype", "META-INF/manifest.xml")
+            ZipPackageKind.PLAIN_ZIP -> emptyList() // unreachable (returned above)
+        }
+        val partsToVerify = mutableListOf<ZipEntryInfo>()
+        for (name in requiredPartNames) {
+            partsToVerify += info.entryNamed(name)
+                ?: return invalid(FailureReason.INVALID_IMAGE)
+        }
+        // OOXML packages may also carry a manifest: verify it too when
+        // unambiguously present. (Optional part — ambiguity only loses
+        // this extra verification, never admits the package on it.)
+        if (mainPartName != null) {
+            info.entryNamed("META-INF/manifest.xml")?.let { partsToVerify += it }
+        }
         for (part in partsToVerify) {
             reader.readEntryBytes(locatorUri, part, MAX_PACKAGE_PART_BYTES, retain = false)
                 ?: return invalid(FailureReason.INVALID_IMAGE)
@@ -469,8 +570,10 @@ class DocumentContentValidator(
         val XREF_OBJECT_HEADER = Regex("""^\d+ \d+ obj$""")
         const val PDF_TAIL_BYTES = 256 * 1024
         const val MAX_PACKAGE_PART_BYTES = 16L * 1024L * 1024L
-        /** Hard cap on bytes read while measuring a PDF page count. */
-        const val MAX_PAGE_SCAN_BYTES = 256L * 1024L * 1024L
+        /** Bounds for xref-chain page-count reads (a few KB in practice). */
+        const val MAX_XREF_TABLE_BYTES = 1024 * 1024
+        const val MAX_PDF_OBJECT_BYTES = 256 * 1024
+        const val MAX_XREF_SECTIONS = 16
     }
 }
 

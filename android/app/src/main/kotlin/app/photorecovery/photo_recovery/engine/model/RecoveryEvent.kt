@@ -116,7 +116,7 @@ data class ScanTerminatedEvent(
     // ever double-counted across layers.
     /** Emitted candidates rejected by the centralized publication gate. */
     val publicationGateRejections: Int = 0,
-    /** Gate rejections: evidence/class/hash/format fields incoherent. */
+    /** Gate rejections: unauthorized/unbound source or scope, or evidence/class/hash/format incoherence. */
     val insufficientProvenanceRejections: Int = 0,
     /** Gate rejections: stale identity (session mismatch or hash mismatch). */
     val staleCandidateRejections: Int = 0,
@@ -216,7 +216,7 @@ data class SourceOutcome(
     // ever double-counted across layers.
     /** Emitted candidates rejected by the centralized publication gate. */
     val publicationGateRejections: Int = 0,
-    /** Gate rejections: evidence/class/hash/format fields incoherent. */
+    /** Gate rejections: unauthorized/unbound source or scope, or evidence/class/hash/format incoherence. */
     val insufficientProvenanceRejections: Int = 0,
     /** Gate rejections: stale identity (session mismatch or hash mismatch). */
     val staleCandidateRejections: Int = 0,
@@ -305,7 +305,7 @@ data class RecoveryDiagnostics(
     // ever double-counted across layers.
     /** Emitted candidates rejected by the centralized publication gate. */
     val publicationGateRejections: Int = 0,
-    /** Gate rejections: evidence/class/hash/format fields incoherent. */
+    /** Gate rejections: unauthorized/unbound source or scope, or evidence/class/hash/format incoherence. */
     val insufficientProvenanceRejections: Int = 0,
     /** Gate rejections: stale identity (session mismatch or hash mismatch). */
     val staleCandidateRejections: Int = 0,

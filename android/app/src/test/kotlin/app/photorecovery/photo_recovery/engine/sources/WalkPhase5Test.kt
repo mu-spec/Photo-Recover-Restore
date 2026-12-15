@@ -125,7 +125,12 @@ class WalkPhase5Test {
             photo: CandidateContentValidator? = null,
             video: ContentValidator? = null,
             audio: ContentValidator? = null,
-            index: ActiveMediaIndex = ActiveMediaIndex(),
+            // §3: backup-provenance publication requires proven-complete
+            // index coverage; the harness default models a complete index.
+            index: ActiveMediaIndex = ActiveMediaIndex(
+                complete = true,
+                coveredVolumeIds = setOf("primary", "sd1"),
+            ),
         ) = WalkFileProcessor(
             sourceKind = WalkSourceKind.HIDDEN_SURVIVORS,
             sourceId = "test-source",
@@ -387,11 +392,40 @@ class WalkPhase5Test {
             SourceDomain.CACHE_THUMBNAILS,
             WalkDomainClassifier.classifySegments(listOf("backup", ".thumbnails"), false),
         )
+        // §3: a segment merely containing the substring establishes
+        // nothing; whole-token backup segments still qualify.
+        assertEquals(
+            SourceDomain.UNKNOWN_SOURCE,
+            WalkDomainClassifier.classifySegments(listOf("notbackup"), false),
+        )
+        assertEquals(
+            SourceDomain.BACKUP_SHARED,
+            WalkDomainClassifier.classifySegments(listOf("my-backup-photos"), false),
+        )
+    }
+
+    @Test
+    fun backupFolderFileRejectedWhenActiveIndexIncomplete() {
+        // §3: folder name alone + incomplete index = ordinary file.
+        val file = tempFile("IMG_2023.jpg", jpegBytes())
+        val harness = Harness()
+        harness.process(
+            harness.processor(
+                photo = FakePhotoValidator(mapOf(file.absolutePath to validPhoto(file.length()))),
+                index = ActiveMediaIndex(),
+            ),
+            item(file, listOf("backup")),
+        )
+        assertTrue(harness.published.isEmpty())
+        assertEquals(1, harness.counters.rejectedOrdinary)
     }
 
     @Test
     fun publicationGateBackupStandardPublishesMessagingStandardRejects() {
-        fun decide(domain: SourceDomain) = WalkPublicationLogic.decide(
+        fun decide(
+            domain: SourceDomain,
+            activeIndexComplete: Boolean = true,
+        ) = WalkPublicationLogic.decide(
             sourceKind = WalkSourceKind.HIDDEN_SURVIVORS,
             locationKind = WalkLocationKind.STANDARD,
             hasUsableExtension = true,
@@ -400,12 +434,19 @@ class WalkPhase5Test {
             thumbnailTiedToActive = false,
             irrelevant = false,
             domain = domain,
+            activeIndexComplete = activeIndexComplete,
         )
         val backupDecision = decide(SourceDomain.BACKUP_SHARED)
         assertTrue(backupDecision is WalkPublication.Publish)
         assertEquals(
             EvidenceTier.E3_SURVIVING_COPY,
             (backupDecision as WalkPublication.Publish).evidenceTier,
+        )
+        // §3: without proven-complete index coverage the same backup
+        // location is an ordinary file — rejected, never inflated.
+        assertEquals(
+            WalkPublication.RejectOrdinary,
+            decide(SourceDomain.BACKUP_SHARED, activeIndexComplete = false),
         )
         assertEquals(WalkPublication.RejectOrdinary, decide(SourceDomain.MESSAGING_SHARED))
         assertEquals(WalkPublication.RejectOrdinary, decide(SourceDomain.GALLERY_CAMERA))

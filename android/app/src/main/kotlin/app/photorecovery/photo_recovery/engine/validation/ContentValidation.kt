@@ -234,8 +234,8 @@ class AndroidCandidateContentValidator(context: Context) :
                     val uri = Uri.parse(locatorUri)
                     if (uri.scheme == "content") {
                         ImageDecoder.createSource(
-                            uri,
                             context.applicationContext.contentResolver,
+                            uri,
                         )
                     } else {
                         null

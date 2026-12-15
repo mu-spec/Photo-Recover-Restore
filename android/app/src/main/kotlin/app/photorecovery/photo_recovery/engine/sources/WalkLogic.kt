@@ -106,8 +106,20 @@ object WalkDomainClassifier {
                 "thumbnail" in it } -> SourceDomain.CACHE_THUMBNAILS
             // User-visible backup locations — provenance only (E3 at most,
             // exactly like a surviving copy; never deletion evidence).
-            hasSegment { "backup" in it || "migration" in it } ->
-                SourceDomain.BACKUP_SHARED
+            // §3: a whole-token match is required — a segment merely
+            // containing the substring ("notbackup", "mybackups-old")
+            // does not establish backup provenance on its own. (The
+            // publication decision additionally requires proven-complete
+            // active-index coverage before this domain can publish.)
+            hasSegment { segment ->
+                segment.split(Regex("[^a-z0-9]+"))
+                    .filter { it.isNotBlank() }
+                    .any { token ->
+                        token == "backup" || token == "backups" ||
+                            token == "migration" ||
+                            Regex("^backup\\d+$").matches(token)
+                    }
+            } -> SourceDomain.BACKUP_SHARED
             // 3 — screenshots before generic gallery.
             hasSegment { "screenshot" in it } -> SourceDomain.SCREENSHOTS
             // 2 — downloads / saved documents.
@@ -230,6 +242,12 @@ object WalkPublicationLogic {
         thumbnailTiedToActive: Boolean,
         irrelevant: Boolean,
         domain: SourceDomain = SourceDomain.UNKNOWN_SOURCE,
+        /**
+         * True only when the active-media index completely covers this
+         * file's volume (§3): "not found active" is trustworthy only
+         * when the whole active library was proven searched.
+         */
+        activeIndexComplete: Boolean = false,
     ): WalkPublication {
         // Active-media exclusion is absolute for walk sources: a gallery
         // photo (or an exact copy of one) seen through a file path is an
@@ -263,12 +281,18 @@ object WalkPublicationLogic {
                     // selected-photos exclusion, `.nomedia` elsewhere).
                     // Meaningful artifact provenance is required for
                     // E3/E4 publication (Phase 4 correction). Known backup
-                    // locations are the one deliberate exception (Phase 5):
+                    // locations are the one deliberate exception (Phase 5),
+                    // and only with compound evidence (§3): a dedicated
+                    // backup-token location (classifier) PLUS a proven-
+                    // complete active index for the volume showing the
+                    // file is not active media. A misleadingly named
+                    // folder on an incompletely indexed volume is an
+                    // ordinary file and stays rejected:
                     // the classifier matched backup-location provenance, so
                     // the file publishes honestly as a possible surviving
                     // backup copy (E3) — never as deleted. Messaging-shared
                     // ordinary files stay rejected here.
-                    if (domain == SourceDomain.BACKUP_SHARED) {
+                    if (domain == SourceDomain.BACKUP_SHARED && activeIndexComplete) {
                         WalkPublication.Publish(
                             RecoveryClass.POSSIBLE_SURVIVING_COPY,
                             EvidenceTier.E3_SURVIVING_COPY,

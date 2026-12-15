@@ -398,12 +398,22 @@ class WalkFileProcessor(
                     } catch (e: Exception) {
                         null
                     }
-                    if (archiveResult != null && archiveResult.isValid) {
+                    if (archiveResult != null &&
+                        (archiveResult.isValid || archiveResult.encrypted)
+                    ) {
                         category = FileCategory.ARCHIVE
                         result = archiveResult
                     }
                 }
-                if (result == null || !result.isValid) {
+                // Identified-but-unreadable encrypted structures (§7)
+                // fall through as honest records instead of returning:
+                // genuine format identity, UNSUPPORTED_FORMAT status at
+                // construction, no content preview, no restore. The
+                // provenance/active rules below still decide whether
+                // the record may publish at all.
+                val identifiedEncrypted = result != null && !result.isValid &&
+                    result.encrypted && result.fileFormat != FileFormat.UNKNOWN
+                if (result == null || (!result.isValid && !identifiedEncrypted)) {
                     if (result?.status == ValidationStatus.UNSUPPORTED_FORMAT) {
                         counters.unsupportedFormats++
                     }
@@ -516,6 +526,11 @@ class WalkFileProcessor(
                 thumbnailTiedToActive = tiedToActive,
                 irrelevant = irrelevant,
                 domain = domain,
+                // §3 compound backup evidence: the BACKUP_SHARED
+                // exception applies only when the active index provably
+                // covers this file's whole volume.
+                activeIndexComplete =
+                    index.complete && item.volumeId in index.coveredVolumeIds,
             )
         ) {
             WalkPublication.ExcludeActive -> counters.activeMediaExcluded++
@@ -566,7 +581,13 @@ class WalkFileProcessor(
                         ExistingMediaRelationship.NONE
                     },
                     sha256 = sha,
-                    validationStatus = ValidationStatus.VALID,
+                    // §7: encrypted identified records are never
+                    // represented as content-validated.
+                    validationStatus = if (validatedEncrypted) {
+                        ValidationStatus.UNSUPPORTED_FORMAT
+                    } else {
+                        ValidationStatus.VALID
+                    },
                     accessibility = CandidateAccessibility.ACCESSIBLE,
                     // No safe restoration handler exists for walk-surfaced
                     // copies in this build (general copy restore is the

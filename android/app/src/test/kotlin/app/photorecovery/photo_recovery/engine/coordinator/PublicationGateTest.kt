@@ -4,6 +4,7 @@ import app.photorecovery.photo_recovery.engine.TestFixtures
 import app.photorecovery.photo_recovery.engine.model.CandidateAccessibility
 import app.photorecovery.photo_recovery.engine.model.EvidenceTier
 import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.FileFormat
 import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
@@ -34,16 +35,37 @@ class PublicationGateTest {
         validationStatus = ValidationStatus.VALID,
     )
 
-    private fun accepted(candidate: RecoveryCandidate): RecoveryCandidate {
-        val verdict = PublicationGate.evaluate(candidate, session)
+    /** Default context: fixture source "src-a" emitting in a photo scan. */
+    private fun context(
+        emitting: String = "src-a",
+        registered: Set<String> = setOf(emitting),
+        permitted: Set<FileCategory> = setOf(FileCategory.PHOTO),
+    ) = PublicationContext(
+        sessionId = session,
+        emittingSourceId = emitting,
+        registeredSourceIds = registered,
+        permittedCategories = permitted,
+    )
+
+    private fun trashContext() = context(emitting = "mediastore_trash")
+
+    private fun accepted(
+        candidate: RecoveryCandidate,
+        ctx: PublicationContext = context(),
+    ): RecoveryCandidate {
+        val verdict = PublicationGate.evaluate(candidate, ctx)
         assertTrue("expected Accepted, was $verdict", verdict is PublicationVerdict.Accepted)
         return (verdict as PublicationVerdict.Accepted).candidate
     }
 
-    private fun rejected(candidate: RecoveryCandidate, reason: PublicationRejection) {
+    private fun rejected(
+        candidate: RecoveryCandidate,
+        reason: PublicationRejection,
+        ctx: PublicationContext = context(),
+    ) {
         assertEquals(
             PublicationVerdict.Rejected(reason),
-            PublicationGate.evaluate(candidate, session),
+            PublicationGate.evaluate(candidate, ctx),
         )
     }
 
@@ -61,10 +83,12 @@ class PublicationGateTest {
     fun genuineE1TrashWithVerifiedHashIsAcceptedAsRestorable() {
         val out = accepted(
             base().copy(
+                sourceId = "mediastore_trash",
                 evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
                 recoveryClass = RecoveryClass.VERIFIED_DELETED,
                 hashVerificationState = HashVerificationState.VERIFIED,
             ),
+            trashContext(),
         )
         assertEquals(RestorationEligibility.ELIGIBLE, out.restorationEligibility)
     }
@@ -75,11 +99,13 @@ class PublicationGateTest {
         // honestly deferred (state DEFERRED, no stored fingerprint).
         accepted(
             base().copy(
+                sourceId = "mediastore_trash",
                 evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
                 recoveryClass = RecoveryClass.VERIFIED_DELETED,
                 sha256 = null,
                 hashVerificationState = HashVerificationState.DEFERRED,
             ),
+            trashContext(),
         )
     }
 
@@ -264,12 +290,14 @@ class PublicationGateTest {
     fun verifiedStateWithoutHashIsRejected() {
         rejected(
             base().copy(
+                sourceId = "mediastore_trash",
                 evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
                 recoveryClass = RecoveryClass.VERIFIED_DELETED,
                 sha256 = null,
                 hashVerificationState = HashVerificationState.VERIFIED,
             ),
             PublicationRejection.INSUFFICIENT_PROVENANCE,
+            trashContext(),
         )
     }
 
@@ -308,5 +336,147 @@ class PublicationGateTest {
             PublicationRejection.INSUFFICIENT_PROVENANCE,
         )
         accepted(base().copy(fileFormat = FileFormat.JPEG, mimeType = "image/jpeg"))
+    }
+
+    // -- Source/scope binding (§1 integrity corrections) ---------------------------
+
+    @Test
+    fun coherentE1ClaimFromWalkSourceIsRejected() {
+        // Perfectly coherent fields establish nothing: only a genuine
+        // system-trash source may assert E1.
+        rejected(
+            base().copy(
+                sourceId = "hidden_survivor_walk_images",
+                evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
+                recoveryClass = RecoveryClass.VERIFIED_DELETED,
+                hashVerificationState = HashVerificationState.VERIFIED,
+            ),
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+            context(emitting = "hidden_survivor_walk_images"),
+        )
+    }
+
+    @Test
+    fun e2ClaimIsUnavailableToEverySource() {
+        rejected(
+            base().copy(
+                sourceId = "mediastore_trash",
+                evidenceTier = EvidenceTier.E2_OEM_BIN,
+                recoveryClass = RecoveryClass.VERIFIED_DELETED,
+                hashVerificationState = HashVerificationState.VERIFIED,
+            ),
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+            trashContext(),
+        )
+    }
+
+    @Test
+    fun sourceIdentityMismatchIsRejected() {
+        rejected(
+            base(),
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+            context(emitting = "src-b", registered = setOf("src-a", "src-b")),
+        )
+    }
+
+    @Test
+    fun unregisteredEmittingSourceIsRejected() {
+        rejected(
+            base().copy(sourceId = "ghost"),
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+            context(emitting = "ghost", registered = setOf("src-a")),
+        )
+    }
+
+    @Test
+    fun scopeViolationIsRejected() {
+        rejected(
+            base().copy(category = FileCategory.VIDEO),
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+            context(permitted = setOf(FileCategory.PHOTO)),
+        )
+        // The same candidate publishes inside a video-permitted scan.
+        accepted(
+            base().copy(category = FileCategory.VIDEO),
+            context(permitted = setOf(FileCategory.PHOTO, FileCategory.VIDEO)),
+        )
+    }
+
+    @Test
+    fun locatorKindMismatchIsRejected() {
+        rejected(
+            base().copy(locatorUri = "/sdcard/DCIM/photo.jpg"),
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+        )
+        rejected(
+            TestFixtures.candidate(
+                locatorKind = LocatorKind.FILE_PATH,
+                locatorUri = "content://media/external/images/media/1",
+                validationStatus = ValidationStatus.VALID,
+            ),
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+        )
+    }
+
+    @Test
+    fun photoWithoutMeasuredDimensionsIsRejected() {
+        rejected(
+            base().copy(widthPx = null, heightPx = null),
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+        )
+    }
+
+    @Test
+    fun validWithoutFormatOrHashIsRejected() {
+        rejected(
+            base().copy(sha256 = null),
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+        )
+    }
+
+    // -- Handler-bound eligibility (§7/§8) ------------------------------------------
+
+    @Test
+    fun filesTrashDiscoveryStaysIneligible() {
+        // E1 entitlement without a restoration handler: publishable as
+        // verified-deleted discovery, never offered for restore.
+        val out = accepted(
+            base().copy(
+                sourceId = "mediastore_trash_documents",
+                evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
+                recoveryClass = RecoveryClass.VERIFIED_DELETED,
+                hashVerificationState = HashVerificationState.VERIFIED,
+            ),
+            context(emitting = "mediastore_trash_documents"),
+        )
+        assertEquals(RestorationEligibility.INELIGIBLE, out.restorationEligibility)
+    }
+
+    @Test
+    fun validEncryptedClaimIsRejectedNeverPresentedAsValidated() {
+        // §7: VALID + encrypted is a contradiction — the bytes were
+        // never readable, hence never validated. Rejected outright,
+        // even from the genuine trash handler source.
+        val contradictory = base().copy(
+            sourceId = "mediastore_trash",
+            evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
+            recoveryClass = RecoveryClass.VERIFIED_DELETED,
+            hashVerificationState = HashVerificationState.VERIFIED,
+            encrypted = true,
+        )
+        rejected(
+            contradictory,
+            PublicationRejection.INSUFFICIENT_PROVENANCE,
+            trashContext(),
+        )
+        // The honest form — UNSUPPORTED_FORMAT + encrypted — publishes
+        // as an identified-but-unreadable record, restore-ineligible.
+        val out = accepted(
+            contradictory.copy(
+                validationStatus = ValidationStatus.UNSUPPORTED_FORMAT,
+            ),
+            trashContext(),
+        )
+        assertEquals(RestorationEligibility.INELIGIBLE, out.restorationEligibility)
     }
 }

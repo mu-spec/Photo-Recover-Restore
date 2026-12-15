@@ -119,12 +119,16 @@ class MediaStoreFilesTrashSource(
             probeSucceeded = true
             cursor.use {
                 val idIdx = it.getColumnIndex(MediaStore.MediaColumns._ID)
+                val trashedIdx = it.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED)
                 val dataIdx = it.getColumnIndex(MediaStore.MediaColumns.DATA)
                 val sizeIdx = it.getColumnIndex(MediaStore.MediaColumns.SIZE)
                 val nameIdx = it.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                 val expiresIdx = it.getColumnIndex(MediaStore.MediaColumns.DATE_EXPIRES)
                 val modifiedIdx = it.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
-                if (idIdx < 0) {
+                if (idIdx < 0 || trashedIdx < 0) {
+                    // The projection asks for the actual IS_TRASHED
+                    // value; a provider that cannot expose it has not
+                    // proven Files-trash support — honest CONDITIONAL.
                     probeFailed = true
                     return@use
                 }
@@ -133,6 +137,21 @@ class MediaStoreFilesTrashSource(
                     context.checkActive()
                     if (++rows > MAX_ROWS_PER_VOLUME) break
                     counters.recordsInspected++
+                    // Independent per-row evidence (§2): the selection
+                    // alone is not proof — verify this row's own value.
+                    if (!isGenuinelyTrashedValue(it.getInt(trashedIdx))) {
+                        counters.invalid++
+                        continue
+                    }
+                    val expiryMs = if (expiresIdx >= 0) {
+                        MediaStoreTrashLogic.toEpochMs(it.getLong(expiresIdx))
+                    } else {
+                        null
+                    }
+                    if (MediaStoreTrashLogic.isExpired(expiryMs, clock())) {
+                        counters.invalid++
+                        continue
+                    }
                     val mediaId = it.getLong(idIdx)
                     val uri = ContentUris.withAppendedId(collection, mediaId).toString()
                     val validation = validate(uri, counters) ?: continue
@@ -163,7 +182,9 @@ class MediaStoreFilesTrashSource(
                         qualityClass = QualityClass.UNKNOWN,
                         existingMediaRelationship = relationship,
                         sha256 = validation.sha256,
-                        validationStatus = ValidationStatus.VALID,
+                        // Honest outcome (§7): encrypted structures
+                        // carry UNSUPPORTED_FORMAT, never VALID.
+                        validationStatus = validation.status,
                         accessibility = CandidateAccessibility.ACCESSIBLE,
                         // CONDITIONAL (see class doc): no established safe
                         // restore handler for third-party Files trash in
@@ -171,11 +192,7 @@ class MediaStoreFilesTrashSource(
                         restorationEligibility = RestorationEligibility.INELIGIBLE,
                         displayName = if (nameIdx >= 0) it.getString(nameIdx) else null,
                         recoveryClass = RecoveryClass.VERIFIED_DELETED,
-                        trashExpiresAtEpochMs = if (expiresIdx >= 0) {
-                            it.getLong(expiresIdx).takeIf { v -> v > 0 }?.times(1000L)
-                        } else {
-                            null
-                        },
+                        trashExpiresAtEpochMs = expiryMs,
                         category = validationCategory(validation),
                         fileFormat = validation.fileFormat,
                         mimeType = validation.mimeType,
@@ -216,7 +233,10 @@ class MediaStoreFilesTrashSource(
         } catch (e: Exception) {
             null
         }
-        if (docResult != null && docResult.isValid) {
+        // Encrypted-but-identified structures (§7) publish as honest
+        // unreadable records (UNSUPPORTED_FORMAT + encrypted), never
+        // as content-validated documents.
+        if (docResult != null && (docResult.isValid || docResult.encrypted)) {
             if (docResult.encrypted) counters.encrypted++
             return docResult
         }
@@ -227,12 +247,9 @@ class MediaStoreFilesTrashSource(
         } catch (e: Exception) {
             null
         }
-        if (archiveResult != null && archiveResult.isValid) {
+        if (archiveResult != null && (archiveResult.isValid || archiveResult.encrypted)) {
             if (archiveResult.encrypted) counters.encrypted++
             return archiveResult
-        }
-        if (docResult?.encrypted == true || archiveResult?.encrypted == true) {
-            counters.encrypted++
         }
         if (docResult?.status == ValidationStatus.UNSUPPORTED_FORMAT &&
             archiveResult?.status == ValidationStatus.UNSUPPORTED_FORMAT
@@ -315,8 +332,16 @@ class MediaStoreFilesTrashSource(
         private const val MAX_HASH_COMPARISONS = 100
         private const val MAX_ROWS_PER_CANDIDATE = 3
 
+        /**
+         * Whether a provider row's own IS_TRASHED value constitutes
+         * genuine system-trash evidence. The query selection alone is
+         * never proof (§2): every published row must carry value 1.
+         */
+        fun isGenuinelyTrashedValue(value: Int?): Boolean = value == 1
+
         private val PROJECTION = arrayOf(
             MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.IS_TRASHED,
             MediaStore.MediaColumns.DATA,
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DISPLAY_NAME,

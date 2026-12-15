@@ -5,6 +5,8 @@ import app.photorecovery.photo_recovery.engine.model.CandidateBatchEvent
 import app.photorecovery.photo_recovery.engine.model.CategoryCount
 import app.photorecovery.photo_recovery.engine.model.CapabilityStatus
 import app.photorecovery.photo_recovery.engine.model.FailureReason
+import app.photorecovery.photo_recovery.engine.model.FileCategory
+import app.photorecovery.photo_recovery.engine.model.includes
 import app.photorecovery.photo_recovery.engine.model.HashVerificationState
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.RecoveryDiagnostics
@@ -232,6 +234,10 @@ class RecoveryCoordinator(
                                         droppedProgress = droppedProgress,
                                         droppedBatches = droppedBatches,
                                         continueIncomplete = request.continueIncomplete,
+                                        permittedCategories =
+                                            FileCategory.values()
+                                                .filter { request.scope.includes(it) }
+                                                .toSet(),
                                     )
                                     outcomes[source.descriptor.sourceId] = outcome
                                     deliverSourceFinished(session.sessionId, outcome)
@@ -300,6 +306,7 @@ class RecoveryCoordinator(
         droppedProgress: AtomicLong,
         droppedBatches: AtomicLong,
         continueIncomplete: Boolean = false,
+        permittedCategories: Set<FileCategory>,
     ): SourceOutcome {
         val sourceId = source.descriptor.sourceId
         // Revalidate capability immediately before starting this source: a
@@ -362,6 +369,16 @@ class RecoveryCoordinator(
             continueIncomplete = continueIncomplete,
         )
 
+        // Phase 6 integrity corrections (§1): publication decisions are
+        // bound to the registered emitting source and this scan's
+        // permitted category scope — see PublicationGate.
+        val gateContext = PublicationContext(
+            sessionId = session.sessionId,
+            emittingSourceId = sourceId,
+            registeredSourceIds = registry.descriptors().map { it.sourceId }.toSet(),
+            permittedCategories = permittedCategories,
+        )
+
         return try {
             val outcome = source.scan(context) { rawCandidate ->
                 controller.checkActive()
@@ -388,7 +405,7 @@ class RecoveryCoordinator(
                 // unless it passes common anti-fake coherence rules.
                 // Rejections are counted precisely (never double-counted
                 // against the sources' own pre-emission lane counters).
-                when (val verdict = PublicationGate.evaluate(classified, session.sessionId)) {
+                when (val verdict = PublicationGate.evaluate(classified, gateContext)) {
                     is PublicationVerdict.Accepted -> {
                         candidateStore.add(verdict.candidate)
                         emitted.incrementAndGet()

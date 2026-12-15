@@ -986,7 +986,13 @@ object SegmentValidation {
         val opener = ContentOpener { _ -> openSegment(source, offset, length) }
         return ResolverCandidateContentValidator(
             opener = opener,
-            prober = prober ?: AndroidDecodeProber(opener),
+            // Exact-range carving (§5): streamingSource stays null
+            // explicitly — the prober may only ever see this segment's
+            // bounded opener, never a whole-host URI/file source.
+            prober = prober ?: AndroidDecodeProber(
+                opener = opener,
+                streamingSource = null,
+            ),
         )
     }
 
