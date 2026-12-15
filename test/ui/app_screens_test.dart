@@ -691,7 +691,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Cancelling…'), findsOneWidget);
-    expect(controller.phase, domain.ScanPhase.cancelling);
+    expect(controller.phase, ScanPhase.cancelling);
     host.cancelCompleter!.complete();
     await tester.pump();
     expect(tester.takeException(), isNull);
