@@ -60,6 +60,22 @@ class WalkCounters(val sourceId: String) {
     /** Bounded same-size active hash comparisons performed. */
     var activeHashChecks: Int = 0
 
+    /** Candidates whose active check could not run (budget exhausted):
+     * their active relationship is unknown, disclosed here (Phase 4). */
+    var activeComparisonBudgetExhausted: Int = 0
+
+    // Phase 4 carving accounting (zero for Phase 3 file sources).
+    var containersDiscovered: Int = 0
+    var containersInspected: Int = 0
+    var bytesScanned: Long = 0L
+    var signatureMatches: Int = 0
+    var structurallyValidSegments: Int = 0
+    var invalidSegments: Int = 0
+    var truncatedSegments: Int = 0
+    var embeddedImagesValidated: Int = 0
+    var embeddedThumbnailsValidated: Int = 0
+    var budgetLimitEvents: Int = 0
+
     /** True when a hard budget stopped the walk early. */
     var budgetTruncated: Boolean = false
 
@@ -91,6 +107,17 @@ class WalkCounters(val sourceId: String) {
         filteredIrrelevantCount = filteredIrrelevant,
         locationsInaccessible = locationsInaccessible,
         directoriesInspected = directoriesInspected,
+        containersDiscovered = containersDiscovered,
+        containersInspected = containersInspected,
+        bytesScanned = bytesScanned,
+        signatureMatches = signatureMatches,
+        structurallyValidSegments = structurallyValidSegments,
+        invalidSegments = invalidSegments,
+        truncatedSegments = truncatedSegments,
+        embeddedImagesValidated = embeddedImagesValidated,
+        embeddedThumbnailsValidated = embeddedThumbnailsValidated,
+        activeComparisonBudgetExhausted = activeComparisonBudgetExhausted,
+        budgetLimitEvents = budgetLimitEvents,
     )
 }
 
@@ -118,7 +145,37 @@ data class WalkItem(
 class WalkTraversalState(
     val visitedCanonicalDirs: MutableSet<String> = mutableSetOf(),
     @Volatile var stopped: Boolean = false,
+    /** Files listed this run (traversal position; checkpoint basis). */
+    @Volatile var filesSeen: Long = 0L,
+    /** Files to skip this run (Phase 4 continuation from checkpoint). */
+    @Volatile var skipFilesRemaining: Long = 0L,
 )
+
+/**
+ * Phase 4 continuation checkpoints: per-source traversal positions
+ * (files already seen in deterministic traversal order) persisted
+ * in-memory across scans of one engine lifetime. A checkpoint advances
+ * monotonically while a walk is budget-truncated or cancelled, and is
+ * cleared the moment a walk completes every root — continuation never
+ * silently loses coverage, and a fresh scan never inherits stale state.
+ */
+class WalkCheckpointStore {
+    private val positions = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun load(sourceId: String): Long = positions[sourceId] ?: 0L
+
+    fun save(sourceId: String, inspectedFiles: Long) {
+        positions[sourceId] = inspectedFiles
+    }
+
+    fun clear(sourceId: String) {
+        positions.remove(sourceId)
+    }
+
+    fun clearAll() {
+        positions.clear()
+    }
+}
 
 /** Whether a seed root existed and could be listed. */
 enum class RootProbe { READABLE, ABSENT, INACCESSIBLE }
@@ -219,17 +276,23 @@ class WalkFileProcessor(
         // Bounded same-size hash comparison against active media. Format
         // is not an input: byte equality is the evidence.
         var hashMatchesActive = false
-        if (!isActivePath && counters.activeHashChecks < budgets.maxActiveHashChecks) {
+        if (!isActivePath) {
             val bucket = index.bySize[validation.sizeBytes]
             if (!bucket.isNullOrEmpty()) {
-                val toExamine = minOf(bucket.size, budgets.maxActiveRowsPerCandidate)
-                counters.activeHashChecks += toExamine
-                hashMatchesActive = index.hasActiveHashMatch(
-                    sizeBytes = validation.sizeBytes,
-                    sha256 = sha,
-                    validator = uriValidator,
-                    maxRowsToHash = toExamine,
-                )
+                if (counters.activeHashChecks >= budgets.maxActiveHashChecks) {
+                    // Relationship honestly unknown (Phase 4 correction):
+                    // disclosed in diagnostics, never assumed absent.
+                    counters.activeComparisonBudgetExhausted++
+                } else {
+                    val toExamine = minOf(bucket.size, budgets.maxActiveRowsPerCandidate)
+                    counters.activeHashChecks += toExamine
+                    hashMatchesActive = index.hasActiveHashMatch(
+                        sizeBytes = validation.sizeBytes,
+                        sha256 = sha,
+                        validator = uriValidator,
+                        maxRowsToHash = toExamine,
+                    )
+                }
             }
         }
 
@@ -251,7 +314,6 @@ class WalkFileProcessor(
                 hashMatchesActive = hashMatchesActive,
                 thumbnailTiedToActive = tiedToActive,
                 irrelevant = irrelevant,
-                activeIndexCoversVolume = index.coversVolume(item.volumeId),
             )
         ) {
             WalkPublication.ExcludeActive -> counters.activeMediaExcluded++
@@ -391,6 +453,7 @@ object LegacyTreeWalker {
         val seedCanonical = canonicalOf(seedDir)
         if (!state.visitedCanonicalDirs.add(seedCanonical)) return
         walkDir(
+            rootCanonical = seedCanonical,
             dir = seedDir,
             segmentsLower = seedSegmentsLower,
             depth = 0,
@@ -408,6 +471,7 @@ object LegacyTreeWalker {
     }
 
     private suspend fun walkDir(
+        rootCanonical: String,
         dir: File,
         segmentsLower: List<String>,
         depth: Int,
@@ -454,7 +518,14 @@ object LegacyTreeWalker {
                 if (isAndroidDataOrObb(childSegments)) continue
                 val canonical = canonicalOf(entry)
                 if (!state.visitedCanonicalDirs.add(canonical)) continue
+                // Confinement (Phase 4 correction): a symlinked directory
+                // escaping the authorised seed root is never descended.
+                if (!isInsideRoot(rootCanonical, canonical)) {
+                    counters.locationsInaccessible++
+                    continue
+                }
                 walkDir(
+                    rootCanonical = rootCanonical,
                     dir = entry,
                     segmentsLower = childSegments,
                     depth = depth + 1,
@@ -470,12 +541,30 @@ object LegacyTreeWalker {
                     onFile = onFile,
                 )
             } else if (entry.isFile) {
+                state.filesSeen++
+                if (state.filesSeen > budgets.maxFilesTraversed) {
+                    counters.budgetTruncated = true
+                    counters.budgetLimitEvents++
+                    state.stopped = true
+                    return
+                }
+                if (state.skipFilesRemaining > 0L) {
+                    // Continuation: already covered by a previous scan.
+                    state.skipFilesRemaining--
+                    continue
+                }
                 if (counters.recordsInspected >= budgets.maxFilesInspected) {
                     counters.budgetTruncated = true
                     state.stopped = true
                     return
                 }
                 val canonical = canonicalOf(entry)
+                // Confinement: symlinked files must stay inside the
+                // authorised seed root (Phase 4 correction).
+                if (!isInsideRoot(rootCanonical, canonical)) {
+                    counters.locationsInaccessible++
+                    continue
+                }
                 onFile(
                     WalkItem(
                         identityKeys = setOf(WalkIdentityRegistry.pathKey(canonical)),
@@ -536,6 +625,11 @@ object LegacyTreeWalker {
     } catch (e: Exception) {
         file.absolutePath
     }
+
+    /** True when [canonicalPath] is the root itself or beneath it. */
+    fun isInsideRoot(rootCanonical: String, canonicalPath: String): Boolean =
+        canonicalPath == rootCanonical ||
+            canonicalPath.startsWith("$rootCanonical/")
 }
 
 /** Bounded SAF document-tree walker for user-granted folders. */
@@ -635,6 +729,17 @@ object SafTreeWalker {
                     onFile = onFile,
                 )
             } else if (child.isFile) {
+                state.filesSeen++
+                if (state.filesSeen > budgets.maxFilesTraversed) {
+                    counters.budgetTruncated = true
+                    counters.budgetLimitEvents++
+                    state.stopped = true
+                    return
+                }
+                if (state.skipFilesRemaining > 0L) {
+                    state.skipFilesRemaining--
+                    continue
+                }
                 if (counters.recordsInspected >= budgets.maxFilesInspected) {
                     counters.budgetTruncated = true
                     state.stopped = true
@@ -700,7 +805,9 @@ object SafTreeWalker {
     fun docPathSegments(documentId: String?): List<String> {
         if (documentId.isNullOrEmpty()) return emptyList()
         val pathPart = documentId.substringAfter(':', missingDelimiterValue = documentId)
-        return pathPart.split('/').filter { it.isNotBlank() && it != "." }
+        return pathPart.split('/').filter {
+            it.isNotBlank() && it != "." && it != ".."
+        }
     }
 
     private fun relativeDocSegments(doc: DocumentFile, volumeRootPath: String?): List<String> {

@@ -62,7 +62,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 4;
+const int recoveryContractVersion = 5;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -337,12 +337,15 @@ class SafRequestResultDto {
 }
 
 class ScanRequestDto {
-  ScanRequestDto({required this.contractVersion, this.sourceIds, required this.batchSize, required this.maxConcurrency, required this.scope});
+  ScanRequestDto({required this.contractVersion, this.sourceIds, required this.batchSize, required this.maxConcurrency, required this.scope, required this.continueIncomplete});
   int contractVersion;
   List<String>? sourceIds;
   int batchSize;
   int maxConcurrency;
   ScanScope scope;
+  /// Phase 4: resume budget-truncated/cancelled walks from their saved
+  /// traversal checkpoints instead of restarting coverage from zero.
+  bool continueIncomplete;
 }
 
 class CandidateDto {
@@ -425,7 +428,7 @@ class CandidateBatchDto {
 }
 
 class SourceOutcomeDto {
-  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected});
+  SourceOutcomeDto({required this.sessionId, required this.sourceId, required this.status, required this.candidatesEmitted, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents});
   String sessionId;
   String sourceId;
   SourceScanStatus status;
@@ -460,10 +463,35 @@ class SourceOutcomeDto {
   int locationsInaccessible;
   /// Directories actually descended by bounded walks.
   int directoriesInspected;
+  // Phase 4 binary-carving accounting (genuinely reported by the carving
+  // source; zero for all other sources/sessions).
+  /// Artifact-provenance containers presented to the carving source.
+  int containersDiscovered;
+  /// Containers actually opened and signature-scanned.
+  int containersInspected;
+  /// Container bytes read by the streaming signature scanner.
+  int bytesScanned;
+  /// Signature offsets structurally attempted.
+  int signatureMatches;
+  /// Segments passing full structural parsing.
+  int structurallyValidSegments;
+  /// Segments rejected as malformed/self-contradictory.
+  int invalidSegments;
+  /// Segments cut short by container EOF or segment bounds.
+  int truncatedSegments;
+  /// Embedded segments passing structural parse + decode validation.
+  int embeddedImagesValidated;
+  /// Genuine embedded EXIF thumbnails passing decode validation.
+  int embeddedThumbnailsValidated;
+  /// Candidates whose active-relationship check could not run because
+  /// the bounded comparison budget was exhausted (unknown, disclosed).
+  int activeComparisonBudgetExhausted;
+  /// Hard budget stops (container bytes, attempts, traversal) hit.
+  int budgetLimitEvents;
 }
 
 class ScanTerminatedDto {
-  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected});
+  ScanTerminatedDto({required this.sessionId, required this.state, required this.totalCandidates, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents});
   String sessionId;
   ScanTerminalState state;
   int totalCandidates;
@@ -491,10 +519,35 @@ class ScanTerminatedDto {
   int filteredIrrelevantCount;
   int locationsInaccessible;
   int directoriesInspected;
+  // Phase 4 binary-carving accounting (genuinely reported by the carving
+  // source; zero for all other sources/sessions).
+  /// Artifact-provenance containers presented to the carving source.
+  int containersDiscovered;
+  /// Containers actually opened and signature-scanned.
+  int containersInspected;
+  /// Container bytes read by the streaming signature scanner.
+  int bytesScanned;
+  /// Signature offsets structurally attempted.
+  int signatureMatches;
+  /// Segments passing full structural parsing.
+  int structurallyValidSegments;
+  /// Segments rejected as malformed/self-contradictory.
+  int invalidSegments;
+  /// Segments cut short by container EOF or segment bounds.
+  int truncatedSegments;
+  /// Embedded segments passing structural parse + decode validation.
+  int embeddedImagesValidated;
+  /// Genuine embedded EXIF thumbnails passing decode validation.
+  int embeddedThumbnailsValidated;
+  /// Candidates whose active-relationship check could not run because
+  /// the bounded comparison budget was exhausted (unknown, disclosed).
+  int activeComparisonBudgetExhausted;
+  /// Hard budget stops (container bytes, attempts, traversal) hit.
+  int budgetLimitEvents;
 }
 
 class DiagnosticsDto {
-  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected});
+  DiagnosticsDto({required this.sessionId, required this.contractVersion, required this.state, required this.totalCandidates, required this.progressEventsDropped, required this.candidateBatchesDropped, required this.elapsedMs, required this.sources, required this.failureReason, this.detailCode, required this.recordsInspected, required this.verifiedDeletedCandidates, required this.rejectedOrdinaryPhotos, required this.identicalContentExtraCopies, required this.invalidOrInaccessibleCount, required this.publishedCandidates, required this.restorationVerifiedCount, required this.restorationFailedCount, required this.categoryCounts, required this.survivingCopiesValidated, required this.thumbnailArtifactsValidated, required this.hiddenArtifactsValidated, required this.identityDuplicatesSuppressed, required this.activeMediaExcluded, required this.filteredIrrelevantCount, required this.locationsInaccessible, required this.directoriesInspected, required this.containersDiscovered, required this.containersInspected, required this.bytesScanned, required this.signatureMatches, required this.structurallyValidSegments, required this.invalidSegments, required this.truncatedSegments, required this.embeddedImagesValidated, required this.embeddedThumbnailsValidated, required this.activeComparisonBudgetExhausted, required this.budgetLimitEvents});
   String sessionId;
   int contractVersion;
   ScanTerminalState state;
@@ -534,6 +587,31 @@ class DiagnosticsDto {
   int locationsInaccessible;
   /// Directories descended by bounded walks.
   int directoriesInspected;
+  // Phase 4 binary-carving accounting (genuinely reported by the carving
+  // source; zero for all other sources/sessions).
+  /// Artifact-provenance containers presented to the carving source.
+  int containersDiscovered;
+  /// Containers actually opened and signature-scanned.
+  int containersInspected;
+  /// Container bytes read by the streaming signature scanner.
+  int bytesScanned;
+  /// Signature offsets structurally attempted.
+  int signatureMatches;
+  /// Segments passing full structural parsing.
+  int structurallyValidSegments;
+  /// Segments rejected as malformed/self-contradictory.
+  int invalidSegments;
+  /// Segments cut short by container EOF or segment bounds.
+  int truncatedSegments;
+  /// Embedded segments passing structural parse + decode validation.
+  int embeddedImagesValidated;
+  /// Genuine embedded EXIF thumbnails passing decode validation.
+  int embeddedThumbnailsValidated;
+  /// Candidates whose active-relationship check could not run because
+  /// the bounded comparison budget was exhausted (unknown, disclosed).
+  int activeComparisonBudgetExhausted;
+  /// Hard budget stops (container bytes, attempts, traversal) hit.
+  int budgetLimitEvents;
 }
 
 class CandidatePageDto {

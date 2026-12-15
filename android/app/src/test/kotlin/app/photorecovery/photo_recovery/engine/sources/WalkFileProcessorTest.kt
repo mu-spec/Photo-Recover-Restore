@@ -186,7 +186,10 @@ class WalkFileProcessorTest {
     }
 
     @Test
-    fun ordinaryVisibleFileWithCoveragePublishes() {
+    fun ordinaryVisibleFileIsRejectedEvenWithCoverage() {
+        // Phase 4 correction: even a complete active-media index cannot
+        // qualify an ordinary visible file — absence from MediaStore
+        // proves nothing, so STANDARD locations always reject.
         val file = tempPhoto("IMG_1.jpg")
         val validator = FakeValidator(mapOf(file.absolutePath to valid(size = file.length())))
         val harness = Harness()
@@ -198,8 +201,8 @@ class WalkFileProcessorTest {
 
         harness.process(processor, item(file, listOf("dcim", "camera")))
 
-        assertEquals(1, harness.published.size)
-        assertEquals(0, harness.counters.rejectedOrdinary)
+        assertTrue(harness.published.isEmpty())
+        assertEquals(1, harness.counters.rejectedOrdinary)
     }
 
     @Test

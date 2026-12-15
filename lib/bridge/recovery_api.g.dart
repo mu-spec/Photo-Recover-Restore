@@ -11,7 +11,7 @@ import 'package:meta/meta.dart' show immutable, protected, visibleForTesting;
 
 /// Regeneration (from the project root, after `flutter pub get`):
 ///   dart run pigeon --input pigeons/recovery_api.dart
-const int recoveryContractVersion = 4;
+const int recoveryContractVersion = 5;
 
 Object? _extractReplyValueOrThrow(
     List<Object?>? replyList,
@@ -908,6 +908,7 @@ class ScanRequestDto {
     required this.batchSize,
     required this.maxConcurrency,
     required this.scope,
+    required this.continueIncomplete,
   });
 
   int contractVersion;
@@ -920,6 +921,10 @@ class ScanRequestDto {
 
   ScanScope scope;
 
+  /// Phase 4: resume budget-truncated/cancelled walks from their saved
+  /// traversal checkpoints instead of restarting coverage from zero.
+  bool continueIncomplete;
+
   List<Object?> _toList() {
     return <Object?>[
       contractVersion,
@@ -927,6 +932,7 @@ class ScanRequestDto {
       batchSize,
       maxConcurrency,
       scope,
+      continueIncomplete,
     ];
   }
 
@@ -941,6 +947,7 @@ class ScanRequestDto {
       batchSize: result[2]! as int,
       maxConcurrency: result[3]! as int,
       scope: result[4]! as ScanScope,
+      continueIncomplete: result[5]! as bool,
     );
   }
 
@@ -953,7 +960,7 @@ class ScanRequestDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(contractVersion, other.contractVersion) && _deepEquals(sourceIds, other.sourceIds) && _deepEquals(batchSize, other.batchSize) && _deepEquals(maxConcurrency, other.maxConcurrency) && _deepEquals(scope, other.scope);
+    return _deepEquals(contractVersion, other.contractVersion) && _deepEquals(sourceIds, other.sourceIds) && _deepEquals(batchSize, other.batchSize) && _deepEquals(maxConcurrency, other.maxConcurrency) && _deepEquals(scope, other.scope) && _deepEquals(continueIncomplete, other.continueIncomplete);
   }
 
   @override
@@ -962,7 +969,7 @@ class ScanRequestDto {
 
   @override
   String toString() {
-    return 'ScanRequestDto(contractVersion: $contractVersion, sourceIds: $sourceIds, batchSize: $batchSize, maxConcurrency: $maxConcurrency, scope: $scope)';
+    return 'ScanRequestDto(contractVersion: $contractVersion, sourceIds: $sourceIds, batchSize: $batchSize, maxConcurrency: $maxConcurrency, scope: $scope, continueIncomplete: $continueIncomplete)';
   }
 }
 
@@ -1412,6 +1419,17 @@ class SourceOutcomeDto {
     required this.filteredIrrelevantCount,
     required this.locationsInaccessible,
     required this.directoriesInspected,
+    required this.containersDiscovered,
+    required this.containersInspected,
+    required this.bytesScanned,
+    required this.signatureMatches,
+    required this.structurallyValidSegments,
+    required this.invalidSegments,
+    required this.truncatedSegments,
+    required this.embeddedImagesValidated,
+    required this.embeddedThumbnailsValidated,
+    required this.activeComparisonBudgetExhausted,
+    required this.budgetLimitEvents,
   });
 
   String sessionId;
@@ -1464,6 +1482,40 @@ class SourceOutcomeDto {
   /// Directories actually descended by bounded walks.
   int directoriesInspected;
 
+  /// Artifact-provenance containers presented to the carving source.
+  int containersDiscovered;
+
+  /// Containers actually opened and signature-scanned.
+  int containersInspected;
+
+  /// Container bytes read by the streaming signature scanner.
+  int bytesScanned;
+
+  /// Signature offsets structurally attempted.
+  int signatureMatches;
+
+  /// Segments passing full structural parsing.
+  int structurallyValidSegments;
+
+  /// Segments rejected as malformed/self-contradictory.
+  int invalidSegments;
+
+  /// Segments cut short by container EOF or segment bounds.
+  int truncatedSegments;
+
+  /// Embedded segments passing structural parse + decode validation.
+  int embeddedImagesValidated;
+
+  /// Genuine embedded EXIF thumbnails passing decode validation.
+  int embeddedThumbnailsValidated;
+
+  /// Candidates whose active-relationship check could not run because
+  /// the bounded comparison budget was exhausted (unknown, disclosed).
+  int activeComparisonBudgetExhausted;
+
+  /// Hard budget stops (container bytes, attempts, traversal) hit.
+  int budgetLimitEvents;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1485,6 +1537,17 @@ class SourceOutcomeDto {
       filteredIrrelevantCount,
       locationsInaccessible,
       directoriesInspected,
+      containersDiscovered,
+      containersInspected,
+      bytesScanned,
+      signatureMatches,
+      structurallyValidSegments,
+      invalidSegments,
+      truncatedSegments,
+      embeddedImagesValidated,
+      embeddedThumbnailsValidated,
+      activeComparisonBudgetExhausted,
+      budgetLimitEvents,
     ];
   }
 
@@ -1513,6 +1576,17 @@ class SourceOutcomeDto {
       filteredIrrelevantCount: result[16]! as int,
       locationsInaccessible: result[17]! as int,
       directoriesInspected: result[18]! as int,
+      containersDiscovered: result[19]! as int,
+      containersInspected: result[20]! as int,
+      bytesScanned: result[21]! as int,
+      signatureMatches: result[22]! as int,
+      structurallyValidSegments: result[23]! as int,
+      invalidSegments: result[24]! as int,
+      truncatedSegments: result[25]! as int,
+      embeddedImagesValidated: result[26]! as int,
+      embeddedThumbnailsValidated: result[27]! as int,
+      activeComparisonBudgetExhausted: result[28]! as int,
+      budgetLimitEvents: result[29]! as int,
     );
   }
 
@@ -1525,7 +1599,7 @@ class SourceOutcomeDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(status, other.status) && _deepEquals(candidatesEmitted, other.candidatesEmitted) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(sourceId, other.sourceId) && _deepEquals(status, other.status) && _deepEquals(candidatesEmitted, other.candidatesEmitted) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents);
   }
 
   @override
@@ -1534,7 +1608,7 @@ class SourceOutcomeDto {
 
   @override
   String toString() {
-    return 'SourceOutcomeDto(sessionId: $sessionId, sourceId: $sourceId, status: $status, candidatesEmitted: $candidatesEmitted, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected)';
+    return 'SourceOutcomeDto(sessionId: $sessionId, sourceId: $sourceId, status: $status, candidatesEmitted: $candidatesEmitted, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents)';
   }
 }
 
@@ -1563,6 +1637,17 @@ class ScanTerminatedDto {
     required this.filteredIrrelevantCount,
     required this.locationsInaccessible,
     required this.directoriesInspected,
+    required this.containersDiscovered,
+    required this.containersInspected,
+    required this.bytesScanned,
+    required this.signatureMatches,
+    required this.structurallyValidSegments,
+    required this.invalidSegments,
+    required this.truncatedSegments,
+    required this.embeddedImagesValidated,
+    required this.embeddedThumbnailsValidated,
+    required this.activeComparisonBudgetExhausted,
+    required this.budgetLimitEvents,
   });
 
   String sessionId;
@@ -1613,6 +1698,40 @@ class ScanTerminatedDto {
 
   int directoriesInspected;
 
+  /// Artifact-provenance containers presented to the carving source.
+  int containersDiscovered;
+
+  /// Containers actually opened and signature-scanned.
+  int containersInspected;
+
+  /// Container bytes read by the streaming signature scanner.
+  int bytesScanned;
+
+  /// Signature offsets structurally attempted.
+  int signatureMatches;
+
+  /// Segments passing full structural parsing.
+  int structurallyValidSegments;
+
+  /// Segments rejected as malformed/self-contradictory.
+  int invalidSegments;
+
+  /// Segments cut short by container EOF or segment bounds.
+  int truncatedSegments;
+
+  /// Embedded segments passing structural parse + decode validation.
+  int embeddedImagesValidated;
+
+  /// Genuine embedded EXIF thumbnails passing decode validation.
+  int embeddedThumbnailsValidated;
+
+  /// Candidates whose active-relationship check could not run because
+  /// the bounded comparison budget was exhausted (unknown, disclosed).
+  int activeComparisonBudgetExhausted;
+
+  /// Hard budget stops (container bytes, attempts, traversal) hit.
+  int budgetLimitEvents;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1638,6 +1757,17 @@ class ScanTerminatedDto {
       filteredIrrelevantCount,
       locationsInaccessible,
       directoriesInspected,
+      containersDiscovered,
+      containersInspected,
+      bytesScanned,
+      signatureMatches,
+      structurallyValidSegments,
+      invalidSegments,
+      truncatedSegments,
+      embeddedImagesValidated,
+      embeddedThumbnailsValidated,
+      activeComparisonBudgetExhausted,
+      budgetLimitEvents,
     ];
   }
 
@@ -1670,6 +1800,17 @@ class ScanTerminatedDto {
       filteredIrrelevantCount: result[20]! as int,
       locationsInaccessible: result[21]! as int,
       directoriesInspected: result[22]! as int,
+      containersDiscovered: result[23]! as int,
+      containersInspected: result[24]! as int,
+      bytesScanned: result[25]! as int,
+      signatureMatches: result[26]! as int,
+      structurallyValidSegments: result[27]! as int,
+      invalidSegments: result[28]! as int,
+      truncatedSegments: result[29]! as int,
+      embeddedImagesValidated: result[30]! as int,
+      embeddedThumbnailsValidated: result[31]! as int,
+      activeComparisonBudgetExhausted: result[32]! as int,
+      budgetLimitEvents: result[33]! as int,
     );
   }
 
@@ -1682,7 +1823,7 @@ class ScanTerminatedDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents);
   }
 
   @override
@@ -1691,7 +1832,7 @@ class ScanTerminatedDto {
 
   @override
   String toString() {
-    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected)';
+    return 'ScanTerminatedDto(sessionId: $sessionId, state: $state, totalCandidates: $totalCandidates, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents)';
   }
 }
 
@@ -1724,6 +1865,17 @@ class DiagnosticsDto {
     required this.filteredIrrelevantCount,
     required this.locationsInaccessible,
     required this.directoriesInspected,
+    required this.containersDiscovered,
+    required this.containersInspected,
+    required this.bytesScanned,
+    required this.signatureMatches,
+    required this.structurallyValidSegments,
+    required this.invalidSegments,
+    required this.truncatedSegments,
+    required this.embeddedImagesValidated,
+    required this.embeddedThumbnailsValidated,
+    required this.activeComparisonBudgetExhausted,
+    required this.budgetLimitEvents,
   });
 
   String sessionId;
@@ -1791,6 +1943,40 @@ class DiagnosticsDto {
   /// Directories descended by bounded walks.
   int directoriesInspected;
 
+  /// Artifact-provenance containers presented to the carving source.
+  int containersDiscovered;
+
+  /// Containers actually opened and signature-scanned.
+  int containersInspected;
+
+  /// Container bytes read by the streaming signature scanner.
+  int bytesScanned;
+
+  /// Signature offsets structurally attempted.
+  int signatureMatches;
+
+  /// Segments passing full structural parsing.
+  int structurallyValidSegments;
+
+  /// Segments rejected as malformed/self-contradictory.
+  int invalidSegments;
+
+  /// Segments cut short by container EOF or segment bounds.
+  int truncatedSegments;
+
+  /// Embedded segments passing structural parse + decode validation.
+  int embeddedImagesValidated;
+
+  /// Genuine embedded EXIF thumbnails passing decode validation.
+  int embeddedThumbnailsValidated;
+
+  /// Candidates whose active-relationship check could not run because
+  /// the bounded comparison budget was exhausted (unknown, disclosed).
+  int activeComparisonBudgetExhausted;
+
+  /// Hard budget stops (container bytes, attempts, traversal) hit.
+  int budgetLimitEvents;
+
   List<Object?> _toList() {
     return <Object?>[
       sessionId,
@@ -1820,6 +2006,17 @@ class DiagnosticsDto {
       filteredIrrelevantCount,
       locationsInaccessible,
       directoriesInspected,
+      containersDiscovered,
+      containersInspected,
+      bytesScanned,
+      signatureMatches,
+      structurallyValidSegments,
+      invalidSegments,
+      truncatedSegments,
+      embeddedImagesValidated,
+      embeddedThumbnailsValidated,
+      activeComparisonBudgetExhausted,
+      budgetLimitEvents,
     ];
   }
 
@@ -1856,6 +2053,17 @@ class DiagnosticsDto {
       filteredIrrelevantCount: result[24]! as int,
       locationsInaccessible: result[25]! as int,
       directoriesInspected: result[26]! as int,
+      containersDiscovered: result[27]! as int,
+      containersInspected: result[28]! as int,
+      bytesScanned: result[29]! as int,
+      signatureMatches: result[30]! as int,
+      structurallyValidSegments: result[31]! as int,
+      invalidSegments: result[32]! as int,
+      truncatedSegments: result[33]! as int,
+      embeddedImagesValidated: result[34]! as int,
+      embeddedThumbnailsValidated: result[35]! as int,
+      activeComparisonBudgetExhausted: result[36]! as int,
+      budgetLimitEvents: result[37]! as int,
     );
   }
 
@@ -1868,7 +2076,7 @@ class DiagnosticsDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(contractVersion, other.contractVersion) && _deepEquals(state, other.state) && _deepEquals(totalCandidates, other.totalCandidates) && _deepEquals(progressEventsDropped, other.progressEventsDropped) && _deepEquals(candidateBatchesDropped, other.candidateBatchesDropped) && _deepEquals(elapsedMs, other.elapsedMs) && _deepEquals(sources, other.sources) && _deepEquals(failureReason, other.failureReason) && _deepEquals(detailCode, other.detailCode) && _deepEquals(recordsInspected, other.recordsInspected) && _deepEquals(verifiedDeletedCandidates, other.verifiedDeletedCandidates) && _deepEquals(rejectedOrdinaryPhotos, other.rejectedOrdinaryPhotos) && _deepEquals(identicalContentExtraCopies, other.identicalContentExtraCopies) && _deepEquals(invalidOrInaccessibleCount, other.invalidOrInaccessibleCount) && _deepEquals(publishedCandidates, other.publishedCandidates) && _deepEquals(restorationVerifiedCount, other.restorationVerifiedCount) && _deepEquals(restorationFailedCount, other.restorationFailedCount) && _deepEquals(categoryCounts, other.categoryCounts) && _deepEquals(survivingCopiesValidated, other.survivingCopiesValidated) && _deepEquals(thumbnailArtifactsValidated, other.thumbnailArtifactsValidated) && _deepEquals(hiddenArtifactsValidated, other.hiddenArtifactsValidated) && _deepEquals(identityDuplicatesSuppressed, other.identityDuplicatesSuppressed) && _deepEquals(activeMediaExcluded, other.activeMediaExcluded) && _deepEquals(filteredIrrelevantCount, other.filteredIrrelevantCount) && _deepEquals(locationsInaccessible, other.locationsInaccessible) && _deepEquals(directoriesInspected, other.directoriesInspected) && _deepEquals(containersDiscovered, other.containersDiscovered) && _deepEquals(containersInspected, other.containersInspected) && _deepEquals(bytesScanned, other.bytesScanned) && _deepEquals(signatureMatches, other.signatureMatches) && _deepEquals(structurallyValidSegments, other.structurallyValidSegments) && _deepEquals(invalidSegments, other.invalidSegments) && _deepEquals(truncatedSegments, other.truncatedSegments) && _deepEquals(embeddedImagesValidated, other.embeddedImagesValidated) && _deepEquals(embeddedThumbnailsValidated, other.embeddedThumbnailsValidated) && _deepEquals(activeComparisonBudgetExhausted, other.activeComparisonBudgetExhausted) && _deepEquals(budgetLimitEvents, other.budgetLimitEvents);
   }
 
   @override
@@ -1877,7 +2085,7 @@ class DiagnosticsDto {
 
   @override
   String toString() {
-    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected)';
+    return 'DiagnosticsDto(sessionId: $sessionId, contractVersion: $contractVersion, state: $state, totalCandidates: $totalCandidates, progressEventsDropped: $progressEventsDropped, candidateBatchesDropped: $candidateBatchesDropped, elapsedMs: $elapsedMs, sources: $sources, failureReason: $failureReason, detailCode: $detailCode, recordsInspected: $recordsInspected, verifiedDeletedCandidates: $verifiedDeletedCandidates, rejectedOrdinaryPhotos: $rejectedOrdinaryPhotos, identicalContentExtraCopies: $identicalContentExtraCopies, invalidOrInaccessibleCount: $invalidOrInaccessibleCount, publishedCandidates: $publishedCandidates, restorationVerifiedCount: $restorationVerifiedCount, restorationFailedCount: $restorationFailedCount, categoryCounts: $categoryCounts, survivingCopiesValidated: $survivingCopiesValidated, thumbnailArtifactsValidated: $thumbnailArtifactsValidated, hiddenArtifactsValidated: $hiddenArtifactsValidated, identityDuplicatesSuppressed: $identityDuplicatesSuppressed, activeMediaExcluded: $activeMediaExcluded, filteredIrrelevantCount: $filteredIrrelevantCount, locationsInaccessible: $locationsInaccessible, directoriesInspected: $directoriesInspected, containersDiscovered: $containersDiscovered, containersInspected: $containersInspected, bytesScanned: $bytesScanned, signatureMatches: $signatureMatches, structurallyValidSegments: $structurallyValidSegments, invalidSegments: $invalidSegments, truncatedSegments: $truncatedSegments, embeddedImagesValidated: $embeddedImagesValidated, embeddedThumbnailsValidated: $embeddedThumbnailsValidated, activeComparisonBudgetExhausted: $activeComparisonBudgetExhausted, budgetLimitEvents: $budgetLimitEvents)';
   }
 }
 

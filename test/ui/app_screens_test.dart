@@ -29,6 +29,7 @@ class _FakeHost implements RecoveryHost {
   );
   int _sessionCounter = 0;
   Completer<void>? cancelCompleter;
+  domain.ScanRequest? lastRequest;
 
   @override
   Future<domain.CapabilitySnapshot> getCapabilities() {
@@ -57,6 +58,7 @@ class _FakeHost implements RecoveryHost {
 
   @override
   Future<String> startScan(domain.ScanRequest request) async {
+    lastRequest = request;
     _sessionCounter++;
     return 'session-$_sessionCounter';
   }
@@ -390,7 +392,7 @@ void main() {
     final host = _FakeHost()
       ..diagnosticsResult = const domain.Diagnostics(
         sessionId: 'session-1',
-        contractVersion: 4,
+        contractVersion: 5,
         state: domain.ScanTerminalState.completed,
         totalCandidates: 2,
         progressEventsDropped: 0,
@@ -1027,6 +1029,11 @@ void main() {
     required domain.QualityClass qualityClass,
     int widthPx = 4000,
     int heightPx = 3000,
+    domain.LocatorKind locatorKind = domain.LocatorKind.mediaStoreUri,
+    String? locatorUri = 'content://media/external/images/media/1',
+    String? hostLocatorUri,
+    int? containerOffset,
+    int? containerLength,
   }) async {
     controller.onCandidateBatch(
       domain.CandidateBatchEvent('session-1', [
@@ -1038,6 +1045,11 @@ void main() {
           qualityClass: qualityClass,
           widthPx: widthPx,
           heightPx: heightPx,
+          locatorKind: locatorKind,
+          locatorUri: locatorUri,
+          hostLocatorUri: hostLocatorUri,
+          containerOffset: containerOffset,
+          containerLength: containerLength,
           // Walk-surfaced copies have no restoration handler in this
           // build (Phase 8): they must never be offered for restore.
           restorationEligibility: domain.RestorationEligibility.ineligible,
@@ -1199,7 +1211,7 @@ void main() {
     final host = _FakeHost()
       ..diagnosticsResult = const domain.Diagnostics(
         sessionId: 'session-1',
-        contractVersion: 4,
+        contractVersion: 5,
         state: domain.ScanTerminalState.completed,
         totalCandidates: 3,
         progressEventsDropped: 0,
@@ -1245,5 +1257,188 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // -- Phase 4 carving presentation ---------------------------------------------
+
+  testWidgets('diagnostics shows Phase 4 carving rows when counters ran', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final host = _FakeHost()
+      ..diagnosticsResult = const domain.Diagnostics(
+        sessionId: 'session-1',
+        contractVersion: 5,
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 10,
+        progressEventsDropped: 0,
+        candidateBatchesDropped: 0,
+        elapsedMs: 9000,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+        recordsInspected: 40,
+        publishedCandidates: 10,
+        containersDiscovered: 12,
+        containersInspected: 11,
+        bytesScanned: 987654,
+        signatureMatches: 40,
+        structurallyValidSegments: 12,
+        invalidSegments: 20,
+        truncatedSegments: 8,
+        embeddedImagesValidated: 10,
+        embeddedThumbnailsValidated: 2,
+        activeComparisonBudgetExhausted: 3,
+        budgetLimitEvents: 1,
+      );
+    final controller = ScanController(host: host);
+    addTearDown(controller.dispose);
+    await controller.startScan();
+    await controller.reconcileDiagnostics();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: DiagnosticsScreen(controller: controller),
+      ),
+    );
+    await tester.pump();
+
+    await _scrollToText(tester, 'Containers discovered (carving)');
+    expect(find.text('Containers discovered (carving)'), findsOneWidget);
+    await _scrollToText(tester, 'Container bytes scanned');
+    expect(find.text('Container bytes scanned'), findsOneWidget);
+    expect(find.text('987654'), findsOneWidget);
+    await _scrollToText(tester, 'Embedded images validated');
+    expect(find.text('Embedded images validated'), findsOneWidget);
+    await _scrollToText(tester, 'Embedded EXIF thumbnails validated');
+    expect(
+      find.text('Embedded EXIF thumbnails validated'),
+      findsOneWidget,
+    );
+    await _scrollToText(tester, 'Budget limits hit');
+    expect(find.text('Budget limits hit'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('diagnostics hides carving rows when no carving ran', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final host = _FakeHost()
+      ..diagnosticsResult = const domain.Diagnostics(
+        sessionId: 'session-1',
+        contractVersion: 5,
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 1,
+        progressEventsDropped: 0,
+        candidateBatchesDropped: 0,
+        elapsedMs: 42,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+        recordsInspected: 9,
+        publishedCandidates: 1,
+      );
+    final controller = ScanController(host: host);
+    addTearDown(controller.dispose);
+    await controller.startScan();
+    await controller.reconcileDiagnostics();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: DiagnosticsScreen(controller: controller),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Containers discovered (carving)'), findsNothing);
+    expect(find.text('Embedded images validated'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('embedded carved copy is labelled Embedded without offsets', (
+    tester,
+  ) async {
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+    );
+    await _seedWalkCandidate(
+      tester,
+      controller,
+      candidateId: 'carve-e3',
+      displayName: 'gallery3d.db',
+      recoveryClass: domain.RecoveryClass.possibleSurvivingCopy,
+      evidenceTier: domain.EvidenceTier.e3SurvivingCopy,
+      qualityClass: domain.QualityClass.fullSize,
+      locatorKind: domain.LocatorKind.embeddedInContainer,
+      locatorUri: null,
+      hostLocatorUri: 'content://media/external/images/media/99',
+      containerOffset: 424242,
+      containerLength: 12345,
+    );
+
+    await _scrollToText(tester, 'Found photos');
+    expect(find.text('Copy found'), findsOneWidget);
+    expect(find.textContaining('Embedded'), findsWidgets);
+    // Byte offsets are diagnostics-only; they never reach the results UI.
+    expect(find.textContaining('424242'), findsNothing);
+
+    await _scrollToText(tester, 'gallery3d.db');
+    await tester.tap(
+      find.bySemanticsLabel('View photo details: gallery3d.db'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Inside another file'), findsOneWidget);
+    expect(find.textContaining('424242'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('continue incomplete scan is offered only after budget limits', (
+    tester,
+  ) async {
+    final host = _FakeHost();
+    final controller = await _startHomeScan(
+      tester,
+      width: 390,
+      textScale: 1.0,
+      host: host,
+    );
+    // A clean completion offers no continuation.
+    controller.onScanTerminated(
+      const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.partial,
+        totalCandidates: 0,
+        sources: [
+          domain.SourceOutcome(
+            sessionId: 'session-1',
+            sourceId: 'binary_artifact_carving_images',
+            status: domain.SourceScanStatus.completed,
+            candidatesEmitted: 0,
+            failureReason: domain.FailureReason.none,
+            detailCode: 'walk_budget_reached',
+            budgetLimitEvents: 2,
+          ),
+        ],
+        failureReason: domain.FailureReason.none,
+        budgetLimitEvents: 2,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await _scrollToText(tester, 'Continue incomplete scan');
+    expect(find.text('Continue incomplete scan'), findsOneWidget);
+    await tester.tap(find.text('Continue incomplete scan'));
+    await tester.pump();
+    expect(host.lastRequest?.continueIncomplete, isTrue);
+    expect(tester.takeException(), isNull);
+  });
 
 }

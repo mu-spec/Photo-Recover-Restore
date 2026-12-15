@@ -376,6 +376,17 @@ internal fun SourceOutcome.toDto(): SourceOutcomeDto = SourceOutcomeDto(
         filteredIrrelevantCount = filteredIrrelevantCount.toLong(),
         locationsInaccessible = locationsInaccessible.toLong(),
         directoriesInspected = directoriesInspected.toLong(),
+        containersDiscovered = containersDiscovered.toLong(),
+        containersInspected = containersInspected.toLong(),
+        bytesScanned = bytesScanned,
+        signatureMatches = signatureMatches.toLong(),
+        structurallyValidSegments = structurallyValidSegments.toLong(),
+        invalidSegments = invalidSegments.toLong(),
+        truncatedSegments = truncatedSegments.toLong(),
+        embeddedImagesValidated = embeddedImagesValidated.toLong(),
+        embeddedThumbnailsValidated = embeddedThumbnailsValidated.toLong(),
+        activeComparisonBudgetExhausted = activeComparisonBudgetExhausted.toLong(),
+        budgetLimitEvents = budgetLimitEvents.toLong(),
 )
 
 internal fun ScanProgressEvent.toDto(): ScanProgressDto = ScanProgressDto(
@@ -410,6 +421,17 @@ internal fun ScanTerminatedEvent.toDto(): ScanTerminatedDto = ScanTerminatedDto(
         filteredIrrelevantCount = filteredIrrelevantCount.toLong(),
         locationsInaccessible = locationsInaccessible.toLong(),
         directoriesInspected = directoriesInspected.toLong(),
+        containersDiscovered = containersDiscovered.toLong(),
+        containersInspected = containersInspected.toLong(),
+        bytesScanned = bytesScanned,
+        signatureMatches = signatureMatches.toLong(),
+        structurallyValidSegments = structurallyValidSegments.toLong(),
+        invalidSegments = invalidSegments.toLong(),
+        truncatedSegments = truncatedSegments.toLong(),
+        embeddedImagesValidated = embeddedImagesValidated.toLong(),
+        embeddedThumbnailsValidated = embeddedThumbnailsValidated.toLong(),
+        activeComparisonBudgetExhausted = activeComparisonBudgetExhausted.toLong(),
+        budgetLimitEvents = budgetLimitEvents.toLong(),
 )
 
 internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
@@ -440,6 +462,17 @@ internal fun RecoveryDiagnostics.toDto(): DiagnosticsDto = DiagnosticsDto(
         filteredIrrelevantCount = filteredIrrelevantCount.toLong(),
         locationsInaccessible = locationsInaccessible.toLong(),
         directoriesInspected = directoriesInspected.toLong(),
+        containersDiscovered = containersDiscovered.toLong(),
+        containersInspected = containersInspected.toLong(),
+        bytesScanned = bytesScanned,
+        signatureMatches = signatureMatches.toLong(),
+        structurallyValidSegments = structurallyValidSegments.toLong(),
+        invalidSegments = invalidSegments.toLong(),
+        truncatedSegments = truncatedSegments.toLong(),
+        embeddedImagesValidated = embeddedImagesValidated.toLong(),
+        embeddedThumbnailsValidated = embeddedThumbnailsValidated.toLong(),
+        activeComparisonBudgetExhausted = activeComparisonBudgetExhausted.toLong(),
+        budgetLimitEvents = budgetLimitEvents.toLong(),
 )
 
 internal fun CandidatePage.toDto(): CandidatePageDto = CandidatePageDto(
@@ -485,4 +518,5 @@ internal fun ScanRequestDto.toNative(): ScanRequest = ScanRequest(
     batchSize = batchSize.toInt(),
     maxConcurrency = maxConcurrency.toInt(),
     scope = scope.fromDto(),
+    continueIncomplete = continueIncomplete,
 )

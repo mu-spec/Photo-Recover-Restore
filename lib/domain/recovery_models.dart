@@ -698,6 +698,18 @@ class SourceOutcome {
     this.filteredIrrelevantCount = 0,
     this.locationsInaccessible = 0,
     this.directoriesInspected = 0,
+    // Phase 4 binary-carving accounting (carving source only; zero elsewhere).
+    this.containersDiscovered = 0,
+    this.containersInspected = 0,
+    this.bytesScanned = 0,
+    this.signatureMatches = 0,
+    this.structurallyValidSegments = 0,
+    this.invalidSegments = 0,
+    this.truncatedSegments = 0,
+    this.embeddedImagesValidated = 0,
+    this.embeddedThumbnailsValidated = 0,
+    this.activeComparisonBudgetExhausted = 0,
+    this.budgetLimitEvents = 0,
   });
 
   factory SourceOutcome.fromDto(bridge.SourceOutcomeDto dto) => SourceOutcome(
@@ -720,6 +732,17 @@ class SourceOutcome {
         filteredIrrelevantCount: dto.filteredIrrelevantCount,
         locationsInaccessible: dto.locationsInaccessible,
         directoriesInspected: dto.directoriesInspected,
+        containersDiscovered: dto.containersDiscovered,
+        containersInspected: dto.containersInspected,
+        bytesScanned: dto.bytesScanned,
+        signatureMatches: dto.signatureMatches,
+        structurallyValidSegments: dto.structurallyValidSegments,
+        invalidSegments: dto.invalidSegments,
+        truncatedSegments: dto.truncatedSegments,
+        embeddedImagesValidated: dto.embeddedImagesValidated,
+        embeddedThumbnailsValidated: dto.embeddedThumbnailsValidated,
+        activeComparisonBudgetExhausted: dto.activeComparisonBudgetExhausted,
+        budgetLimitEvents: dto.budgetLimitEvents,
       );
 
   final String sessionId;
@@ -759,6 +782,42 @@ class SourceOutcome {
 
   /// Directories actually descended by bounded walks.
   final int directoriesInspected;
+
+  // Phase 4 binary-carving accounting (genuinely reported by the carving
+  // source; zero for sources/sessions that do not carve).
+  /// Artifact-provenance containers presented to the carving source.
+  final int containersDiscovered;
+
+  /// Containers actually opened and signature-scanned.
+  final int containersInspected;
+
+  /// Container bytes read by the streaming signature scanner.
+  final int bytesScanned;
+
+  /// Signature offsets structurally attempted.
+  final int signatureMatches;
+
+  /// Segments passing full structural parsing.
+  final int structurallyValidSegments;
+
+  /// Segments rejected as malformed/self-contradictory.
+  final int invalidSegments;
+
+  /// Segments cut short by container EOF or segment bounds.
+  final int truncatedSegments;
+
+  /// Embedded segments passing structural parse + decode validation.
+  final int embeddedImagesValidated;
+
+  /// Genuine embedded EXIF thumbnails passing decode validation.
+  final int embeddedThumbnailsValidated;
+
+  /// Candidates whose active-relationship check could not run because
+  /// the bounded comparison budget was exhausted (unknown, disclosed).
+  final int activeComparisonBudgetExhausted;
+
+  /// Hard budget stops (container bytes, attempts, traversal) hit.
+  final int budgetLimitEvents;
 }
 
 class Diagnostics {
@@ -790,6 +849,18 @@ class Diagnostics {
     this.filteredIrrelevantCount = 0,
     this.locationsInaccessible = 0,
     this.directoriesInspected = 0,
+    // Phase 4 binary-carving accounting (carving source only; zero elsewhere).
+    this.containersDiscovered = 0,
+    this.containersInspected = 0,
+    this.bytesScanned = 0,
+    this.signatureMatches = 0,
+    this.structurallyValidSegments = 0,
+    this.invalidSegments = 0,
+    this.truncatedSegments = 0,
+    this.embeddedImagesValidated = 0,
+    this.embeddedThumbnailsValidated = 0,
+    this.activeComparisonBudgetExhausted = 0,
+    this.budgetLimitEvents = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -820,6 +891,17 @@ class Diagnostics {
         filteredIrrelevantCount: dto.filteredIrrelevantCount,
         locationsInaccessible: dto.locationsInaccessible,
         directoriesInspected: dto.directoriesInspected,
+        containersDiscovered: dto.containersDiscovered,
+        containersInspected: dto.containersInspected,
+        bytesScanned: dto.bytesScanned,
+        signatureMatches: dto.signatureMatches,
+        structurallyValidSegments: dto.structurallyValidSegments,
+        invalidSegments: dto.invalidSegments,
+        truncatedSegments: dto.truncatedSegments,
+        embeddedImagesValidated: dto.embeddedImagesValidated,
+        embeddedThumbnailsValidated: dto.embeddedThumbnailsValidated,
+        activeComparisonBudgetExhausted: dto.activeComparisonBudgetExhausted,
+        budgetLimitEvents: dto.budgetLimitEvents,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -869,6 +951,42 @@ class Diagnostics {
 
   /// Directories actually descended by bounded walks.
   final int directoriesInspected;
+
+  // Phase 4 binary-carving accounting (genuinely reported by the carving
+  // source; zero for sources/sessions that do not carve).
+  /// Artifact-provenance containers presented to the carving source.
+  final int containersDiscovered;
+
+  /// Containers actually opened and signature-scanned.
+  final int containersInspected;
+
+  /// Container bytes read by the streaming signature scanner.
+  final int bytesScanned;
+
+  /// Signature offsets structurally attempted.
+  final int signatureMatches;
+
+  /// Segments passing full structural parsing.
+  final int structurallyValidSegments;
+
+  /// Segments rejected as malformed/self-contradictory.
+  final int invalidSegments;
+
+  /// Segments cut short by container EOF or segment bounds.
+  final int truncatedSegments;
+
+  /// Embedded segments passing structural parse + decode validation.
+  final int embeddedImagesValidated;
+
+  /// Genuine embedded EXIF thumbnails passing decode validation.
+  final int embeddedThumbnailsValidated;
+
+  /// Candidates whose active-relationship check could not run because
+  /// the bounded comparison budget was exhausted (unknown, disclosed).
+  final int activeComparisonBudgetExhausted;
+
+  /// Hard budget stops (container bytes, attempts, traversal) hit.
+  final int budgetLimitEvents;
 
   /// Per-category counts (terminal only; empty while running).
   final List<CategoryCount> categoryCounts;
@@ -994,6 +1112,7 @@ class ScanRequest {
     this.batchSize = 50,
     this.maxConcurrency = 0,
     this.scope = ScanScope.all,
+    this.continueIncomplete = false,
   });
 
   bridge.ScanRequestDto toDto() => bridge.ScanRequestDto(
@@ -1002,12 +1121,17 @@ class ScanRequest {
         batchSize: batchSize,
         maxConcurrency: maxConcurrency,
         scope: scope.toBridge(),
+        continueIncomplete: continueIncomplete,
       );
 
   final int contractVersion;
   final List<String>? sourceIds;
   final int batchSize;
   final int maxConcurrency;
+
+  /// Phase 4: resume incomplete (budget-truncated/cancelled) walks from
+  /// saved traversal checkpoints instead of restarting coverage.
+  final bool continueIncomplete;
 
   /// Unified (all) or single-category-family scan. Default all preserves
   /// the existing photo flow (only the photo engine is implemented).
@@ -1093,6 +1217,18 @@ class ScanTerminatedEvent extends RecoveryEvent {
     this.filteredIrrelevantCount = 0,
     this.locationsInaccessible = 0,
     this.directoriesInspected = 0,
+    // Phase 4 binary-carving accounting (carving source only; zero elsewhere).
+    this.containersDiscovered = 0,
+    this.containersInspected = 0,
+    this.bytesScanned = 0,
+    this.signatureMatches = 0,
+    this.structurallyValidSegments = 0,
+    this.invalidSegments = 0,
+    this.truncatedSegments = 0,
+    this.embeddedImagesValidated = 0,
+    this.embeddedThumbnailsValidated = 0,
+    this.activeComparisonBudgetExhausted = 0,
+    this.budgetLimitEvents = 0,
     this.categoryCounts = const <CategoryCount>[],
   });
 
@@ -1120,6 +1256,17 @@ class ScanTerminatedEvent extends RecoveryEvent {
         filteredIrrelevantCount: dto.filteredIrrelevantCount,
         locationsInaccessible: dto.locationsInaccessible,
         directoriesInspected: dto.directoriesInspected,
+        containersDiscovered: dto.containersDiscovered,
+        containersInspected: dto.containersInspected,
+        bytesScanned: dto.bytesScanned,
+        signatureMatches: dto.signatureMatches,
+        structurallyValidSegments: dto.structurallyValidSegments,
+        invalidSegments: dto.invalidSegments,
+        truncatedSegments: dto.truncatedSegments,
+        embeddedImagesValidated: dto.embeddedImagesValidated,
+        embeddedThumbnailsValidated: dto.embeddedThumbnailsValidated,
+        activeComparisonBudgetExhausted: dto.activeComparisonBudgetExhausted,
+        budgetLimitEvents: dto.budgetLimitEvents,
         categoryCounts: dto.categoryCounts.map(CategoryCount.fromDto).toList(),
       );
 
@@ -1163,6 +1310,42 @@ class ScanTerminatedEvent extends RecoveryEvent {
 
   /// Directories actually descended by bounded walks.
   final int directoriesInspected;
+
+  // Phase 4 binary-carving accounting (genuinely reported by the carving
+  // source; zero for sources/sessions that do not carve).
+  /// Artifact-provenance containers presented to the carving source.
+  final int containersDiscovered;
+
+  /// Containers actually opened and signature-scanned.
+  final int containersInspected;
+
+  /// Container bytes read by the streaming signature scanner.
+  final int bytesScanned;
+
+  /// Signature offsets structurally attempted.
+  final int signatureMatches;
+
+  /// Segments passing full structural parsing.
+  final int structurallyValidSegments;
+
+  /// Segments rejected as malformed/self-contradictory.
+  final int invalidSegments;
+
+  /// Segments cut short by container EOF or segment bounds.
+  final int truncatedSegments;
+
+  /// Embedded segments passing structural parse + decode validation.
+  final int embeddedImagesValidated;
+
+  /// Genuine embedded EXIF thumbnails passing decode validation.
+  final int embeddedThumbnailsValidated;
+
+  /// Candidates whose active-relationship check could not run because
+  /// the bounded comparison budget was exhausted (unknown, disclosed).
+  final int activeComparisonBudgetExhausted;
+
+  /// Hard budget stops (container bytes, attempts, traversal) hit.
+  final int budgetLimitEvents;
 
   /// Per-category counts at termination (mirrors Diagnostics).
   final List<CategoryCount> categoryCounts;

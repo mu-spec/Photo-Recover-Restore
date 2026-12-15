@@ -166,7 +166,6 @@ class WalkLogicTest {
         hashMatchesActive: Boolean = false,
         thumbnailTiedToActive: Boolean = false,
         irrelevant: Boolean = false,
-        activeIndexCoversVolume: Boolean = false,
     ) = WalkPublicationLogic.decide(
         sourceKind = sourceKind,
         locationKind = locationKind,
@@ -175,7 +174,6 @@ class WalkLogicTest {
         hashMatchesActive = hashMatchesActive,
         thumbnailTiedToActive = thumbnailTiedToActive,
         irrelevant = irrelevant,
-        activeIndexCoversVolume = activeIndexCoversVolume,
     )
 
     @Test
@@ -206,30 +204,26 @@ class WalkLogicTest {
     }
 
     @Test
-    fun ordinaryFileNeedsIndexCoverage() {
-        // Ordinary visible location + no proven index coverage: reject,
-        // because publishing it could mislabel an existing gallery photo.
+    fun ordinaryLocationIsAlwaysRejected() {
+        // Phase 4 correction: MediaStore absence (even with a complete
+        // index) never qualifies an ordinary existing image. A STANDARD
+        // location always rejects for the hidden/cache walk sources —
+        // meaningful artifact provenance is required for E3/E4.
         assertEquals(
             WalkPublication.RejectOrdinary,
             decide(locationKind = WalkLocationKind.STANDARD),
         )
-        // With coverage proven and the file absent from the index: E3.
         assertEquals(
-            WalkPublication.Publish(
-                RecoveryClass.POSSIBLE_SURVIVING_COPY,
-                EvidenceTier.E3_SURVIVING_COPY,
-            ),
+            WalkPublication.RejectOrdinary,
             decide(
+                sourceKind = WalkSourceKind.CACHE_SURVIVORS,
                 locationKind = WalkLocationKind.STANDARD,
-                activeIndexCoversVolume = true,
             ),
         )
-        // Extensionless files are strongly non-ordinary even without coverage.
+        // Extensionless alone does not rescue an ordinary location:
+        // provenance is a property of the location, not the name.
         assertEquals(
-            WalkPublication.Publish(
-                RecoveryClass.POSSIBLE_SURVIVING_COPY,
-                EvidenceTier.E3_SURVIVING_COPY,
-            ),
+            WalkPublication.RejectOrdinary,
             decide(
                 locationKind = WalkLocationKind.STANDARD,
                 hasUsableExtension = false,

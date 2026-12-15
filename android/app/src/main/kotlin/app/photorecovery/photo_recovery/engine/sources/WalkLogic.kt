@@ -18,10 +18,12 @@ import app.photorecovery.photo_recovery.engine.model.SourceDomain
  *    here by construction — the worst outcome is E3/E4);
  *  - a file that is, or byte-matches, active gallery media is never
  *    published by a walk source;
- *  - ordinary files in ordinary locations are published only when the
- *    active-media index demonstrably covers their volume — when index
- *    coverage is unknown, only strongly non-ordinary provenance (hidden /
- *    temp / `.nomedia`-marked / extensionless-temp locations) may publish;
+ *  - ordinary files in ordinary locations are **never** published by
+ *    walk sources: absence from MediaStore alone must not qualify an
+ *    ordinary existing image as a recovery artifact (Phase 4 correction
+ *    of the Phase 3 coverage gate). Publication requires meaningful
+ *    artifact provenance (hidden/temp/`.nomedia`/cache/thumbnail/
+ *    embedded-container locations);
  *  - tiny asset-like images (icons, stickers, …) are filtered, never
  *    presented as recovered photos.
  */
@@ -221,7 +223,6 @@ object WalkPublicationLogic {
         hashMatchesActive: Boolean,
         thumbnailTiedToActive: Boolean,
         irrelevant: Boolean,
-        activeIndexCoversVolume: Boolean,
     ): WalkPublication {
         // Active-media exclusion is absolute for walk sources: a gallery
         // photo (or an exact copy of one) seen through a file path is an
@@ -248,13 +249,13 @@ object WalkPublicationLogic {
             WalkSourceKind.HIDDEN_SURVIVORS,
             WalkSourceKind.CACHE_SURVIVORS,
             -> {
-                val stronglyNonOrdinary =
-                    locationKind != WalkLocationKind.STANDARD || !hasUsableExtension
-                if (!stronglyNonOrdinary && !activeIndexCoversVolume) {
-                    // Ordinary visible file, and we cannot prove it is not
-                    // active gallery media. Publishing it as a "surviving
-                    // copy" could mislabel an existing photo — the one
-                    // failure this product must never commit.
+                if (locationKind == WalkLocationKind.STANDARD) {
+                    // Ordinary visible file in an ordinary location. Its
+                    // absence from MediaStore proves nothing: it may be
+                    // an unindexed existing gallery photo (indexer lag,
+                    // selected-photos exclusion, `.nomedia` elsewhere).
+                    // Meaningful artifact provenance is required for
+                    // E3/E4 publication (Phase 4 correction).
                     WalkPublication.RejectOrdinary
                 } else {
                     val cacheProvenance =
@@ -285,6 +286,10 @@ data class WalkBudgets(
     val maxEntriesPerDir: Int = 5_000,
     /** Maximum files presented to validation per source per scan. */
     val maxFilesInspected: Int = 60_000,
+    /** Maximum files listed during traversal per source per scan
+     * (Phase 4 continuation/budget accounting; effectively inert for
+     * Phase 3 sources, binding for the carving source). */
+    val maxFilesTraversed: Int = 1_000_000,
     /** Files smaller than this are never inspected as photos. */
     val minFileBytes: Long = 32L,
     /** Files larger than this are counted invalid, never silently skipped. */

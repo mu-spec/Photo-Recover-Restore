@@ -397,7 +397,18 @@ class DiagnosticsScreen extends StatelessWidget {
               'activeExcluded=${outcome.activeMediaExcluded} '
               'filtered=${outcome.filteredIrrelevantCount} '
               'locInaccessible=${outcome.locationsInaccessible} '
-              'dirsInspected=${outcome.directoriesInspected}',
+              'dirsInspected=${outcome.directoriesInspected} '
+              'containers=${outcome.containersDiscovered}/'
+              '${outcome.containersInspected} '
+              'bytesScanned=${outcome.bytesScanned} '
+              'signatures=${outcome.signatureMatches} '
+              'validSegments=${outcome.structurallyValidSegments} '
+              'invalidSegments=${outcome.invalidSegments} '
+              'truncatedSegments=${outcome.truncatedSegments} '
+              'embedded=${outcome.embeddedImagesValidated} '
+              'embeddedThumbs=${outcome.embeddedThumbnailsValidated} '
+              'activeCmpExhausted=${outcome.activeComparisonBudgetExhausted} '
+              'budgetEvents=${outcome.budgetLimitEvents}',
               style: AppText.technical,
             ),
             const SizedBox(height: 4),
@@ -491,6 +502,62 @@ class DiagnosticsScreen extends StatelessWidget {
             InfoRow(
               label: 'Directories inspected',
               value: '${diag.directoriesInspected}',
+            ),
+          ],
+          if (diag.containersDiscovered > 0 ||
+              diag.containersInspected > 0 ||
+              diag.bytesScanned > 0 ||
+              diag.signatureMatches > 0 ||
+              diag.structurallyValidSegments > 0 ||
+              diag.invalidSegments > 0 ||
+              diag.truncatedSegments > 0 ||
+              diag.embeddedImagesValidated > 0 ||
+              diag.embeddedThumbnailsValidated > 0 ||
+              diag.activeComparisonBudgetExhausted > 0 ||
+              diag.budgetLimitEvents > 0) ...[
+            InfoRow(
+              label: 'Containers discovered (carving)',
+              value: '${diag.containersDiscovered}',
+            ),
+            InfoRow(
+              label: 'Containers inspected (carving)',
+              value: '${diag.containersInspected}',
+            ),
+            InfoRow(
+              label: 'Container bytes scanned',
+              value: '${diag.bytesScanned}',
+            ),
+            InfoRow(
+              label: 'Signature matches attempted',
+              value: '${diag.signatureMatches}',
+            ),
+            InfoRow(
+              label: 'Structurally valid segments',
+              value: '${diag.structurallyValidSegments}',
+            ),
+            InfoRow(
+              label: 'Invalid segments rejected',
+              value: '${diag.invalidSegments}',
+            ),
+            InfoRow(
+              label: 'Truncated segments rejected',
+              value: '${diag.truncatedSegments}',
+            ),
+            InfoRow(
+              label: 'Embedded images validated',
+              value: '${diag.embeddedImagesValidated}',
+            ),
+            InfoRow(
+              label: 'Embedded EXIF thumbnails validated',
+              value: '${diag.embeddedThumbnailsValidated}',
+            ),
+            InfoRow(
+              label: 'Active comparisons exhausted (unknown kept)',
+              value: '${diag.activeComparisonBudgetExhausted}',
+            ),
+            InfoRow(
+              label: 'Budget limits hit',
+              value: '${diag.budgetLimitEvents}',
             ),
           ],
           InfoRow(

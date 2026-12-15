@@ -271,6 +271,21 @@ class RecoveryScreen extends StatelessWidget {
           busy: c.phase == ScanPhase.starting,
           onPressed: scanning ? null : () => c.startScan(),
         ),
+        if (!scanning && _incompleteCoverage(c)) ...[
+          const SizedBox(height: 10),
+          SecondaryButton(
+            label: 'Continue incomplete scan',
+            icon: Icons.playlist_play_outlined,
+            onPressed: () => c.startScan(continueIncomplete: true),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'The last scan hit its safety limits before checking '
+            'everything. Continuing resumes where it stopped instead '
+            'of starting over.',
+            style: AppText.secondary,
+          ),
+        ],
         if (scanning) ...[
           const SizedBox(height: 16),
           const Center(child: ScanProgressBar(active: true)),
@@ -603,6 +618,8 @@ class RecoveryScreen extends StatelessWidget {
     final (classLabel, classColor) = _classPresentationFor(candidate);
     final meta = [
       _domainLabel(candidate.domain),
+      if (candidate.locatorKind == LocatorKind.embeddedInContainer)
+        'Embedded',
       _formatLabel(candidate.format),
       if (candidate.sizeBytes != null) _sizeLabel(candidate.sizeBytes!),
       if (candidate.widthPx != null)
@@ -899,6 +916,9 @@ class RecoveryScreen extends StatelessWidget {
                   children: [
                     _fact('Type', _formatLabel(candidate.format)),
                     _fact('Where', _domainLabel(candidate.domain)),
+                    if (candidate.locatorKind ==
+                        LocatorKind.embeddedInContainer)
+                      _fact('Recovered from', 'Inside another file'),
                     if (candidate.sizeBytes != null)
                       _fact('Size', _sizeLabel(candidate.sizeBytes!)),
                     if (candidate.widthPx != null)
@@ -996,12 +1016,14 @@ class RecoveryScreen extends StatelessWidget {
         RecoveryClass.invalidOrIrrelevant => ('Invalid', AppColors.error),
       };
 
-  /// Phase 3 walk source ids (mirror the Kotlin engine). Used only to
-  /// word the empty-result summary honestly when file walks ran.
+  /// Phase 3/4 walk + carving source ids (mirror the Kotlin engine).
+  /// Used only to word the empty-result summary honestly when file
+  /// walks or container carving actually ran.
   static const Set<String> _walkSourceIds = {
     'hidden_survivor_walk_images',
     'thumbnail_store_walk_images',
     'cache_survivor_walk_images',
+    'binary_artifact_carving_images',
   };
 
   /// Evidence-tier description for the details sheet. E1/E2 keep their
@@ -1029,6 +1051,18 @@ class RecoveryScreen extends StatelessWidget {
                   'its measured size.',
         EvidenceTier.none => 'Found in storage. Deletion was not confirmed.',
       };
+
+  /// True when the last terminal explicitly reports budget-truncated
+  /// coverage (Phase 4): a continuation scan can resume those walks.
+  /// Never inferred from candidate counts or elapsed time.
+  bool _incompleteCoverage(ScanController c) {
+    final terminal = c.terminal;
+    if (terminal == null) return false;
+    if (terminal.detailCode == 'walk_budget_reached') return true;
+    return terminal.sources.any(
+      (o) => o.detailCode == 'walk_budget_reached',
+    );
+  }
 
   String _domainLabel(SourceDomain domain) => switch (domain) {
         SourceDomain.galleryCamera => 'Gallery',

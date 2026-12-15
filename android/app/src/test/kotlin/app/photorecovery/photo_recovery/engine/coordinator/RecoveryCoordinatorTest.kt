@@ -175,6 +175,50 @@ class RecoveryCoordinatorTest {
         }
     }
 
+    /** Source reporting Phase 4 carving counters (contract v5). */
+    private class CarvingCountingSource(
+        sourceId: String,
+        private val templates: List<RecoveryCandidate>,
+    ) : RecoverySource {
+        override val descriptor: SourceDescriptor = SourceDescriptor(
+            sourceId = sourceId,
+            plane = AccessPlane.MEDIA_STORE,
+        )
+
+        override suspend fun scan(
+            context: SourceScanContext,
+            emit: suspend (RecoveryCandidate) -> Unit,
+        ): SourceOutcome {
+            for (template in templates) {
+                context.checkActive()
+                emit(
+                    template.copy(
+                        sessionId = context.sessionId,
+                        sourceId = descriptor.sourceId,
+                    ),
+                )
+            }
+            return SourceOutcome(
+                sessionId = context.sessionId,
+                sourceId = descriptor.sourceId,
+                status = SourceScanStatus.COMPLETED,
+                candidatesEmitted = templates.size,
+                recordsInspected = 12,
+                containersDiscovered = 9,
+                containersInspected = 8,
+                bytesScanned = 123456,
+                signatureMatches = 40,
+                structurallyValidSegments = 12,
+                invalidSegments = 20,
+                truncatedSegments = 8,
+                embeddedImagesValidated = 10,
+                embeddedThumbnailsValidated = 2,
+                activeComparisonBudgetExhausted = 3,
+                budgetLimitEvents = 1,
+            )
+        }
+    }
+
     private class HangingSource(sourceId: String) : RecoverySource {
         override val descriptor: SourceDescriptor =
             SourceDescriptor(sourceId = sourceId, plane = AccessPlane.MEDIA_STORE)
@@ -597,6 +641,44 @@ class RecoveryCoordinatorTest {
         assertNotNull(diagnostics)
         assertEquals(42, diagnostics!!.directoriesInspected)
         assertEquals(40, diagnostics.activeMediaExcluded)
+    }
+
+    @Test
+    fun carvingCountersAggregateIntoDiagnosticsAndTerminated() = runTest {
+        val harness = Harness(
+            testScheduler,
+            availableSnapshot("binary_artifact_carving_images"),
+        )
+        harness.registry.register(
+            CarvingCountingSource("binary_artifact_carving_images", templates(2)),
+        )
+
+        val sessionId = assertStarted(
+            harness.coordinator.start(ScanRequest(continueIncomplete = true)),
+        )
+        testScheduler.advanceUntilIdle()
+
+        val terminal = harness.listener.terminated.single()
+        assertEquals(ScanTerminalState.COMPLETED, terminal.state)
+        assertEquals(9, terminal.containersDiscovered)
+        assertEquals(8, terminal.containersInspected)
+        assertEquals(123456L, terminal.bytesScanned)
+        assertEquals(40, terminal.signatureMatches)
+        assertEquals(12, terminal.structurallyValidSegments)
+        assertEquals(20, terminal.invalidSegments)
+        assertEquals(8, terminal.truncatedSegments)
+        assertEquals(10, terminal.embeddedImagesValidated)
+        assertEquals(2, terminal.embeddedThumbnailsValidated)
+        assertEquals(3, terminal.activeComparisonBudgetExhausted)
+        assertEquals(1, terminal.budgetLimitEvents)
+
+        val diagnostics = harness.coordinator.diagnostics(sessionId)
+        assertNotNull(diagnostics)
+        assertEquals(9, diagnostics!!.containersDiscovered)
+        assertEquals(123456L, diagnostics.bytesScanned)
+        assertEquals(10, diagnostics.embeddedImagesValidated)
+        assertEquals(2, diagnostics.embeddedThumbnailsValidated)
+        assertEquals(1, diagnostics.budgetLimitEvents)
     }
 
     @Test

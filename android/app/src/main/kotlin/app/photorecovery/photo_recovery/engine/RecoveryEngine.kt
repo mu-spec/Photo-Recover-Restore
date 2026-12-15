@@ -18,10 +18,12 @@ import app.photorecovery.photo_recovery.engine.sources.RecoverySourceRegistry
 import app.photorecovery.photo_recovery.engine.sources.MediaStoreTrashConfigs
 import app.photorecovery.photo_recovery.engine.sources.ActiveMediaIndexer
 import app.photorecovery.photo_recovery.engine.sources.AndroidVolumeRoots
+import app.photorecovery.photo_recovery.engine.sources.BinaryArtifactCarvingSource
 import app.photorecovery.photo_recovery.engine.sources.CacheSurvivorWalkSource
 import app.photorecovery.photo_recovery.engine.sources.HiddenSurvivorWalkSource
 import app.photorecovery.photo_recovery.engine.sources.SharedActiveMediaIndex
 import app.photorecovery.photo_recovery.engine.sources.ThumbnailStoreWalkSource
+import app.photorecovery.photo_recovery.engine.sources.WalkCheckpointStore
 import app.photorecovery.photo_recovery.engine.sources.WalkIdentityRegistry
 import app.photorecovery.photo_recovery.engine.sources.filePathContentValidator
 import app.photorecovery.photo_recovery.engine.validation.AndroidCandidateContentValidator
@@ -48,6 +50,13 @@ import kotlinx.coroutines.SupervisorJob
  * user-granted SAF trees), all sharing one per-scan active-media index
  * and one cross-source identity registry so the same underlying item is
  * never presented twice and active gallery media is never mislabelled.
+ *
+ * Phase 4 adds the binary-artifact carving source: bounded streaming
+ * signature carving inside legitimately accessible containers (legacy
+ * seeds, user-granted SAF trees, MediaStore-indexed cache/thumbnail
+ * media) with structural parsing, genuine decode validation, EXIF
+ * thumbnail extraction, and checkpointed continuation of incomplete
+ * walks. Carved candidates stay restore-ineligible until Phase 8.
  */
 class RecoveryEngine(
     context: Context,
@@ -96,6 +105,14 @@ class RecoveryEngine(
     /** Cross-source identity claims for walk discoveries (per scan). */
     val walkIdentityRegistry = WalkIdentityRegistry()
 
+    /**
+     * Phase 4 continuation checkpoints: per-source traversal positions
+     * held for the engine lifetime so a budget-truncated or cancelled
+     * walk can resume ("continue incomplete scan") without silently
+     * losing coverage.
+     */
+    val walkCheckpointStore = WalkCheckpointStore()
+
     val registry = RecoverySourceRegistry().apply {
         // Phase 3A: only the implemented Images trash config is registered.
         // VIDEO/AUDIO configs are prepared (MediaStoreTrashConfigs) but not
@@ -121,6 +138,7 @@ class RecoveryEngine(
                 uriValidator = contentValidator,
                 fileValidator = fileContentValidator,
                 volumeRootsProvider = volumeRoots,
+                checkpointStore = walkCheckpointStore,
             ),
         )
         register(
@@ -130,6 +148,7 @@ class RecoveryEngine(
                 uriValidator = contentValidator,
                 fileValidator = fileContentValidator,
                 volumeRootsProvider = volumeRoots,
+                checkpointStore = walkCheckpointStore,
             ),
         )
         register(
@@ -139,6 +158,24 @@ class RecoveryEngine(
                 uriValidator = contentValidator,
                 fileValidator = fileContentValidator,
                 volumeRootsProvider = volumeRoots,
+                checkpointStore = walkCheckpointStore,
+                contentResolver = appContext.contentResolver,
+                safGrantManager = safGrantManager,
+            ),
+        )
+        // Phase 4 bounded binary-artifact carving (E3/E4): streams
+        // signatures inside legitimately accessible containers and
+        // publishes only structurally valid, decode-validated embedded
+        // segments (plus genuine EXIF thumbnails). Gated on the shared
+        // media plane; every lane is probed at scan time.
+        register(
+            BinaryArtifactCarvingSource(
+                sharedActiveIndex = sharedActiveMediaIndex,
+                identityRegistry = walkIdentityRegistry,
+                uriValidator = contentValidator,
+                fileValidator = fileContentValidator,
+                volumeRootsProvider = volumeRoots,
+                checkpointStore = walkCheckpointStore,
                 contentResolver = appContext.contentResolver,
                 safGrantManager = safGrantManager,
             ),

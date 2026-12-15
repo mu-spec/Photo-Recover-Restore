@@ -55,11 +55,24 @@ data class ActiveMediaIndex(
     val coveredVolumeIds: Set<String> = emptySet(),
     /** True when the index hit its row cap (coverage may be partial). */
     val truncated: Boolean = false,
+    /**
+     * True only when every indexable volume was fully indexed with paths
+     * (Phase 4 correction): a capped, interrupted, partially visible or
+     * failed index is **never** complete. Anything that needs "the whole
+     * library was checked" must consult this flag, not row counts.
+     */
+    val complete: Boolean = false,
     val rowCount: Int = 0,
 ) {
     fun isActivePath(canonicalPath: String): Boolean = canonicalPath in paths
 
-    fun coversVolume(volumeId: String): Boolean = volumeId in coveredVolumeIds
+    /**
+     * Per-volume coverage claim. Conservative since Phase 4: global
+     * truncation invalidates every volume claim, because rows beyond the
+     * cap could belong to any volume's tail.
+     */
+    fun coversVolume(volumeId: String): Boolean =
+        !truncated && volumeId in coveredVolumeIds
 
     /**
      * Evidence-permitting thumbnail tie: an active entry with the same
@@ -119,6 +132,19 @@ object ActiveMediaIndexLogic {
     } catch (e: Exception) {
         path.trim().replace('\\', '/')
     }
+
+    /**
+     * Pure completeness rule (Phase 4 correction): the index is complete
+     * only when it did not truncate and every indexable volume ended up
+     * in the covered set. A failed/interrupted volume therefore poisons
+     * completeness even though other volumes may still be usable.
+     */
+    fun isComplete(
+        coveredVolumeIds: Set<String>,
+        indexableVolumeIds: Set<String>,
+        truncated: Boolean,
+    ): Boolean = !truncated && indexableVolumeIds.isNotEmpty() &&
+        coveredVolumeIds.containsAll(indexableVolumeIds)
 
     /**
      * Whether a volume's active rows may be queried for the index.
@@ -232,6 +258,21 @@ object ActiveMediaIndexer {
             )
         }
 
+        // API 24-28 fallback indexes the primary collection under the
+        // fallback id; completeness must require that coverage too (a
+        // failed legacy query must never read as a complete index).
+        val indexableIds = if (indexable.isEmpty() &&
+            Build.VERSION.SDK_INT < 29
+        ) {
+            setOf(PRIMARY_FALLBACK_ID)
+        } else {
+            indexable.map { it.volumeId }.toSet()
+        }
+        val complete = ActiveMediaIndexLogic.isComplete(
+            coveredVolumeIds = covered,
+            indexableVolumeIds = indexableIds,
+            truncated = truncated,
+        )
         return ActiveMediaIndex(
             paths = paths,
             uris = uris,
@@ -240,6 +281,7 @@ object ActiveMediaIndexer {
             byName = byName,
             coveredVolumeIds = covered,
             truncated = truncated,
+            complete = complete,
             rowCount = rows,
         )
     }

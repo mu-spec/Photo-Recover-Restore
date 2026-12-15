@@ -1,9 +1,9 @@
 package app.photorecovery.photo_recovery.engine.model
 
-/** Bridge/model contract version (v4 in Phase 3: file-walk survivor/
- * thumbnail counters on source outcomes/diagnostics/termination). Bump
- * only with a schema change (see pigeons/recovery_api.dart). */
-const val RECOVERY_CONTRACT_VERSION: Int = 4
+/** Bridge/model contract version (v5 in Phase 4: carving counters +
+ * scan continuation flag). Bump only with a schema change (see
+ * pigeons/recovery_api.dart). */
+const val RECOVERY_CONTRACT_VERSION: Int = 5
 
 /**
  * Immutable snapshot of *authorised* access at a moment in time.
@@ -96,4 +96,8 @@ data class ScanRequest(
     val maxConcurrency: Int = 0,
     /** Unified (ALL) or single-category-family scan (Phase 3A). */
     val scope: ScanScope = ScanScope.ALL,
+    /** Phase 4: resume each walk source from its saved traversal
+     * checkpoint instead of restarting coverage from zero. Checkpoints
+     * advance monotonically and clear when a walk completes. */
+    val continueIncomplete: Boolean = false,
 )

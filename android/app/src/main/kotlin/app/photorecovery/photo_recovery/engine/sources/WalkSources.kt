@@ -44,6 +44,7 @@ abstract class BaseWalkPhotoSource(
     protected val uriValidator: CandidateContentValidator,
     protected val fileValidator: CandidateContentValidator,
     protected val volumeRootsProvider: (List<StorageVolumeInfo>) -> List<VolumeRoot>,
+    protected val checkpointStore: WalkCheckpointStore,
 ) : RecoverySource {
 
     protected abstract val kind: WalkSourceKind
@@ -62,12 +63,16 @@ abstract class BaseWalkPhotoSource(
         onFile: suspend (WalkItem) -> Unit,
     ): WalkRunSummary
 
-    final override suspend fun scan(
+    /**
+     * Builds the per-file handler. Default: the Phase 3 validation
+     * pipeline. The carving source overrides this with its binary
+     * pipeline over the same traversal substrate.
+     */
+    protected open fun createFileHandler(
         context: SourceScanContext,
+        counters: WalkCounters,
         emit: suspend (RecoveryCandidate) -> Unit,
-    ): SourceOutcome {
-        val counters = WalkCounters(descriptor.sourceId)
-        identityRegistry.beginSession(context.sessionId)
+    ): suspend (WalkItem) -> Unit {
         val processor = WalkFileProcessor(
             sourceKind = kind,
             sourceId = descriptor.sourceId,
@@ -79,14 +84,51 @@ abstract class BaseWalkPhotoSource(
             fileValidator = fileValidator,
             uriValidator = uriValidator,
         )
-        val state = WalkTraversalState()
-        val summary = runWalks(context, counters, state) { item ->
+        return { item ->
             processor.process(item, emit)
             if (counters.recordsInspected % PROGRESS_EVERY_FILES == 0) {
                 context.emitProgress(
                     itemsScanned = counters.recordsInspected,
                     candidatesFound = counters.published,
                     messageCode = messageCode,
+                )
+            }
+        }
+    }
+
+    final override suspend fun scan(
+        context: SourceScanContext,
+        emit: suspend (RecoveryCandidate) -> Unit,
+    ): SourceOutcome {
+        val counters = WalkCounters(descriptor.sourceId)
+        identityRegistry.beginSession(context.sessionId)
+        val state = WalkTraversalState()
+        // Phase 4 continuation: resume from the saved traversal position
+        // when asked; a fresh scan clears stale checkpoints explicitly.
+        val resumedFrom = if (context.continueIncomplete) {
+            checkpointStore.load(descriptor.sourceId)
+        } else {
+            checkpointStore.clear(descriptor.sourceId)
+            0L
+        }
+        state.skipFilesRemaining = resumedFrom
+        var completedClean = false
+        val summary = try {
+            val walked = runWalks(
+                context, counters, state,
+                createFileHandler(context, counters, emit),
+            )
+            completedClean = !counters.budgetTruncated && !state.stopped
+            walked
+        } finally {
+            // Incomplete (budget-truncated or cancelled) walks save their
+            // traversal position for continuation; complete walks clear it.
+            if (completedClean) {
+                checkpointStore.clear(descriptor.sourceId)
+            } else {
+                checkpointStore.save(
+                    descriptor.sourceId,
+                    resumedFrom + state.filesSeen,
                 )
             }
         }
@@ -159,8 +201,10 @@ class HiddenSurvivorWalkSource(
     uriValidator: CandidateContentValidator,
     fileValidator: CandidateContentValidator,
     volumeRootsProvider: (List<StorageVolumeInfo>) -> List<VolumeRoot>,
+    checkpointStore: WalkCheckpointStore,
 ) : BaseWalkPhotoSource(
-    sharedActiveIndex, identityRegistry, uriValidator, fileValidator, volumeRootsProvider,
+    sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
+    volumeRootsProvider, checkpointStore,
 ) {
 
     override val kind: WalkSourceKind = WalkSourceKind.HIDDEN_SURVIVORS
@@ -240,8 +284,10 @@ class ThumbnailStoreWalkSource(
     uriValidator: CandidateContentValidator,
     fileValidator: CandidateContentValidator,
     volumeRootsProvider: (List<StorageVolumeInfo>) -> List<VolumeRoot>,
+    checkpointStore: WalkCheckpointStore,
 ) : BaseWalkPhotoSource(
-    sharedActiveIndex, identityRegistry, uriValidator, fileValidator, volumeRootsProvider,
+    sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
+    volumeRootsProvider, checkpointStore,
 ) {
 
     override val kind: WalkSourceKind = WalkSourceKind.THUMBNAIL_STORES
@@ -400,10 +446,12 @@ class CacheSurvivorWalkSource(
     uriValidator: CandidateContentValidator,
     fileValidator: CandidateContentValidator,
     volumeRootsProvider: (List<StorageVolumeInfo>) -> List<VolumeRoot>,
+    checkpointStore: WalkCheckpointStore,
     private val contentResolver: ContentResolver,
     private val safGrantManager: SafGrantManager,
 ) : BaseWalkPhotoSource(
-    sharedActiveIndex, identityRegistry, uriValidator, fileValidator, volumeRootsProvider,
+    sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
+    volumeRootsProvider, checkpointStore,
 ) {
 
     override val kind: WalkSourceKind = WalkSourceKind.CACHE_SURVIVORS

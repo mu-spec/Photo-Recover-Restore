@@ -20,8 +20,8 @@ import org.junit.Test
 class DtoMapperTest {
 
     @Test
-    fun contractVersionIsFour() {
-        assertEquals(4, RECOVERY_CONTRACT_VERSION)
+    fun contractVersionIsFive() {
+        assertEquals(5, RECOVERY_CONTRACT_VERSION)
         // The bridge start-scan guard follows the generated schema
         // constant and must never drift from it again (Phase 3).
         assertEquals(
@@ -213,6 +213,7 @@ class DtoMapperTest {
             batchSize = 25,
             maxConcurrency = 2,
             scope = ScanScope.VIDEO,
+            continueIncomplete = true,
         )
         val native = dto.toNative()
         assertEquals(RECOVERY_CONTRACT_VERSION, native.contractVersion)
@@ -223,6 +224,7 @@ class DtoMapperTest {
             app.photorecovery.photo_recovery.engine.model.ScanScope.VIDEO,
             native.scope,
         )
+        assertEquals(true, native.continueIncomplete)
     }
 
     @Test
@@ -233,8 +235,10 @@ class DtoMapperTest {
             batchSize = 50,
             maxConcurrency = 0,
             scope = ScanScope.ALL,
+            continueIncomplete = false,
         )
         assertEquals(null, dto.toNative().sourceIds)
+        assertEquals(false, dto.toNative().continueIncomplete)
         assertEquals(
             app.photorecovery.photo_recovery.engine.model.ScanScope.ALL,
             dto.toNative().scope,

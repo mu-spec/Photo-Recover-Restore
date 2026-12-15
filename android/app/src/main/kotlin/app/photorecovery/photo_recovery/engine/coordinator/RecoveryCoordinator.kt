@@ -230,6 +230,7 @@ class RecoveryCoordinator(
                                         batchSize = batchSize,
                                         droppedProgress = droppedProgress,
                                         droppedBatches = droppedBatches,
+                                        continueIncomplete = request.continueIncomplete,
                                     )
                                     outcomes[source.descriptor.sourceId] = outcome
                                     deliverSourceFinished(session.sessionId, outcome)
@@ -297,6 +298,7 @@ class RecoveryCoordinator(
         batchSize: Int,
         droppedProgress: AtomicLong,
         droppedBatches: AtomicLong,
+        continueIncomplete: Boolean = false,
     ): SourceOutcome {
         val sourceId = source.descriptor.sourceId
         // Revalidate capability immediately before starting this source: a
@@ -352,6 +354,7 @@ class RecoveryCoordinator(
                 )
                 if (!delivered) droppedProgress.incrementAndGet()
             },
+            continueIncomplete = continueIncomplete,
         )
 
         return try {
@@ -533,6 +536,23 @@ class RecoveryCoordinator(
                 orderedOutcomes.sumOf { it.locationsInaccessible },
             directoriesInspected =
                 orderedOutcomes.sumOf { it.directoriesInspected },
+            containersDiscovered =
+                orderedOutcomes.sumOf { it.containersDiscovered },
+            containersInspected =
+                orderedOutcomes.sumOf { it.containersInspected },
+            bytesScanned = orderedOutcomes.sumOf { it.bytesScanned },
+            signatureMatches = orderedOutcomes.sumOf { it.signatureMatches },
+            structurallyValidSegments =
+                orderedOutcomes.sumOf { it.structurallyValidSegments },
+            invalidSegments = orderedOutcomes.sumOf { it.invalidSegments },
+            truncatedSegments = orderedOutcomes.sumOf { it.truncatedSegments },
+            embeddedImagesValidated =
+                orderedOutcomes.sumOf { it.embeddedImagesValidated },
+            embeddedThumbnailsValidated =
+                orderedOutcomes.sumOf { it.embeddedThumbnailsValidated },
+            activeComparisonBudgetExhausted =
+                orderedOutcomes.sumOf { it.activeComparisonBudgetExhausted },
+            budgetLimitEvents = orderedOutcomes.sumOf { it.budgetLimitEvents },
             publishedCandidates = orderedOutcomes.sumOf { it.candidatesEmitted },
             categoryCounts = categoryCountsFor(session.sessionId),
             restorationVerifiedCount = restoreCounters?.snapshot()?.verifiedCount ?: 0,
@@ -573,6 +593,21 @@ class RecoveryCoordinator(
                     filteredIrrelevantCount = diagnostics.filteredIrrelevantCount,
                     locationsInaccessible = diagnostics.locationsInaccessible,
                     directoriesInspected = diagnostics.directoriesInspected,
+                    containersDiscovered = diagnostics.containersDiscovered,
+                    containersInspected = diagnostics.containersInspected,
+                    bytesScanned = diagnostics.bytesScanned,
+                    signatureMatches = diagnostics.signatureMatches,
+                    structurallyValidSegments =
+                        diagnostics.structurallyValidSegments,
+                    invalidSegments = diagnostics.invalidSegments,
+                    truncatedSegments = diagnostics.truncatedSegments,
+                    embeddedImagesValidated =
+                        diagnostics.embeddedImagesValidated,
+                    embeddedThumbnailsValidated =
+                        diagnostics.embeddedThumbnailsValidated,
+                    activeComparisonBudgetExhausted =
+                        diagnostics.activeComparisonBudgetExhausted,
+                    budgetLimitEvents = diagnostics.budgetLimitEvents,
                 ),
             )
         }

@@ -140,6 +140,17 @@ void main() {
       filteredIrrelevantCount: 0,
       locationsInaccessible: 0,
           directoriesInspected: 0,
+      containersDiscovered: 0,
+          containersInspected: 0,
+          bytesScanned: 0,
+          signatureMatches: 0,
+          structurallyValidSegments: 0,
+          invalidSegments: 0,
+          truncatedSegments: 0,
+          embeddedImagesValidated: 0,
+          embeddedThumbnailsValidated: 0,
+          activeComparisonBudgetExhausted: 0,
+          budgetLimitEvents: 0,
           categoryCounts: [
             bridge.CategoryCountDto(
               category: bridge.FileCategory.photo,

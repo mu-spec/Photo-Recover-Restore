@@ -10,8 +10,13 @@ import android.net.Uri
 import android.os.Build
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
+import app.photorecovery.photo_recovery.engine.sources.ContainerByteSources
+import app.photorecovery.photo_recovery.engine.sources.LimitingInputStream
 import app.photorecovery.photo_recovery.engine.validation.ImageSampling
+import java.io.BufferedInputStream
 import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -59,18 +64,31 @@ class AndroidCandidatePreviewGenerator(
         maxWidthPx: Int,
     ): PreviewOutcome = withContext(ioDispatcher) {
         val target = maxWidthPx.coerceIn(MIN_WIDTH_PX, MAX_WIDTH_PX)
-        val locator = candidate.locatorUri
-            ?: return@withContext PreviewOutcome(
-                candidateId = candidate.candidateId,
-                available = false,
-                reasonCode = REASON_NO_LOCATOR,
-            )
+        // Phase 4: embedded candidates carry no locator of their own —
+        // the host locator plus the validated byte range is the locator.
+        val embedded = candidate.locatorKind == LocatorKind.EMBEDDED_IN_CONTAINER
+        val locator = if (embedded) {
+            candidate.hostLocatorUri
+        } else {
+            candidate.locatorUri
+        } ?: return@withContext PreviewOutcome(
+            candidateId = candidate.candidateId,
+            available = false,
+            reasonCode = REASON_NO_LOCATOR,
+        )
         val dir = File(appContext.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
         val file = File(dir, fileNameFor(candidate.candidateId, target))
         val lock = locks.computeIfAbsent(file.absolutePath) { Mutex() }
         lock.withLock {
-            existingPreview(candidate.candidateId, file)
-                ?: producePreview(candidate, locator, target, file, dir)
+            // Embedded candidates always revalidate segment integrity
+            // below; a cached file from an earlier byte state of the
+            // container is never served.
+            if (embedded) {
+                producePreview(candidate, locator, target, file, dir)
+            } else {
+                existingPreview(candidate.candidateId, file)
+                    ?: producePreview(candidate, locator, target, file, dir)
+            }
         }
     }
 
@@ -111,12 +129,26 @@ class AndroidCandidatePreviewGenerator(
         // ContentResolver cannot open. Open those from the filesystem;
         // media/SAF locators keep the resolver path. Either way the
         // preview is always decoded from the candidate's own bytes.
-        fun openStream(): java.io.InputStream? =
-            if (candidate.locatorKind == LocatorKind.FILE_PATH) {
+        val embedded = candidate.locatorKind == LocatorKind.EMBEDDED_IN_CONTAINER
+
+        // Phase 4 integrity gate: reopen the host, stream exactly the
+        // validated byte range, and compare its SHA-256 with the
+        // candidate's. Deleted containers, revoked grants, ejected
+        // storage and changed bytes all fail closed here — a preview is
+        // never produced from bytes that are not the validated segment.
+        if (embedded && !verifySegmentIntegrity(candidate)) {
+            return unavailable(candidateId, REASON_SEGMENT_CHANGED)
+        }
+
+        fun openStream(): InputStream? = when {
+            embedded -> openEmbeddedSegment(candidate)
+            candidate.locatorKind == LocatorKind.FILE_PATH ->
                 runCatching { File(locatorUri).inputStream() }.getOrNull()
-            } else {
-                runCatching { appContext.contentResolver.openInputStream(uri) }.getOrNull()
-            }
+
+            else -> runCatching {
+                appContext.contentResolver.openInputStream(uri)
+            }.getOrNull()
+        }
 
         // Pass 1: bounds only (no allocation of pixel data).
         var boundsWidth = 0
@@ -159,7 +191,9 @@ class AndroidCandidatePreviewGenerator(
                 }
                 bitmap = BitmapFactory.decodeStream(input, null, options)
             }
-            if (bitmap == null && Build.VERSION.SDK_INT >= 28) {
+            if (bitmap == null && Build.VERSION.SDK_INT >= 28 && !embedded) {
+                // The ImageDecoder fallback decodes a whole source; it is
+                // never valid for an embedded byte range.
                 bitmap = decodeViaImageDecoder(
                     uri, boundsWidth, boundsHeight, targetWidthPx,
                     filePath = if (candidate.locatorKind == LocatorKind.FILE_PATH) {
@@ -203,6 +237,68 @@ class AndroidCandidatePreviewGenerator(
         } finally {
             if (oriented !== decoded) oriented.recycle()
             decoded.recycle()
+        }
+    }
+
+    /**
+     * Opens exactly the candidate's byte range of its host container:
+     * content URIs (MediaStore/SAF) via the resolver, raw paths via the
+     * filesystem. Returns null when the host is gone or unreadable.
+     */
+    private fun openEmbeddedSegment(candidate: RecoveryCandidate): InputStream? {
+        val host = candidate.hostLocatorUri ?: return null
+        val offset = candidate.containerOffset ?: return null
+        val length = candidate.containerLength ?: return null
+        if (length <= 0L || offset < 0L) return null
+        val raw: InputStream = try {
+            if (host.startsWith("content://")) {
+                appContext.contentResolver.openInputStream(Uri.parse(host))
+            } else {
+                File(host).inputStream()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        val buffered = BufferedInputStream(raw, 64 * 1024)
+        ContainerByteSources.skipFully(buffered, offset)
+        return LimitingInputStream(buffered, length)
+    }
+
+    /**
+     * Streams the candidate's segment and compares its SHA-256 (and exact
+     * length) with the validated values. Any failure — missing host,
+     * short read, hash mismatch — returns false.
+     */
+    private fun verifySegmentIntegrity(candidate: RecoveryCandidate): Boolean {
+        val expectedLength = candidate.containerLength ?: return false
+        val expectedSha = candidate.sha256 ?: return false
+        val stream = openEmbeddedSegment(candidate) ?: return false
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                if (read == 0) continue
+                digest.update(buffer, 0, read)
+                total += read
+                if (total > expectedLength) break
+            }
+            total == expectedLength &&
+                digest.digest().joinToString("") { "%02x".format(it) } == expectedSha
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        } finally {
+            try {
+                stream.close()
+            } catch (e: Exception) {
+                // Best-effort close only.
+            }
         }
     }
 
@@ -288,6 +384,7 @@ class AndroidCandidatePreviewGenerator(
         private const val REASON_IO_ERROR = "io_error"
         private const val REASON_UNSUPPORTED_FORMAT = "unsupported_format"
         private const val REASON_DECODE_FAILED = "decode_failed"
+        private const val REASON_SEGMENT_CHANGED = "segment_changed"
         private const val REASON_OUT_OF_MEMORY = "insufficient_memory"
 
         /** Cache-safe file name (candidate ids are never used as raw paths). */

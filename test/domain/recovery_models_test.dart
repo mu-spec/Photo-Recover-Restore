@@ -192,6 +192,14 @@ void main() {
       const request = domain.ScanRequest(sourceIds: ['src-b']);
       expect(request.toDto().sourceIds, ['src-b']);
     });
+
+    test('continueIncomplete defaults false and forwards when set', () {
+      const fresh = domain.ScanRequest();
+      expect(fresh.continueIncomplete, isFalse);
+      expect(fresh.toDto().continueIncomplete, isFalse);
+      const resumed = domain.ScanRequest(continueIncomplete: true);
+      expect(resumed.toDto().continueIncomplete, isTrue);
+    });
   });
 
   group('typed events', () {
@@ -235,6 +243,17 @@ void main() {
               filteredIrrelevantCount: 3,
               locationsInaccessible: 1,
               directoriesInspected: 120,
+              containersDiscovered: 9,
+              containersInspected: 8,
+              bytesScanned: 123456,
+              signatureMatches: 40,
+              structurallyValidSegments: 12,
+              invalidSegments: 20,
+              truncatedSegments: 8,
+              embeddedImagesValidated: 10,
+              embeddedThumbnailsValidated: 2,
+              activeComparisonBudgetExhausted: 3,
+              budgetLimitEvents: 1,
             ),
           ],
           failureReason: bridge.FailureReason.sourceFailed,
@@ -256,6 +275,17 @@ void main() {
           filteredIrrelevantCount: 3,
           locationsInaccessible: 1,
           directoriesInspected: 120,
+              containersDiscovered: 9,
+          containersInspected: 8,
+          bytesScanned: 123456,
+          signatureMatches: 40,
+          structurallyValidSegments: 12,
+          invalidSegments: 20,
+          truncatedSegments: 8,
+          embeddedImagesValidated: 10,
+          embeddedThumbnailsValidated: 2,
+          activeComparisonBudgetExhausted: 3,
+          budgetLimitEvents: 1,
         ),
       );
       expect(event.state, domain.ScanTerminalState.failed);
@@ -264,7 +294,7 @@ void main() {
       expect(event.recordsInspected, 41);
       expect(event.verifiedDeletedCandidates, 3);
       expect(event.publishedCandidates, 3);
-      // Phase 3 walk counters map exhaustively (contract v4).
+      // Phase 3 walk counters map exhaustively (contract v4, kept in v5).
       expect(event.survivingCopiesValidated, 11);
       expect(event.thumbnailArtifactsValidated, 4);
       expect(event.hiddenArtifactsValidated, 6);
@@ -273,6 +303,20 @@ void main() {
       expect(event.filteredIrrelevantCount, 3);
       expect(event.locationsInaccessible, 1);
       expect(event.directoriesInspected, 120);
+      // Phase 4 carving counters map exhaustively (contract v5).
+      expect(event.containersDiscovered, 9);
+      expect(event.containersInspected, 8);
+      expect(event.bytesScanned, 123456);
+      expect(event.signatureMatches, 40);
+      expect(event.structurallyValidSegments, 12);
+      expect(event.invalidSegments, 20);
+      expect(event.truncatedSegments, 8);
+      expect(event.embeddedImagesValidated, 10);
+      expect(event.embeddedThumbnailsValidated, 2);
+      expect(event.activeComparisonBudgetExhausted, 3);
+      expect(event.budgetLimitEvents, 1);
+      expect(event.sources.single.containersDiscovered, 9);
+      expect(event.sources.single.embeddedImagesValidated, 10);
       expect(event.sources.single.survivingCopiesValidated, 11);
       expect(event.sources.single.directoriesInspected, 120);
       expect(event.sources.single.rejectedOrdinaryPhotos, 35);

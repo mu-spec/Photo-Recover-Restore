@@ -69,6 +69,31 @@ data class ScanTerminatedEvent(
     val locationsInaccessible: Int = 0,
     /** Directories actually descended during bounded walks. */
     val directoriesInspected: Int = 0,
+
+    // Phase 4 carving accounting (contract v5; zero for non-carving sources).
+    /** Files with artifact provenance discovered as potential containers. */
+    val containersDiscovered: Int = 0,
+    /** Containers actually scanned in this session. */
+    val containersInspected: Int = 0,
+    /** Total container bytes read by signature scanners. */
+    val bytesScanned: Long = 0L,
+    /** Candidate signature starts attempted. */
+    val signatureMatches: Int = 0,
+    /** Segments passing structural parse (pre-decode gate). */
+    val structurallyValidSegments: Int = 0,
+    /** Signature starts rejected (malformed, undecodable, whole-file). */
+    val invalidSegments: Int = 0,
+    /** Segments truncated by container EOF or segment-size bounds. */
+    val truncatedSegments: Int = 0,
+    /** Full embedded images passing genuine content validation. */
+    val embeddedImagesValidated: Int = 0,
+    /** Embedded thumbnails passing genuine content validation. */
+    val embeddedThumbnailsValidated: Int = 0,
+    /** Candidates whose active-relationship check ran out of budget
+     * (relationship honestly unknown, never assumed absent). */
+    val activeComparisonBudgetExhausted: Int = 0,
+    /** Times a resource budget limited coverage (reported, not silent). */
+    val budgetLimitEvents: Int = 0,
 ) : RecoveryEvent
 
 /** Genuine per-category accounting derived from the retained candidate
@@ -115,6 +140,31 @@ data class SourceOutcome(
     val locationsInaccessible: Int = 0,
     /** Directories actually descended by bounded walks. */
     val directoriesInspected: Int = 0,
+
+    // Phase 4 carving accounting (contract v5; zero for non-carving sources).
+    /** Files with artifact provenance discovered as potential containers. */
+    val containersDiscovered: Int = 0,
+    /** Containers actually scanned in this session. */
+    val containersInspected: Int = 0,
+    /** Total container bytes read by signature scanners. */
+    val bytesScanned: Long = 0L,
+    /** Candidate signature starts attempted. */
+    val signatureMatches: Int = 0,
+    /** Segments passing structural parse (pre-decode gate). */
+    val structurallyValidSegments: Int = 0,
+    /** Signature starts rejected (malformed, undecodable, whole-file). */
+    val invalidSegments: Int = 0,
+    /** Segments truncated by container EOF or segment-size bounds. */
+    val truncatedSegments: Int = 0,
+    /** Full embedded images passing genuine content validation. */
+    val embeddedImagesValidated: Int = 0,
+    /** Embedded thumbnails passing genuine content validation. */
+    val embeddedThumbnailsValidated: Int = 0,
+    /** Candidates whose active-relationship check ran out of budget
+     * (relationship honestly unknown, never assumed absent). */
+    val activeComparisonBudgetExhausted: Int = 0,
+    /** Times a resource budget limited coverage (reported, not silent). */
+    val budgetLimitEvents: Int = 0,
 )
 
 /** Immutable per-session diagnostics snapshot (on-device only). */
@@ -155,4 +205,29 @@ data class RecoveryDiagnostics(
     val filteredIrrelevantCount: Int = 0,
     val locationsInaccessible: Int = 0,
     val directoriesInspected: Int = 0,
+
+    // Phase 4 carving accounting (contract v5; zero for non-carving sources).
+    /** Files with artifact provenance discovered as potential containers. */
+    val containersDiscovered: Int = 0,
+    /** Containers actually scanned in this session. */
+    val containersInspected: Int = 0,
+    /** Total container bytes read by signature scanners. */
+    val bytesScanned: Long = 0L,
+    /** Candidate signature starts attempted. */
+    val signatureMatches: Int = 0,
+    /** Segments passing structural parse (pre-decode gate). */
+    val structurallyValidSegments: Int = 0,
+    /** Signature starts rejected (malformed, undecodable, whole-file). */
+    val invalidSegments: Int = 0,
+    /** Segments truncated by container EOF or segment-size bounds. */
+    val truncatedSegments: Int = 0,
+    /** Full embedded images passing genuine content validation. */
+    val embeddedImagesValidated: Int = 0,
+    /** Embedded thumbnails passing genuine content validation. */
+    val embeddedThumbnailsValidated: Int = 0,
+    /** Candidates whose active-relationship check ran out of budget
+     * (relationship honestly unknown, never assumed absent). */
+    val activeComparisonBudgetExhausted: Int = 0,
+    /** Times a resource budget limited coverage (reported, not silent). */
+    val budgetLimitEvents: Int = 0,
 )

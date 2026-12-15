@@ -391,6 +391,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   Future<bool> startScan({
     List<String>? sourceIds,
     ScanScope scope = ScanScope.all,
+    bool continueIncomplete = false,
   }) async {
     if (_disposed || isScanning) {
       // Client-side duplicate prevention (native side enforces it too).
@@ -412,7 +413,11 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     notifyListeners();
     try {
       final id = await _host.startScan(
-        ScanRequest(sourceIds: sourceIds, scope: scope),
+        ScanRequest(
+          sourceIds: sourceIds,
+          scope: scope,
+          continueIncomplete: continueIncomplete,
+        ),
       );
       _sessionId = id;
       _lastSessionId = id;
@@ -552,6 +557,25 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       publishedCandidates: diag.publishedCandidates,
       restorationVerifiedCount: diag.restorationVerifiedCount,
       restorationFailedCount: diag.restorationFailedCount,
+      survivingCopiesValidated: diag.survivingCopiesValidated,
+      thumbnailArtifactsValidated: diag.thumbnailArtifactsValidated,
+      hiddenArtifactsValidated: diag.hiddenArtifactsValidated,
+      identityDuplicatesSuppressed: diag.identityDuplicatesSuppressed,
+      activeMediaExcluded: diag.activeMediaExcluded,
+      filteredIrrelevantCount: diag.filteredIrrelevantCount,
+      locationsInaccessible: diag.locationsInaccessible,
+      directoriesInspected: diag.directoriesInspected,
+      containersDiscovered: diag.containersDiscovered,
+      containersInspected: diag.containersInspected,
+      bytesScanned: diag.bytesScanned,
+      signatureMatches: diag.signatureMatches,
+      structurallyValidSegments: diag.structurallyValidSegments,
+      invalidSegments: diag.invalidSegments,
+      truncatedSegments: diag.truncatedSegments,
+      embeddedImagesValidated: diag.embeddedImagesValidated,
+      embeddedThumbnailsValidated: diag.embeddedThumbnailsValidated,
+      activeComparisonBudgetExhausted: diag.activeComparisonBudgetExhausted,
+      budgetLimitEvents: diag.budgetLimitEvents,
       categoryCounts: diag.categoryCounts,
     );
     _lastSessionId = diag.sessionId;

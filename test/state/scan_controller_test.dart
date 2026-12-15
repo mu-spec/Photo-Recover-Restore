@@ -193,6 +193,20 @@ void main() {
       controller.dispose();
     });
 
+    test('continueIncomplete is forwarded to the host request', () async {
+      final host = _FakeHost();
+      final controller = ScanController(host: host);
+      expect(await controller.startScan(continueIncomplete: true), isTrue);
+      expect(host.lastScanRequest?.continueIncomplete, isTrue);
+      controller.dispose();
+
+      final host2 = _FakeHost();
+      final controller2 = ScanController(host: host2);
+      expect(await controller2.startScan(), isTrue);
+      expect(host2.lastScanRequest?.continueIncomplete, isFalse);
+      controller2.dispose();
+    });
+
     test('duplicate start is rejected client-side', () async {
       final host = _FakeHost();
       final controller = ScanController(host: host);
@@ -758,7 +772,7 @@ void main() {
       final host = _FakeHost()
         ..diagnosticsResult = const domain.Diagnostics(
           sessionId: 'session-1',
-          contractVersion: 4,
+          contractVersion: 5,
           state: domain.ScanTerminalState.completed,
           totalCandidates: 3,
           progressEventsDropped: 0,

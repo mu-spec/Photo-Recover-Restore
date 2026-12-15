@@ -57,6 +57,8 @@ class SourceScanContext(
     private val cancelledProvider: () -> Boolean,
     private val activeChecker: () -> Unit,
     private val progressEmitter: suspend (itemsScanned: Int, candidatesFound: Int, messageCode: String?) -> Unit,
+    /** Phase 4: resume walk sources from saved traversal checkpoints. */
+    val continueIncomplete: Boolean = false,
 ) {
     val isCancelled: Boolean
         get() = cancelledProvider()
