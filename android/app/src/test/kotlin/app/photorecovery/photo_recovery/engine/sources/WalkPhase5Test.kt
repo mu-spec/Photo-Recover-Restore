@@ -341,10 +341,10 @@ class WalkPhase5Test {
     // --- Backup-location provenance ----------------------------------------
 
     @Test
-    fun backupFolderFilePublishesAsPossibleBackupCopyNeverDeleted() {
+    fun genericBackupManifestIsNotPublicationProvenance() {
         val file = tempFile("IMG_2023.jpg", jpegBytes())
-        // Phase 8 (§23): positive backup-artifact provenance — a
-        // recognized backup index sibling in the same directory.
+        // A generic name-and-size listing in a manifest-named sibling
+        // is not an authenticated backup format.
         File(file.parentFile, "backup_index.json").writeText(
             "IMG_2023.jpg\t" + file.length() + "\n" +
                 "IMG_2022.jpg\t123\nnotes.txt\t10\n",
@@ -354,19 +354,15 @@ class WalkPhase5Test {
             harness.processor(photo = FakePhotoValidator(mapOf(file.absolutePath to validPhoto(file.length())))),
             item(file, listOf("backup")),
         )
-        val candidate = harness.published.single()
-        assertEquals(SourceDomain.BACKUP_SHARED, candidate.domain)
-        // E3 possible surviving copy — deletion is never claimed.
-        assertEquals(EvidenceTier.E3_SURVIVING_COPY, candidate.evidenceTier)
-        assertEquals(RecoveryClass.POSSIBLE_SURVIVING_COPY, candidate.recoveryClass)
-        assertEquals(1, harness.counters.backupArtifactsValidated)
-        assertEquals(0, harness.counters.rejectedOrdinary)
+        assertTrue(harness.published.isEmpty())
+        assertEquals(0, harness.counters.backupArtifactsValidated)
+        assertEquals(1, harness.counters.rejectedOrdinary)
     }
 
     @Test
     fun removableVolumeInspectionIsCounted() {
         val file = tempFile("IMG_SD.jpg", jpegBytes())
-        // Phase 8 (§23): backup index sibling proves artifact provenance.
+        // A generic sibling index must not establish backup provenance.
         File(file.parentFile, "backup_index.json").writeText(
             "IMG_2023.jpg\t" + file.length() + "\n" +
                 "IMG_2022.jpg\t123\nnotes.txt\t10\n",
@@ -376,10 +372,10 @@ class WalkPhase5Test {
             harness.processor(photo = FakePhotoValidator(mapOf(file.absolutePath to validPhoto(file.length())))),
             item(file, listOf("backup"), isRemovableVolume = true),
         )
-        assertEquals(1, harness.published.size)
-        assertEquals("sd1", harness.published.single().volumeId)
+        assertTrue(harness.published.isEmpty())
         assertEquals(1, harness.counters.removableVolumeFilesInspected)
-        assertEquals(1, harness.counters.backupArtifactsValidated)
+        assertEquals(0, harness.counters.backupArtifactsValidated)
+        assertEquals(1, harness.counters.rejectedOrdinary)
     }
 
     // --- Pure classifier / gate rules --------------------------------------
@@ -479,7 +475,7 @@ class WalkPhase5Test {
     }
 
     @Test
-    fun publicationGateBackupStandardPublishesMessagingStandardRejects() {
+    fun publicationGateRejectsUnrecognizedBackupStructures() {
         fun decide(
             domain: SourceDomain,
             activeIndexComplete: Boolean = true,
@@ -498,26 +494,18 @@ class WalkPhase5Test {
             hashVerifiedNotActive = hashVerifiedNotActive,
             backupStructureProven = backupStructureProven,
         )
-        val backupDecision = decide(SourceDomain.BACKUP_SHARED)
-        assertTrue(backupDecision is WalkPublication.Publish)
-        assertEquals(
-            EvidenceTier.E3_SURVIVING_COPY,
-            (backupDecision as WalkPublication.Publish).evidenceTier,
-        )
-        // §3: without proven-complete index coverage the same backup
-        // location is an ordinary file — rejected, never inflated.
+        // No format-specific backup parser is implemented: all generic
+        // manifests/folder names remain excluded regardless of their
+        // name/size claims or active-index metadata.
+        assertEquals(WalkPublication.RejectOrdinary, decide(SourceDomain.BACKUP_SHARED))
         assertEquals(
             WalkPublication.RejectOrdinary,
             decide(SourceDomain.BACKUP_SHARED, activeIndexComplete = false),
         )
-        // §17: without byte-proven non-activity (verified hash) the
-        // backup exception fails closed even with complete coverage.
         assertEquals(
             WalkPublication.RejectOrdinary,
             decide(SourceDomain.BACKUP_SHARED, hashVerifiedNotActive = false),
         )
-        // Phase 8 (§23): complete index + verified hash WITHOUT positive
-        // backup-artifact provenance still fails closed.
         assertEquals(
             WalkPublication.RejectOrdinary,
             decide(SourceDomain.BACKUP_SHARED, backupStructureProven = false),

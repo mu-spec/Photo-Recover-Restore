@@ -66,28 +66,6 @@ data class ActiveMediaIndex(
     val complete: Boolean = false,
     val rowCount: Int = 0,
 ) {
-    /**
-     * Phase 9 (§14): per-index memo of measured active-entry SHA-256
-     * values, keyed by content URI. The same active row can sit in a
-     * same-size bucket compared against many candidates; hashing it
-     * once per index lifetime (one scan — the index is rebuilt per
-     * scan) replaces repeated full reads. Only successful full hashes
-     * are cached; failures are honestly retried next time. Bounded.
-     * Not a constructor property: equality/copy semantics unchanged.
-     */
-    private val activeHashCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-
-    private fun cachedActiveSha(
-        contentUri: String,
-        validator: (String) -> String?,
-    ): String? {
-        activeHashCache[contentUri]?.let { return it }
-        val sha = validator(contentUri)
-        if (sha != null && activeHashCache.size < MAX_ACTIVE_HASH_CACHE) {
-            activeHashCache[contentUri] = sha
-        }
-        return sha
-    }
 
     fun isActivePath(canonicalPath: String): Boolean = canonicalPath in paths
 
@@ -132,12 +110,12 @@ data class ActiveMediaIndex(
         for (entry in bucket) {
             if (examined >= maxRowsToHash) return false
             examined++
-            val activeSha = cachedActiveSha(entry.contentUri) { uri ->
-                try {
-                    validator.validate(uri).sha256
-                } catch (e: Exception) {
-                    null
-                }
+            val activeSha = try {
+                validator.validate(entry.contentUri).sha256
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
             if (activeSha != null && activeSha == sha256) return true
         }
@@ -161,12 +139,12 @@ data class ActiveMediaIndex(
         for (entry in bucket) {
             if (examined >= maxRowsToHash) return false
             examined++
-            val activeSha = cachedActiveSha(entry.contentUri) { uri ->
-                try {
-                    validator.validate(uri).sha256
-                } catch (e: Exception) {
-                    null
-                }
+            val activeSha = try {
+                validator.validate(entry.contentUri).sha256
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
             if (activeSha != null && activeSha == sha256) return true
         }

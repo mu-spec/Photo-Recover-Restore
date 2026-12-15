@@ -815,10 +815,12 @@ String _performanceLabel(String key) {
       return 'First published batch (from scan start)';
     case 'invariant_validation_ms':
       return 'Invariant validation (total measured)';
-    case 'validation_reuse_hits':
-      return 'Validation evidence reuses';
-    case 'validation_reuse_misses':
-      return 'Validation evidence computations';
+    case 'invariant_validation_runs':
+      return 'Current-evidence validations';
+    case 'validation_cache_bypasses':
+      return 'Stale-evidence cache bypasses';
+    case 'heavy_operations_high_water':
+      return 'Peak combined heavy operations';
     case 'source_concurrency_high_water':
       return 'Peak concurrent sources';
     case 'source_cancelled':
@@ -855,8 +857,9 @@ List<MapEntry<String, int>> _sortedPerformanceEntries(Diagnostics diag) {
     'preview_coalesced',
     'preview_ms',
     'invariant_validation_ms',
-    'validation_reuse_hits',
-    'validation_reuse_misses',
+    'invariant_validation_runs',
+    'validation_cache_bypasses',
+    'heavy_operations_high_water',
     'restore_copy_ms',
     'restore_hash_ms',
     'restore_items',

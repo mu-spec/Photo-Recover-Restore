@@ -120,6 +120,11 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   /// Non-overlap guard for reconciliation ticks.
   bool _reconcileInFlight = false;
+  bool _terminalStoreReconcileInFlight = false;
+
+  /// Next authoritative-store offset polled while live (notifications can
+  /// be dropped); terminal reconciliation performs a complete sweep.
+  int _storeReconcileOffset = 0;
 
   bool _disposed = false;
 
@@ -518,7 +523,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     ScanScope scope = ScanScope.all,
     bool continueIncomplete = false,
   }) async {
-    if (_disposed || isScanning) {
+    if (_disposed || isScanning || _terminalStoreReconcileInFlight) {
       // Client-side duplicate prevention (native side enforces it too).
       return false;
     }
@@ -528,6 +533,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _candidates.clear();
     _candidateIds.clear();
     _candidateIndex.clear();
+    _storeReconcileOffset = 0;
     _progressBySource.clear();
     _outcomesBySource.clear();
     _selectedCandidateIds.clear();
@@ -629,6 +635,11 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       for (final outcome in diag.sources) {
         _outcomesBySource[outcome.sourceId] = outcome;
       }
+      await _reconcileCandidateStore(
+        id,
+        fullSweep: diag.state != ScanTerminalState.running,
+      );
+      if (_disposed || !_isCurrentSession(id)) return;
       if (diag.state != ScanTerminalState.running) {
         _finalizeFromDiagnostics(diag);
       }
@@ -727,6 +738,71 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _stopReconciliation();
   }
 
+  Future<void> _reconcileCandidateStore(
+    String id, {
+    required bool fullSweep,
+  }) async {
+    var offset = fullSweep ? 0 : _storeReconcileOffset;
+    final accumulated = <RecoveryCandidate>[];
+    var pages = 0;
+    var total = 0;
+    while (true) {
+      final page = await _host.getCandidatesPage(
+        sessionId: id,
+        offset: offset,
+        limit: 200,
+      );
+      final stillOwned = _isCurrentSession(id) ||
+          (fullSweep && _sessionId == null && _lastSessionId == id);
+      if (_disposed || !stillOwned) return;
+      total = page.totalMatching;
+      if (fullSweep) {
+        accumulated.addAll(page.candidates);
+      } else {
+        _mergeAuthoritativeCandidates(page.candidates);
+      }
+      offset += page.candidates.length;
+      pages++;
+      if (!page.hasMore || (!fullSweep && pages >= 4)) break;
+    }
+    if (fullSweep) {
+      // The native CandidateStore is authoritative at termination, including
+      // updates lost with a dropped batch event. Preserve selection IDs.
+      _candidates
+        ..clear()
+        ..addAll(accumulated);
+      _candidateIds
+        ..clear()
+        ..addAll(accumulated.map((candidate) => candidate.candidateId));
+      _candidateIndex
+        ..clear()
+        ..addEntries(List.generate(
+          accumulated.length,
+          (index) => MapEntry(accumulated[index].candidateId, index),
+        ));
+    } else {
+      _storeReconcileOffset = offset > total ? 0 : offset;
+    }
+  }
+
+  bool _mergeAuthoritativeCandidates(List<RecoveryCandidate> incoming) {
+    var changed = false;
+    for (final candidate in incoming) {
+      final existingIndex = _candidateIndex[candidate.candidateId];
+      if (existingIndex != null) {
+        if (_candidates[existingIndex] != candidate) {
+          _candidates[existingIndex] = candidate;
+          changed = true;
+        }
+      } else if (_candidateIds.add(candidate.candidateId)) {
+        _candidateIndex[candidate.candidateId] = _candidates.length;
+        _candidates.add(candidate);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   /// Loads one deterministic page of candidates for the active/last session
   /// and merges it into the accumulated list (deduplicated by candidate id).
   Future<void> loadCandidatePage({
@@ -741,13 +817,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
         offset: offset,
         limit: limit,
       );
-      var changed = false;
-      for (final candidate in page.candidates) {
-        if (_candidateIds.add(candidate.candidateId)) {
-          _candidates.add(candidate);
-          changed = true;
-        }
-      }
+      final changed = _mergeAuthoritativeCandidates(page.candidates);
       if (changed) notifyListeners();
     } catch (e) {
       _recordError(e);
@@ -906,6 +976,35 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     notifyListeners();
   }
 
+  Future<void> _reconcileTerminalCandidates(String sessionId) async {
+    if (_terminalStoreReconcileInFlight) return;
+    _terminalStoreReconcileInFlight = true;
+    Object? lastError;
+    try {
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          await _reconcileCandidateStore(sessionId, fullSweep: true);
+          if (_disposed || _lastSessionId != sessionId || _sessionId != null) {
+            return;
+          }
+          notifyListeners();
+          return;
+        } catch (e) {
+          lastError = e;
+          if (attempt < 2) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          }
+        }
+      }
+      if (!_disposed && _lastSessionId == sessionId && lastError != null) {
+        _recordError(lastError);
+        notifyListeners();
+      }
+    } finally {
+      _terminalStoreReconcileInFlight = false;
+    }
+  }
+
   @override
   void onScanTerminated(ScanTerminatedEvent event) {
     if (_disposed) return;
@@ -923,6 +1022,9 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     _phase = ScanPhase.terminated;
     _stopReconciliation();
     notifyListeners();
+    // Terminal batch notifications can also be dropped. Pull the entire
+    // authoritative paged store after every terminal event.
+    unawaited(_reconcileTerminalCandidates(event.sessionId));
   }
 
   @override

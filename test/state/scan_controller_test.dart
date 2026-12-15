@@ -467,6 +467,34 @@ void main() {
       controller.dispose();
     });
 
+    test('terminal reconciliation fetches authoritative pages after a dropped batch', () async {
+      final host = _FakeHost()
+        ..diagnosticsResult = domainDiagnostics(
+          sessionId: 'session-1',
+          state: domain.ScanTerminalState.completed,
+        )
+        ..pageResult = domain.CandidatePage(
+          sessionId: 'session-1',
+          totalMatching: 2,
+          offset: 0,
+          candidates: [
+            domainCandidate(candidateId: 'missed-1'),
+            domainCandidate(candidateId: 'missed-2'),
+          ],
+          hasMore: false,
+        );
+      final controller = ScanController(host: host);
+      await controller.startScan();
+
+      // Neither result notification reached the controller.
+      await controller.reconcileDiagnostics();
+
+      expect(controller.phase, ScanPhase.terminated);
+      expect(controller.candidates.map((c) => c.candidateId),
+          ['missed-1', 'missed-2']);
+      controller.dispose();
+    });
+
     test('reconcileDiagnostics while running does not finalize', () async {
       final host = _FakeHost()
         ..diagnosticsResult = domainDiagnostics(
@@ -510,6 +538,29 @@ void main() {
   });
 
   group('startup races and reconciliation', () {
+    test('terminal event triggers full authoritative store reconciliation', () async {
+      final host = _FakeHost()
+        ..pageResult = domain.CandidatePage(
+          sessionId: 'session-1',
+          totalMatching: 1,
+          offset: 0,
+          candidates: [domainCandidate(candidateId: 'lost-batch')],
+          hasMore: false,
+        );
+      final controller = ScanController(host: host);
+      await controller.startScan();
+      controller.onScanTerminated(const domain.ScanTerminatedEvent(
+        'session-1',
+        state: domain.ScanTerminalState.completed,
+        totalCandidates: 1,
+        sources: [],
+        failureReason: domain.FailureReason.none,
+      ));
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.candidates.map((c) => c.candidateId), ['lost-batch']);
+      controller.dispose();
+    });
+
     test('terminal event arriving during startup finalizes the scan', () async {
       final host = _FakeHost();
       final completer = Completer<String>();

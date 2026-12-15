@@ -42,6 +42,7 @@ class VerifiedCopyRestorationTest {
         var freeBytes: Long? = null,
         var corruptOnStore: Boolean = false,
         var publishFails: Boolean = false,
+        var mutateOnPublish: Boolean = false,
     ) : RestoreDestinationWriter {
         val stored = linkedMapOf<String, ByteArray>()
         val specs = mutableListOf<DestinationSpec>()
@@ -71,7 +72,15 @@ class VerifiedCopyRestorationTest {
 
                 override fun publish(): String? {
                     publishedCount++
-                    return if (publishFails) null else uri
+                    if (publishFails) return null
+                    if (mutateOnPublish) {
+                        stored[uri]?.let { bytes ->
+                            stored[uri] = bytes.copyOf().also {
+                                if (it.isNotEmpty()) it[it.lastIndex] = (it.last() + 1).toByte()
+                            }
+                        }
+                    }
+                    return uri
                 }
 
                 override fun delete(): Boolean = stored.remove(uri) != null
@@ -81,26 +90,31 @@ class VerifiedCopyRestorationTest {
 
     private class FakeOpener(
         val bytesByLocator: MutableMap<String, ByteArray> = mutableMapOf(),
+        var fallback: ((String) -> ByteArray?)? = null,
     ) : ContentOpener {
         override fun open(locatorUri: String) =
-            bytesByLocator[locatorUri]?.let { ByteArrayInputStream(it.copyOf()) }
+            (bytesByLocator[locatorUri] ?: fallback?.invoke(locatorUri))
+                ?.let { ByteArrayInputStream(it.copyOf()) }
     }
 
     private fun restorer(
         opener: FakeOpener,
         writer: FakeWriter,
-        destOpener: FakeOpener = opener,
+        destOpener: FakeOpener? = null,
         probe: SourceFreshnessProbe? = null,
         journal: RestoreTransactionJournal = RestoreTransactionJournal.inMemory(),
-    ) = VerifiedCopyRestorer(
+    ): VerifiedCopyRestorer {
+        if (destOpener == null) opener.fallback = { locator -> writer.stored[locator] }
+        return VerifiedCopyRestorer(
         sourceOpener = opener,
-        destinationOpener = destOpener,
+        destinationOpener = destOpener ?: opener,
         destinationWriter = writer,
         contentValidators = { null },
         ioDispatcher = Dispatchers.Unconfined,
         journal = journal,
         freshnessProbe = probe,
-    )
+        )
+    }
 
     private fun survivingCopy(
         bytes: ByteArray,
@@ -135,6 +149,25 @@ class VerifiedCopyRestorationTest {
         assertEquals(1, writer.publishedCount)
         val saved = writer.stored.values.single()
         assertTrue(bytes.contentEquals(saved))
+    }
+
+    @Test
+    fun publishedBytesAreRehashedAndReplacedOutputIsNotDeleted() = runTest {
+        val bytes = "post-publication-integrity".toByteArray()
+        val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
+        val writer = FakeWriter(mutateOnPublish = true)
+
+        val result = restorer(opener, writer).restore(
+            survivingCopy(bytes),
+            RestorationHandlerKind.SURVIVING_COPY,
+        )
+
+        assertEquals(RestorationStatus.FAILED, result.status)
+        assertEquals(FailureReason.INTEGRITY_VERIFICATION_FAILED, result.failureReason)
+        assertEquals(1, writer.publishedCount)
+        // Once publication crossed the boundary, cleanup must not delete
+        // a path that could have been replaced by another shared-storage actor.
+        assertTrue(writer.stored.isNotEmpty())
     }
 
     @Test

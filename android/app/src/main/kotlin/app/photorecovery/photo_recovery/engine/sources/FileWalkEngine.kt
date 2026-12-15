@@ -32,7 +32,6 @@ import app.photorecovery.photo_recovery.engine.validation.ContentValidator
 import app.photorecovery.photo_recovery.engine.validation.ImageHeaderParser
 import app.photorecovery.photo_recovery.engine.validation.ResolverCandidateContentValidator
 import app.photorecovery.photo_recovery.engine.volumes.StableVolumeIds
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -146,81 +145,6 @@ class WalkCounters(val sourceId: String) {
 }
 
 /** One discovered file, normalised across legacy and SAF planes. */
-/** Phase 8 (§23+§5) validated-manifest cache keyed by parent+name+size. */
-private val backupStructureCache =
-    java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-
-/**
- * Positive backup-artifact provenance (§5): a manifest-named sibling is
- * not enough — its bounded content must actually record THIS candidate
- * (name entry, size-consistent). Fail-closed on unreadable/oversized/
- * binary/unrelated manifests. At most 3 manifest candidates inspected.
- */
-private fun hasBackupManifestSibling(item: WalkItem): Boolean {
-    val path = item.canonicalPathForIndex ?: return false
-    val parent = java.io.File(path).parentFile ?: return false
-    val candidateSize = item.declaredSizeBytes.takeIf { it > 0L }
-    val key = parent.absolutePath + "|" + item.displayName + "|" + candidateSize
-    backupStructureCache[key]?.let { return it }
-    val proven = try {
-        val manifests = parent.listFiles()
-            ?.filter { sibling ->
-                sibling.isFile &&
-                    WalkDomainClassifier.isRecognizedBackupManifest(sibling.name)
-            }
-            .orEmpty()
-            .take(3)
-        manifests.any { manifest ->
-            val lines = readBoundedManifestLines(manifest) ?: return@any false
-            BackupManifestValidator.isProvenManifest(
-                lines,
-                item.displayName,
-                candidateSize,
-            )
-        }
-    } catch (e: Exception) {
-        false
-    }
-    backupStructureCache[key] = proven
-    return proven
-}
-
-/** Reads at most [BackupManifestValidator.MAX_MANIFEST_BYTES]; null when
- * unreadable, empty, oversized-beyond-bound with no complete content,
- * or binary (contains NUL). */
-private fun readBoundedManifestLines(
-    file: java.io.File,
-): List<String>? {
-    val maxBytes = BackupManifestValidator.MAX_MANIFEST_BYTES
-    val bytes = try {
-        file.inputStream().use { input ->
-            val buffer = ByteArrayOutputStream()
-            val chunk = ByteArray(64 * 1024)
-            var remaining = maxBytes + 1
-            while (remaining > 0) {
-                val read = input.read(chunk, 0, minOf(chunk.size, remaining))
-                if (read < 0) break
-                buffer.write(chunk, 0, read)
-                remaining -= read
-            }
-            buffer.toByteArray()
-        }
-    } catch (e: Exception) {
-        return null
-    }
-    if (bytes.isEmpty() || bytes.size > maxBytes) return null
-    if (bytes.any { it == 0.toByte() }) return null
-    return try {
-        String(bytes, Charsets.UTF_8)
-            .lineSequence()
-            .take(BackupManifestValidator.MAX_MANIFEST_LINES + 1)
-            .toList()
-            .takeIf { it.size <= BackupManifestValidator.MAX_MANIFEST_LINES }
-    } catch (e: Exception) {
-        null
-    }
-}
-
 data class WalkItem(
     val identityKeys: Set<String>,
     val locatorKind: LocatorKind,
@@ -340,19 +264,10 @@ class WalkFileProcessor(
         counters.recordsInspected++
         if (item.isRemovableVolume) counters.removableVolumeFilesInspected++
 
-        // Phase 9 (§13): if this physical item was already claimed by an
-        // earlier plane/source in this scan (claim happens only after
-        // full validation + publish decision), suppress BEFORE paying
-        // for another sniff/decode/hash. Identity keys are item
-        // identities (path/SAF/media), never content hashes, so distinct
-        // identical-bytes files are unaffected. Unclaimed items take the
-        // unchanged pipeline and claim at publication as before.
-        if (item.identityKeys.isNotEmpty() &&
-            item.identityKeys.any { identityRegistry.isClaimed(it) }
-        ) {
-            counters.identityDuplicatesSuppressed++
-            return
-        }
+        // Do not suppress by path/SAF/MediaStore identity before reading
+        // current bytes: the same locator can change during a scan, and a
+        // later plane may carry stronger evidence. Reconciliation below
+        // performs deterministic identity merging after validation.
 
         val declaredSize = item.declaredSizeBytes
         // Category-agnostic prefilter: bytes decide the category lane, so
@@ -645,23 +560,6 @@ class WalkFileProcessor(
                 thumbnailTiedToActive = tiedToActive,
                 irrelevant = irrelevant,
                 domain = domain,
-                // §3/§17 compound backup evidence: the BACKUP_SHARED
-                // exception applies only when the active index provably
-                // covers this file's whole volume AND a verified hash
-                // proves these bytes are not an active copy.
-                activeIndexComplete =
-                    index.complete && item.volumeId in index.coveredVolumeIds,
-                hashVerifiedNotActive =
-                    sha != null &&
-                        hashState == HashVerificationState.VERIFIED &&
-                        !hashMatchesActive,
-                // Phase 8 (§23): positive backup-artifact provenance —
-                // a recognized index/manifest sibling in the same
-                // readable directory. Without it the backup exception
-                // fails closed even with complete index + verified hash.
-                backupStructureProven =
-                    domain == SourceDomain.BACKUP_SHARED &&
-                        hasBackupManifestSibling(item),
             )
         ) {
             WalkPublication.ExcludeActive -> counters.activeMediaExcluded++
@@ -673,11 +571,12 @@ class WalkFileProcessor(
                         ?.let { index.uriByPath[it] }
                         ?.let { WalkIdentityRegistry.mediaKey(it) }
                         ?.let { setOf(it) }.orEmpty()
-                if (!identityRegistry.tryClaim(keys)) {
-                    counters.identityDuplicatesSuppressed++
-                    return
-                }
-                if (sha != null && !counters.publishedHashes.add(sha)) {
+                val firstPhysicalClaim = identityRegistry.tryClaim(keys)
+                // Every validated rediscovery reaches the coordinator so
+                // stronger evidence can update the retained item. The
+                // identity registry is bookkeeping, never a suppression
+                // veto; exact unique counts are reconciler/store-derived.
+                if (firstPhysicalClaim && sha != null && !counters.publishedHashes.add(sha)) {
                     counters.identicalContentExtraCopies++
                 }
                 val candidate = RecoveryCandidate(
@@ -752,7 +651,7 @@ class WalkFileProcessor(
                     },
                 )
                 emit(candidate)
-                counters.published++
+                if (firstPhysicalClaim) counters.published++
                 when (decision.recoveryClass) {
                     app.photorecovery.photo_recovery.engine.model.RecoveryClass.CACHED_OR_THUMBNAIL ->
                         counters.thumbnailArtifactsValidated++

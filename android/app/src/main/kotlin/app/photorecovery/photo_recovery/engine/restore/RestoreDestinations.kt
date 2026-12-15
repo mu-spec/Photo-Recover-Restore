@@ -15,8 +15,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import java.security.MessageDigest
 
 /**
@@ -86,69 +87,66 @@ object RestoreDestinationPlan {
  * Legacy staging publication (§1/§4): bytes live under a deterministic
  * transaction staging name in `<recovery>/.staging/` — never under the
  * final recovered filename while incomplete. Publication claims the
- * final name with `createNewFile()` (the atomic claim), then atomically
- * moves staging onto the claim. Returns the final path, or null.
+ * final name with the kernel's atomic no-replace hard-link primitive.
+ * Unsupported shared-storage filesystems fail honestly. Returns the final
+ * path, or null.
  */
 object LegacyStagingPublish {
 
+    internal enum class LinkResult { LINKED, NAME_TAKEN, UNSUPPORTED_OR_FAILED }
+
+    internal fun interface HardLinker {
+        fun link(sourcePath: String, targetPath: String): LinkResult
+    }
+
+    private object AndroidHardLinker : HardLinker {
+        override fun link(sourcePath: String, targetPath: String): LinkResult = try {
+            Os.link(sourcePath, targetPath)
+            LinkResult.LINKED
+        } catch (e: ErrnoException) {
+            if (e.errno == OsConstants.EEXIST) LinkResult.NAME_TAKEN
+            else LinkResult.UNSUPPORTED_OR_FAILED
+        } catch (e: Exception) {
+            LinkResult.UNSUPPORTED_OR_FAILED
+        }
+    }
+
     /**
-     * Publishes [staging] under a collision-safe final name WITHOUT ever
-     * overwriting an unrelated file (§26): the primary mechanism is an
-     * atomic hard link (`Files.createLink`), which fails atomically if
-     * the target name exists — the link creation IS the claim, with no
-     * check-then-replace window. The pre-existing user file keeps its
-     * inode and bytes untouched; we simply try the next suffix.
-     * Filesystems without hard links fall back to createNewFile-claim +
-     * atomic move onto OUR OWN freshly created placeholder (ownership
-     * established by the successful claim, never a pre-existing file).
+     * Publishes only by the kernel's atomic, no-replace hard-link
+     * operation. `android.system.Os.link` is available from API 21 (our
+     * min is 24); unlike `java.nio.file.Files` (API 26) it is safe to
+     * call on API 24–25. Filesystems without hard-link support fail
+     * closed. There is deliberately no createNewFile()+move/rename
+     * fallback: such a placeholder can be replaced between claim and
+     * publication, and `renameTo` may overwrite the replacement.
+     * The staging source is never deleted on a failed claim.
      */
-    fun publish(staging: File, recoveryDir: File, finalName: String): String? {
+    internal fun publish(
+        staging: File,
+        recoveryDir: File,
+        finalName: String,
+        linker: HardLinker = AndroidHardLinker,
+    ): String? {
         if (!staging.isFile) return null
         if (!recoveryDir.exists() && !recoveryDir.mkdirs()) return null
         for (attempt in 0 until MAX_ATTEMPTS) {
-            val name = if (attempt == 0) {
-                finalName
-            } else {
-                withNumericSuffix(finalName, attempt)
-            }
+            val name = if (attempt == 0) finalName else withNumericSuffix(finalName, attempt)
             val target = File(recoveryDir, name)
             val linked = try {
-                Files.createLink(target.toPath(), staging.toPath())
-                true
-            } catch (e: java.nio.file.FileAlreadyExistsException) {
-                continue // name taken (possibly a user file): next suffix
+                linker.link(staging.absolutePath, target.absolutePath)
             } catch (e: Exception) {
-                false // hard links unsupported here: use fallback below
+                LinkResult.UNSUPPORTED_OR_FAILED
             }
-            if (linked) {
-                staging.delete()
-                return target.absolutePath
-            }
-            // Fallback (link unsupported): claim-then-move onto our own
-            // placeholder only.
-            val claimedNow = try {
-                target.createNewFile()
-            } catch (e: IOException) {
-                false
-            }
-            if (!claimedNow) continue
-            val moved = try {
-                Files.move(
-                    staging.toPath(),
-                    target.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                )
-                true
-            } catch (e: Exception) {
-                try {
-                    staging.renameTo(target)
-                } catch (e2: Exception) {
-                    false
+            when (linked) {
+                LinkResult.NAME_TAKEN -> continue
+                LinkResult.UNSUPPORTED_OR_FAILED -> return null
+                LinkResult.LINKED -> {
+                    // The hard link is the atomic claim. Failure to remove
+                    // staging does not invalidate the verified output.
+                    staging.delete()
+                    return target.absolutePath
                 }
             }
-            if (moved) return target.absolutePath
-            target.delete()
-            return null
         }
         return null
     }

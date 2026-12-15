@@ -305,8 +305,11 @@ object SignatureScanner {
         /** Bytes read by THIS run (from the resume point). */
         val bytesScanned: Long,
         val budgetLimited: Boolean,
+        /** True when the returned-match cap stopped collection and
+         * endOffset points at the first pending, unreturned signature. */
+        val matchLimitReached: Boolean,
         /** Absolute container offset just past the last byte read by
-         * this run — the continuation position (§16). */
+         * this run, or the first pending match when capped. */
         val endOffset: Long,
     )
     private val AVIF_BRANDS = setOf("avif", "avis", "avci", "avcs")
@@ -336,6 +339,7 @@ object SignatureScanner {
         val matches = ArrayList<ScannedMatch>()
         val seenOffsets = HashSet(priorOffsets)
         var budgetLimited = false
+        var matchLimitReached = false
         var window = ByteArray(0)
         var windowStart = safeStart // absolute offset of window[0]
         var prevEnd = safeStart // absolute offset just past the previous chunk
@@ -383,7 +387,18 @@ object SignatureScanner {
             if (budgetLimited) break
         }
         matches.sortBy { it.offset }
-        return ScanResult(matches, totalRead, budgetLimited, safeStart + totalRead)
+        var endOffset = safeStart + totalRead
+        val matchCap = budgets.maxMatchesCollected.coerceAtLeast(1)
+        if (matches.size > matchCap) {
+            // Preserve the first signature not returned to the processor.
+            // Resume there (with overlap), rather than advancing to the
+            // chunk end and silently losing matches collected past the cap.
+            endOffset = matches[matchCap].offset
+            while (matches.size > matchCap) matches.removeAt(matches.lastIndex)
+            budgetLimited = true
+            matchLimitReached = true
+        }
+        return ScanResult(matches, totalRead, budgetLimited, matchLimitReached, endOffset)
     }
 
     private fun collectMatches(

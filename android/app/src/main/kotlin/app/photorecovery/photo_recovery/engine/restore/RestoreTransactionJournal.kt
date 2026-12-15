@@ -1,5 +1,6 @@
 package app.photorecovery.photo_recovery.engine.restore
 
+import android.util.AtomicFile
 import java.io.File
 
 /**
@@ -83,47 +84,68 @@ interface RestoreJournalStorage {
     fun writeLines(lines: List<String>): Boolean
 }
 
-/** App-private file storage with atomic rewrite (tmp + rename). */
+/** App-private crash-safe storage using Android AtomicFile backup/rollback. */
 class FileRestoreJournalStorage(
     private val journalFile: File,
 ) : RestoreJournalStorage {
 
-    override fun readLines(): List<String> = try {
-        if (journalFile.isFile) {
-            journalFile.readLines()
-        } else {
-            emptyList()
+    private val atomicFile = AtomicFile(journalFile)
+    private val pathLock = lockFor(journalFile)
+
+    override fun readLines(): List<String> = synchronized(pathLock) {
+        if (!journalFile.exists() && !File(journalFile.path + ".bak").exists()) {
+            return@synchronized emptyList()
         }
-    } catch (e: Exception) {
-        emptyList()
+        try {
+            atomicFile.openRead().bufferedReader(Charsets.UTF_8).use { reader ->
+                val persisted = reader.readLines()
+                // A version sentinel distinguishes a valid empty journal
+                // from an empty/truncated file. Legacy pre-sentinel files
+                // remain readable only when every record decodes strictly.
+                val lines = if (persisted.firstOrNull() == JOURNAL_HEADER) {
+                    persisted.drop(1)
+                } else {
+                    persisted
+                }
+                if (persisted.isEmpty() || lines.any { it.isBlank() || decodeRecord(it) == null }) {
+                    throw IllegalStateException("corrupt restore journal")
+                }
+                val decoded = lines.map { decodeRecord(it)!! }
+                if (decoded.map { it.txnId }.toSet().size != decoded.size) {
+                    throw IllegalStateException("duplicate transaction in restore journal")
+                }
+                lines
+            }
+        } catch (e: Exception) {
+            throw IllegalStateException("unable to read valid restore journal", e)
+        }
     }
 
-    override fun writeLines(lines: List<String>): Boolean {
-        return try {
+    override fun writeLines(lines: List<String>): Boolean = synchronized(pathLock) {
+        var stream: java.io.FileOutputStream? = null
+        try {
             val parent = journalFile.parentFile
-            if (parent != null && !parent.exists()) parent.mkdirs()
-            val tmp = File(parent, journalFile.name + ".tmp")
-            val payload = lines.joinToString(separator = "\n", postfix = "\n")
-            // Write + fsync the temp file BEFORE the atomic rename so a
-            // reported success means the record is durable (§25).
-            java.io.FileOutputStream(tmp).use { out ->
-                out.write(payload.toByteArray(Charsets.UTF_8))
-                out.flush()
-                out.channel.force(true)
-            }
-            if (!tmp.renameTo(journalFile)) {
-                // Rename refused (cross-device etc.): fall back to a
-                // synced direct write; still reported honestly.
-                java.io.FileOutputStream(journalFile).use { out ->
-                    out.write(payload.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                    out.channel.force(true)
-                }
-                tmp.delete()
-            }
-            journalFile.isFile
+            if (parent != null && !parent.exists() && !parent.mkdirs()) return@synchronized false
+            stream = atomicFile.startWrite()
+            val payload = (listOf(JOURNAL_HEADER) + lines)
+                .joinToString(separator = "\n", postfix = "\n")
+            stream.write(payload.toByteArray(Charsets.UTF_8))
+            stream.fd.sync()
+            atomicFile.finishWrite(stream)
+            stream = null
+            true
         } catch (e: Exception) {
+            stream?.let { try { atomicFile.failWrite(it) } catch (_: Exception) { } }
             false
+        }
+    }
+
+    companion object {
+        private const val JOURNAL_HEADER = "# restore-journal-v1"
+        private val pathLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+        private fun lockFor(file: File): Any {
+            val key = try { file.canonicalPath } catch (_: Exception) { file.absolutePath }
+            return pathLocks.computeIfAbsent(key) { Any() }
         }
     }
 }
@@ -148,22 +170,33 @@ class RestoreTransactionJournal(
     private val maxRecords: Int = MAX_RECORDS,
     private val retainedTerminal: Int = RETAINED_TERMINAL,
 ) {
-    private val lock = Any()
+    // Shared by all journal instances in this process. Each mutation
+    // refreshes from durable storage while holding this lock, preventing
+    // stale per-instance snapshots from overwriting another writer.
+    private val lock: Any = GLOBAL_LOCK
     private val records = linkedMapOf<String, JournalRecord>()
 
     init {
         synchronized(lock) {
             for (line in storage.readLines()) {
-                decodeRecord(line)?.let { records[it.txnId] = it }
+                val record = decodeRecord(line)
+                    ?: throw IllegalStateException("corrupt restore journal record")
+                if (records.put(record.txnId, record) != null) {
+                    throw IllegalStateException("duplicate restore journal transaction")
+                }
             }
-            compactLocked()
         }
     }
 
-    fun records(): List<JournalRecord> = synchronized(lock) { records.values.toList() }
+    fun records(): List<JournalRecord> = synchronized(lock) {
+        check(refreshFromStorageLocked()) { "restore journal is unreadable" }
+        records.values.toList()
+    }
 
-    fun record(txnId: String): JournalRecord? =
-        synchronized(lock) { records[txnId] }
+    fun record(txnId: String): JournalRecord? = synchronized(lock) {
+        check(refreshFromStorageLocked()) { "restore journal is unreadable" }
+        records[txnId]
+    }
 
     /**
      * Written BEFORE destination creation (§1/§25). Returns true only
@@ -175,20 +208,18 @@ class RestoreTransactionJournal(
      */
     fun prepared(record: JournalRecord): Boolean {
         synchronized(lock) {
-            compactLocked()
+            if (!refreshFromStorageLocked()) return false
+            if (record.txnId in records) return false
             val nonTerminal = records.values.count { !it.isTerminal }
             if (nonTerminal >= maxRecords) return false
             val now = clock()
-            records[record.txnId] = record.copy(
+            val next = LinkedHashMap(records)
+            next[record.txnId] = record.copy(
                 state = TxnState.PREPARED,
                 createdAtMs = if (record.createdAtMs > 0L) record.createdAtMs else now,
                 updatedAtMs = now,
             )
-            if (!persistLocked()) {
-                records.remove(record.txnId)
-                return false
-            }
-            return true
+            return persistCandidateLocked(next)
         }
     }
 
@@ -239,29 +270,55 @@ class RestoreTransactionJournal(
             )
         }
 
-    /** Reconciler persistence hook. */
-    fun replaceAll(updated: List<JournalRecord>) {
-        synchronized(lock) {
-            records.clear()
-            for (record in updated) records[record.txnId] = record
-            persistLocked()
+    /** Reconciler persistence hook. Failed persistence keeps the last in-memory and durable state. */
+    fun replaceAll(updated: List<JournalRecord>): Boolean = synchronized(lock) {
+        if (!refreshFromStorageLocked()) return@synchronized false
+        val next = LinkedHashMap(records)
+        val seen = hashSetOf<String>()
+        for (record in updated) {
+            if (!seen.add(record.txnId)) return@synchronized false
+            next[record.txnId] = record
         }
+        persistCandidateLocked(next)
     }
 
     private fun transition(
         txnId: String,
         mutate: (JournalRecord) -> JournalRecord,
-    ): Boolean {
-        synchronized(lock) {
-            val current = records[txnId] ?: return false
-            records[txnId] = mutate(current).copy(updatedAtMs = clock())
-            return persistLocked()
-        }
+    ): Boolean = synchronized(lock) {
+        if (!refreshFromStorageLocked()) return@synchronized false
+        val current = records[txnId] ?: return@synchronized false
+        val next = LinkedHashMap(records)
+        next[txnId] = mutate(current).copy(updatedAtMs = clock())
+        persistCandidateLocked(next)
     }
 
-    private fun persistLocked(): Boolean {
-        compactLocked()
-        return storage.writeLines(records.values.map { encodeRecord(it) })
+    /** Refreshes transaction state under the shared mutation lock. */
+    private fun refreshFromStorageLocked(): Boolean = try {
+        val fresh = linkedMapOf<String, JournalRecord>()
+        for (line in storage.readLines()) {
+            val decoded = decodeRecord(line)
+                ?: throw IllegalStateException("corrupt restore journal record")
+            if (fresh.put(decoded.txnId, decoded) != null) {
+                throw IllegalStateException("duplicate restore journal transaction")
+            }
+        }
+        records.clear()
+        records.putAll(fresh)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Write a copy first; publish it in memory only after durable success. */
+    private fun persistCandidateLocked(candidate: LinkedHashMap<String, JournalRecord>): Boolean {
+        compact(candidate)
+        if (candidate.values.count { !it.isTerminal } > maxRecords) return false
+        val lines = candidate.values.map { encodeRecord(it) }
+        if (!storage.writeLines(lines)) return false
+        records.clear()
+        records.putAll(candidate)
+        return true
     }
 
     /**
@@ -269,23 +326,20 @@ class RestoreTransactionJournal(
      * records kept newest-first up to [retainedTerminal]; total capped
      * at [maxRecords] (terminal eviction first).
      */
-    private fun compactLocked() {
-        if (records.size <= maxRecords) return
-        val byAgeDesc = records.values.sortedByDescending { it.updatedAtMs }
-        val keep = linkedSetOf<String>()
-        var terminalKept = 0
-        for (record in byAgeDesc) {
-            if (keep.size >= maxRecords) break
-            if (record.isTerminal) {
-                if (terminalKept >= retainedTerminal) continue
-                terminalKept++
-            }
-            keep += record.txnId
+    private fun compact(candidate: LinkedHashMap<String, JournalRecord>) {
+        val terminal = candidate.values.filter { it.isTerminal }
+            .sortedByDescending { it.updatedAtMs }
+        val keepTerminal = terminal.take(retainedTerminal).map { it.txnId }.toSet()
+        val nonTerminalCount = candidate.values.count { !it.isTerminal }
+        val terminalCapacity = (maxRecords - nonTerminalCount).coerceAtLeast(0)
+        val allowedTerminal = keepTerminal.take(terminalCapacity).toSet()
+        candidate.entries.removeAll { (_, record) ->
+            record.isTerminal && record.txnId !in allowedTerminal
         }
-        records.keys.retainAll(keep)
     }
 
     companion object {
+        private val GLOBAL_LOCK = Any()
         const val MAX_RECORDS = 1000
         const val RETAINED_TERMINAL = 200
 
@@ -327,6 +381,7 @@ data class ReconcileReport(
     val cleanedIncomplete: Int = 0,
     val abandoned: Int = 0,
     val retainedForRetry: Int = 0,
+    val journalPersistenceFailed: Boolean = false,
 )
 
 /**
@@ -456,12 +511,13 @@ object TransactionReconciler {
             }
             updated += next
         }
-        journal.replaceAll(updated)
+        val persisted = journal.replaceAll(updated)
         return ReconcileReport(
             completedAfterInterruption = completed,
             cleanedIncomplete = cleaned,
             abandoned = abandoned,
-            retainedForRetry = retained,
+            retainedForRetry = retained + if (persisted) 0 else 1,
+            journalPersistenceFailed = !persisted,
         )
     }
 
@@ -537,18 +593,25 @@ internal fun encodeRecord(record: JournalRecord): String {
 }
 
 internal fun decodeRecord(line: String): JournalRecord? {
-    val txnId = stringField(line, "txnId") ?: return null
+    val trimmed = line.trim()
+    if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null
+    val txnId = stringField(line, "txnId")?.takeIf { it.isNotBlank() } ?: return null
+    val sessionId = stringField(line, "sessionId")?.takeIf { it.isNotBlank() } ?: return null
+    val candidateId = stringField(line, "candidateId")?.takeIf { it.isNotBlank() } ?: return null
+    val method = stringField(line, "method")?.takeIf { it.isNotBlank() } ?: return null
+    val stagingName = stringField(line, "stagingName")?.takeIf { it.isNotBlank() } ?: return null
+    val finalDisplayName = stringField(line, "finalDisplayName")?.takeIf { it.isNotBlank() } ?: return null
     val state = stringField(line, "state")?.let {
         runCatching { TxnState.valueOf(it) }.getOrNull()
     } ?: return null
     return JournalRecord(
         txnId = txnId,
-        sessionId = stringField(line, "sessionId") ?: "",
-        candidateId = stringField(line, "candidateId") ?: "",
-        method = stringField(line, "method") ?: "",
+        sessionId = sessionId,
+        candidateId = candidateId,
+        method = method,
         state = state,
-        stagingName = stringField(line, "stagingName") ?: "",
-        finalDisplayName = stringField(line, "finalDisplayName") ?: "",
+        stagingName = stagingName,
+        finalDisplayName = finalDisplayName,
         mimeType = stringField(line, "mimeType"),
         destinationLocator = stringField(line, "destinationLocator"),
         expectedLength = longField(line, "expectedLength"),

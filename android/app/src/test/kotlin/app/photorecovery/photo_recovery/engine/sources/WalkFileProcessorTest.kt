@@ -310,27 +310,40 @@ class WalkFileProcessorTest {
     }
 
     @Test
-    fun sameItemRediscoveredIsSuppressedIdenticalContentKept() {
+    fun sameItemRediscoveryReachesCoordinatorAndDistinctIdenticalBytesStaySeparate() {
         val first = tempPhoto("first.jpg")
         val second = tempPhoto("second.jpg")
         val sha = "e".repeat(64)
-        val validator = FakeValidator(
-            mapOf(
-                first.absolutePath to valid(size = first.length(), sha = sha),
-                second.absolutePath to valid(size = second.length(), sha = sha),
-            ),
+        val results = mutableMapOf(
+            first.absolutePath to valid(size = first.length(), sha = sha),
+            second.absolutePath to valid(size = second.length(), sha = sha),
         )
+        val validator = FakeValidator(results)
         val harness = Harness()
         val processor = harness.processor(WalkSourceKind.HIDDEN_SURVIVORS, validator)
         val firstItem = item(first, listOf("dcim", ".hidden"))
         val secondItem = item(second, listOf("dcim", ".hidden"))
 
         harness.process(processor, firstItem)
-        harness.process(processor, firstItem) // same identity again
-        harness.process(processor, secondItem) // distinct file, same bytes
+        // Same identity, changed content evidence and stronger dimensions:
+        // it must reach coordinator reconciliation instead of being hidden
+        // by an early identity/cache hit.
+        results[first.absolutePath] = valid(
+            width = 5000,
+            height = 4000,
+            size = first.length(),
+            sha = "f".repeat(64),
+        )
+        harness.process(processor, firstItem)
+        harness.process(processor, secondItem) // distinct file, original bytes
 
-        assertEquals(2, harness.published.size)
-        assertEquals(1, harness.counters.identityDuplicatesSuppressed)
+        assertEquals(3, harness.published.size)
+        assertEquals(5000, harness.published[1].widthPx)
+        assertEquals(
+            harness.published[0].candidateId,
+            harness.published[1].candidateId,
+        )
+        assertEquals(0, harness.counters.identityDuplicatesSuppressed)
         assertEquals(1, harness.counters.identicalContentExtraCopies)
         // Both kept candidates share the presentation group (FR-21).
         assertEquals(

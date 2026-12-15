@@ -1,6 +1,8 @@
 package app.photorecovery.photo_recovery.engine.restore
 
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -73,6 +75,19 @@ class RestoreTransactionJournalTest {
     private class FailingStorage : RestoreJournalStorage {
         override fun readLines(): List<String> = emptyList()
         override fun writeLines(lines: List<String>): Boolean = false
+    }
+
+
+    private class SwitchableStorage : RestoreJournalStorage {
+        val lines = mutableListOf<String>()
+        var failWrites = false
+        override fun readLines(): List<String> = lines.toList()
+        override fun writeLines(lines: List<String>): Boolean {
+            if (failWrites) return false
+            this.lines.clear()
+            this.lines.addAll(lines)
+            return true
+        }
     }
 
     private fun journalOf(vararg records: JournalRecord): RestoreTransactionJournal {
@@ -317,4 +332,93 @@ class RestoreTransactionJournalTest {
         assertTrue(!journal.verified("t1", "ab".repeat(32), 10L))
         assertTrue(!journal.failed("t1"))
     }
+    @Test
+    fun failedTransitionPreservesPreviouslyDurableRecordInMemoryAndStorage() {
+        val storage = SwitchableStorage()
+        val journal = RestoreTransactionJournal(storage, clock = { 1000L })
+        assertTrue(journal.prepared(record("stable", TxnState.PREPARED)))
+        val durableBefore = storage.lines.toList()
+        storage.failWrites = true
+
+        assertTrue(!journal.allocated("stable", "content://owned/staging"))
+        assertEquals(TxnState.PREPARED, journal.record("stable")?.state)
+        assertEquals(durableBefore, storage.lines)
+    }
+
+    @Test
+    fun separatelyConstructedJournalInstancesRefreshBeforeConcurrentUpdates() {
+        val storage = InMemoryRestoreJournalStorage()
+        val first = RestoreTransactionJournal(storage, clock = { 1000L })
+        val second = RestoreTransactionJournal(storage, clock = { 1001L })
+        assertTrue(first.prepared(record("first", TxnState.PREPARED)))
+        // second held a stale constructor snapshot; its update must refresh
+        // under the shared lock rather than erase the first transaction.
+        assertTrue(second.prepared(record("second", TxnState.PREPARED)))
+        assertEquals(setOf("first", "second"), first.records().map { it.txnId }.toSet())
+    }
+
+    @Test
+    fun corruptOrIncompleteJournalFailsClosed() {
+        val corrupt = object : RestoreJournalStorage {
+            override fun readLines(): List<String> = listOf("{\"txnId\":\"unfinished")
+            override fun writeLines(lines: List<String>): Boolean = false
+        }
+        val thrown = runCatching { RestoreTransactionJournal(corrupt) }.exceptionOrNull()
+        assertTrue(thrown is IllegalStateException)
+    }
+
+    @Test
+    fun reconciliationPersistenceFailurePreservesPublishedVerifiedOutput() {
+        val storage = SwitchableStorage()
+        val journal = RestoreTransactionJournal(storage, clock = { 1000L })
+        val bytes = "verified-publication".toByteArray()
+        assertTrue(journal.prepared(record("pub", TxnState.PREPARED)))
+        assertTrue(journal.allocated("pub", "content://owned/staging"))
+        assertTrue(journal.verified("pub", shaOf(bytes), bytes.size.toLong()))
+        val durableBefore = storage.lines.toList()
+        storage.failWrites = true
+        val inspector = FakeInspector().apply {
+            present["content://owned/staging"] = bytes
+        }
+
+        val report = TransactionReconciler.reconcile(journal, inspector, nowMs = 2000L)
+
+        assertTrue(report.journalPersistenceFailed)
+        assertEquals(1, report.retainedForRetry)
+        assertEquals(listOf("content://owned/staging"), inspector.published)
+        assertTrue(inspector.deleted.isEmpty())
+        assertEquals(durableBefore, storage.lines)
+        assertEquals(TxnState.VERIFIED, journal.record("pub")?.state)
+    }
+
+    @Test
+    fun concurrentWritersDoNotLoseEitherDurableRecord() {
+        val storage = InMemoryRestoreJournalStorage()
+        val first = RestoreTransactionJournal(storage, clock = { 1000L })
+        val second = RestoreTransactionJournal(storage, clock = { 1001L })
+        val ready = CountDownLatch(2)
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val a = pool.submit<Boolean> {
+                ready.countDown(); start.await()
+                first.prepared(record("concurrent-a", TxnState.PREPARED))
+            }
+            val b = pool.submit<Boolean> {
+                ready.countDown(); start.await()
+                second.prepared(record("concurrent-b", TxnState.PREPARED))
+            }
+            ready.await()
+            start.countDown()
+            assertTrue(a.get())
+            assertTrue(b.get())
+            assertEquals(
+                setOf("concurrent-a", "concurrent-b"),
+                first.records().map { it.txnId }.toSet(),
+            )
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
 }

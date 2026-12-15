@@ -86,24 +86,6 @@ sealed interface WalkPublication {
  */
 object WalkDomainClassifier {
 
-    /**
-     * Phase 8 (§23): names that count as a recognized backup
-     * index/manifest artifact when found as a sibling in the same
-     * legitimately readable directory. Deliberately narrow — an
-     * ordinary media file must never match. This is positive structure
-     * evidence (a backup tool's own bookkeeping file), not filename
-     * provenance for the candidate itself.
-     */
-    fun isRecognizedBackupManifest(name: String): Boolean {
-        val n = name.lowercase()
-        return n == ".backup_index" ||
-            n == "backup_index.json" ||
-            n == "backup.json" ||
-            (n.startsWith("backup") &&
-                (n.contains("index") || n.contains("manifest"))) ||
-            (n.contains("backup") && n.contains("manifest"))
-    }
-
     fun classify(pathLower: String?, isRemovableVolume: Boolean): SourceDomain {
         if (pathLower.isNullOrBlank()) {
             return if (isRemovableVolume) {
@@ -122,16 +104,10 @@ object WalkDomainClassifier {
             // 5 (by prose override) — cache/thumbnail quality truth first.
             hasSegment { it == "cache" || it == ".cache" || it == ".thumbnails" ||
                 "thumbnail" in it } -> SourceDomain.CACHE_THUMBNAILS
-            // User-visible backup locations — provenance only (E3 at most,
-            // exactly like a surviving copy; never deletion evidence).
-            // Phase 7 (§17): the token must be a COMPLETE path segment
-            // (`backup`, `backups`, `migration`, `backup2024`). Compound
-            // or substring matches (`my-backup-photos`, `notbackup`,
-            // `backup-old`) establish nothing — an ordinary file in a
-            // misleadingly named folder is still an ordinary file. The
-            // publication decision ADDITIONALLY requires proven-complete
-            // active-index coverage AND a verified hash proving the
-            // bytes are not an active copy (see WalkPublicationLogic).
+            // Label conventional backup/migration path segments for
+            // diagnostics only. No backup-folder classification currently
+            // authorizes publication; no authenticated backup structure is
+            // implemented (see WalkPublicationLogic).
             hasSegment { segment ->
                 segment == "backup" || segment == "backups" ||
                     segment == "migration" ||
@@ -259,28 +235,10 @@ object WalkPublicationLogic {
         thumbnailTiedToActive: Boolean,
         irrelevant: Boolean,
         domain: SourceDomain = SourceDomain.UNKNOWN_SOURCE,
-        /**
-         * True only when the active-media index completely covers this
-         * file's volume (§3): "not found active" is trustworthy only
-         * when the whole active library was proven searched.
-         */
+        /** Legacy diagnostic inputs retained for existing call sites;
+         * none of them can authorize backup publication. */
         activeIndexComplete: Boolean = false,
-        /**
-         * True only when a VERIFIED full hash proves this file's bytes
-         * are not an active-media copy (§17 compound backup evidence:
-         * deferred or absent hashes cannot prove non-activity, so the
-         * backup exception fails closed without them).
-         */
         hashVerifiedNotActive: Boolean = false,
-        /**
-         * Phase 8 (§23) positive backup-artifact provenance: a
-         * recognized backup index/manifest artifact exists in the same
-         * legitimately readable directory. A full-segment backup-token
-         * folder name + complete active-index coverage + a verified
-         * non-active hash still do NOT by themselves prove the file is
-         * a backup artifact — without this signal the exception fails
-         * closed and the file stays an ordinary rejected file.
-         */
         backupStructureProven: Boolean = false,
     ): WalkPublication {
         // Active-media exclusion is absolute for walk sources: a gallery
@@ -314,30 +272,12 @@ object WalkPublicationLogic {
                     // an unindexed existing gallery photo (indexer lag,
                     // selected-photos exclusion, `.nomedia` elsewhere).
                     // Meaningful artifact provenance is required for
-                    // E3/E4 publication (Phase 4 correction). Known backup
-                    // locations are the one deliberate exception (Phase 5),
-                    // and only with compound evidence (§3/§17): a dedicated
-                    // full-segment backup-token location (classifier)
-                    // PLUS a proven-complete active index for the volume
-                    // PLUS a verified hash proving the bytes differ from
-                    // every active copy checked. An ordinary file in a
-                    // misleadingly named folder — or one whose active
-                    // status cannot be byte-proven — stays rejected:
-                    // the classifier matched backup-location provenance, so
-                    // the file publishes honestly as a possible surviving
-                    // backup copy (E3) — never as deleted. Messaging-shared
+                    // E3/E4 publication. Backup folder names and generic
+                    // manifest listings are not authenticated provenance;
+                    // backup-domain files fail closed until a supported
+                    // format-specific parser exists. Messaging-shared
                     // ordinary files stay rejected here.
-                    if (domain == SourceDomain.BACKUP_SHARED &&
-                        activeIndexComplete && hashVerifiedNotActive &&
-                        backupStructureProven
-                    ) {
-                        WalkPublication.Publish(
-                            RecoveryClass.POSSIBLE_SURVIVING_COPY,
-                            EvidenceTier.E3_SURVIVING_COPY,
-                        )
-                    } else {
-                        WalkPublication.RejectOrdinary
-                    }
+                    WalkPublication.RejectOrdinary
                 } else {
                     val cacheProvenance =
                         locationKind == WalkLocationKind.THUMBNAIL_DIR ||

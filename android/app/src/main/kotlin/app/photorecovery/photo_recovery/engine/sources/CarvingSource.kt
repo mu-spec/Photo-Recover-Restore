@@ -16,6 +16,7 @@ import app.photorecovery.photo_recovery.engine.model.ImageFormat
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
 import app.photorecovery.photo_recovery.engine.model.RecoveryClass
+import app.photorecovery.photo_recovery.engine.model.ScanScope
 import app.photorecovery.photo_recovery.engine.model.RestorationEligibility
 import app.photorecovery.photo_recovery.engine.model.StorageVolumeInfo
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
@@ -116,6 +117,7 @@ class BinaryArtifactCarvingSource(
             checkActive = { context.checkActive() },
             continuationStore = continuationStore,
             continueIncomplete = context.continueIncomplete,
+            scanScope = context.scanScope,
         )
         return { item ->
             processor.process(item, emit)
@@ -381,13 +383,13 @@ class BinaryArtifactCarvingSource(
  *
  * One entry per container host identity (volume + canonical path or
  * locator): the absolute byte position reached by a budget-truncated
- * or cancelled partial scan, the freshness evidence observed then
- * (container length + last-modified), and every signature offset
- * already processed (so continuation never publishes twice). Entries
- * are engine-lifetime in memory, exactly like walk checkpoints;
- * a container whose length/mtime no longer matches invalidates its
- * entry and rescans from byte 0. Bounded by host count ×
- * [MAX_PROCESSED_OFFSETS]; over-bound entries are dropped.
+ * or cancelled partial scan, a complete SHA-256 content fingerprint,
+ * and every signature offset already processed (so continuation never
+ * publishes twice). Length and last-modified are diagnostic context only,
+ * not freshness proof. Entries are engine-lifetime in memory, exactly
+ * like walk checkpoints; unreadable or changed containers invalidate
+ * their entries and rescan from byte 0. Bounded by host count ×
+ * [MAX_PROCESSED_OFFSETS]; over-bound state is refused, never truncated.
  */
 class CarvingContinuationStore {
 
@@ -395,38 +397,30 @@ class CarvingContinuationStore {
         val nextOffset: Long,
         val containerLength: Long,
         val lastModifiedMs: Long,
+        val contentSha256: String,
         val processedOffsets: Set<Long>,
     )
 
     private val states = java.util.concurrent.ConcurrentHashMap<String, State>()
 
-    /**
-     * Saved state for [hostKey] when its freshness evidence still
-     * matches the live container; null otherwise (stale entries are
-     * evicted). Resuming requires usable evidence: positive length
-     * agreement, or positive mtime agreement when length is unknown.
-     */
-    fun load(hostKey: String, containerLength: Long, lastModifiedMs: Long): State? {
+    /** Reads saved state by scope-specific host identity. Content freshness
+     * is verified by [load] against a complete live SHA-256 before reuse. */
+    fun peek(hostKey: String): State? = states[hostKey]
+
+    /** Resume only after exact complete-content SHA-256 agreement. */
+    fun load(hostKey: String, contentSha256: String): State? {
         val state = states[hostKey] ?: return null
-        val lengthAgrees = containerLength > 0L && state.containerLength > 0L &&
-            containerLength == state.containerLength
-        val lengthContradicts = containerLength > 0L && state.containerLength > 0L &&
-            containerLength != state.containerLength
-        val mtimeAgrees = lastModifiedMs > 0L && state.lastModifiedMs > 0L &&
-            lastModifiedMs == state.lastModifiedMs
-        val mtimeContradicts = lastModifiedMs > 0L && state.lastModifiedMs > 0L &&
-            lastModifiedMs != state.lastModifiedMs
-        val usable = (lengthAgrees && !mtimeContradicts) ||
-            (mtimeAgrees && !lengthContradicts)
-        if (!usable) {
+        if (contentSha256.isBlank() || state.contentSha256 != contentSha256) {
             states.remove(hostKey, state)
             return null
         }
         return state
     }
 
-    fun save(hostKey: String, state: State) {
+    fun save(hostKey: String, state: State): Boolean {
+        if (hostKey !in states && states.size >= MAX_CONTAINER_CHECKPOINTS) return false
         states[hostKey] = state
+        return true
     }
 
     fun clear(hostKey: String) {
@@ -444,6 +438,7 @@ class CarvingContinuationStore {
     companion object {
         /** Bound on remembered processed offsets per container. */
         const val MAX_PROCESSED_OFFSETS = 8192
+        const val MAX_CONTAINER_CHECKPOINTS = 512
     }
 }
 
@@ -463,7 +458,35 @@ class BinaryCarvingProcessor(
     /** Phase 9 (§16): resume partially scanned containers across scans. */
     private val continuationStore: CarvingContinuationStore? = null,
     private val continueIncomplete: Boolean = false,
+    private val scanScope: ScanScope = ScanScope.ALL,
 ) {
+
+    private fun hashContainer(source: ContainerByteSource): String? {
+        var bytesRead = 0L
+        return try {
+            val input = source.openAt(0L) ?: return null
+            input.use { stream ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    checkActive()
+                    val n = stream.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                    bytesRead += n
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } finally {
+            // Include freshness-validation I/O in measured carving bytes;
+            // the progress counter must not hide the extra full host read.
+            counters.bytesScanned += bytesRead
+        }
+    }
 
     suspend fun process(item: WalkItem, emit: suspend (RecoveryCandidate) -> Unit) {
         if (!isEligibleContainer(item)) return
@@ -503,15 +526,22 @@ class BinaryCarvingProcessor(
         // offsets are seeded into the scanner so no segment publishes
         // twice; the 16-byte overlap at the resume point ensures a
         // signature straddling the boundary is still found. A container
-        // whose length/mtime changed (or with no usable freshness
-        // evidence) invalidates the state and rescans from the start.
-        val hostKey = item.volumeId + "|" +
+        // continuation reuse is bound to a complete content fingerprint;
+        // changed or unreadable hosts invalidate their saved state.
+        val hostKey = scanScope.name + "|" + item.volumeId + "|" +
             (item.canonicalPathForIndex ?: item.locatorUri)
-        val resumed = if (continueIncomplete) {
-            continuationStore?.load(
-                hostKey, containerLength, item.lastModifiedMs,
-            )
+        val saved = if (continueIncomplete) continuationStore?.peek(hostKey) else null
+        // Size/mtime/URI are not content freshness proofs. When
+        // continuation is explicitly requested, hash the complete host
+        // before scanning; this fingerprint binds all processed offsets
+        // to the exact content snapshot. A later resume re-hashes and
+        // compares that same snapshot. If it cannot be read completely,
+        // discard the checkpoint and restart from byte zero.
+        val scanContentSha = if (continueIncomplete) hashContainer(source) else null
+        val resumed = if (saved != null && scanContentSha != null) {
+            continuationStore?.load(hostKey, scanContentSha)
         } else {
+            if (saved != null || !continueIncomplete) continuationStore?.clear(hostKey)
             null
         }
         val resumePoint = resumed?.let { state ->
@@ -560,7 +590,7 @@ class BinaryCarvingProcessor(
                 continue
             }
             attempts++
-            if (attempts > carvingBudgets.maxSignatureAttemptsPerContainer) {
+            if (attempts > carvingBudgets.maxSignatureAttemptsPerContainer.coerceAtLeast(1)) {
                 counters.budgetLimitEvents++
                 incompleteResumeAt = match.offset
                 break
@@ -610,6 +640,7 @@ class BinaryCarvingProcessor(
             // coverage nor already-published segments.
             saveContinuation(
                 hostKey, containerLength, item.lastModifiedMs,
+                contentSha256 = scanContentSha,
                 nextOffset = cursor, processedOffsets = processedOffsets,
             )
             throw e
@@ -619,10 +650,20 @@ class BinaryCarvingProcessor(
         when {
             resumeAt != null -> saveContinuation(
                 hostKey, containerLength, item.lastModifiedMs,
+                contentSha256 = scanContentSha,
                 nextOffset = resumeAt, processedOffsets = processedOffsets,
             )
+            scan.budgetLimited && !scan.matchLimitReached &&
+                scan.endOffset <= resumePoint + SignatureScanner.OVERLAP_BYTES -> {
+                // With a read budget no larger than the required overlap,
+                // this host cannot advance safely. Keep no looping cursor;
+                // report incomplete coverage and let a future scan restart.
+                continuationStore?.clear(hostKey)
+                counters.budgetLimitEvents++
+            }
             scan.budgetLimited -> saveContinuation(
                 hostKey, containerLength, item.lastModifiedMs,
+                contentSha256 = scanContentSha,
                 nextOffset = scan.endOffset, processedOffsets = processedOffsets,
             )
             else -> continuationStore?.clear(hostKey)
@@ -633,6 +674,7 @@ class BinaryCarvingProcessor(
         hostKey: String,
         containerLength: Long,
         lastModifiedMs: Long,
+        contentSha256: String?,
         nextOffset: Long,
         processedOffsets: Set<Long>,
     ) {
@@ -641,17 +683,29 @@ class BinaryCarvingProcessor(
             // Honest bound: an over-long processed set restarts the
             // container next time rather than growing without limit.
             store.clear(hostKey)
+            counters.budgetLimitEvents++
             return
         }
-        store.save(
+        // Without a pre-scan complete fingerprint, no continuation
+        // checkpoint can be trusted. Restart from byte zero on the next
+        // requested continuation and report incomplete coverage.
+        val contentSha = contentSha256?.takeIf { it.isNotBlank() }
+        if (contentSha == null) {
+            store.clear(hostKey)
+            counters.budgetLimitEvents++
+            return
+        }
+        val saved = store.save(
             hostKey,
             CarvingContinuationStore.State(
                 nextOffset = nextOffset,
                 containerLength = containerLength,
                 lastModifiedMs = lastModifiedMs,
+                contentSha256 = contentSha,
                 processedOffsets = processedOffsets.toSet(),
             ),
         )
+        if (!saved) counters.budgetLimitEvents++
     }
 
     /**

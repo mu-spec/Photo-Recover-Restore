@@ -102,6 +102,7 @@ class RecoveryCoordinatorTest {
         sourceId: String,
         private val templates: List<RecoveryCandidate>,
         category: FileCategory = FileCategory.PHOTO,
+        private val completionDelayMs: Long = 0L,
     ) : RecoverySource {
         override val descriptor: SourceDescriptor = SourceDescriptor(
             sourceId = sourceId,
@@ -122,6 +123,7 @@ class RecoveryCoordinatorTest {
                     ),
                 )
             }
+            if (completionDelayMs > 0L) delay(completionDelayMs)
             context.emitProgress(
                 itemsScanned = templates.size,
                 candidatesFound = templates.size,
@@ -975,7 +977,7 @@ class RecoveryCoordinatorTest {
     }
 
     @Test
-    fun repeatEmissionOfSameItemReusesValidationEvidence() = runTest {
+    fun repeatEmissionOfSameLocatorRevalidatesCurrentEvidence() = runTest {
         val counting = CountingValidator()
         val harness = Harness(
             testScheduler,
@@ -988,14 +990,48 @@ class RecoveryCoordinatorTest {
         val sessionId = assertStarted(harness.coordinator.start(ScanRequest()))
         testScheduler.advanceUntilIdle()
 
-        // The second emission is the same physical item in the same
-        // session: invariant validation runs once (§13 scoped reuse).
-        assertEquals(1, counting.calls)
+        // Same locator/name/size is not content freshness evidence.
+        // Validate current bytes for both emissions, then deterministic
+        // reconciliation retains exactly one identity.
+        assertEquals(2, counting.calls)
         assertEquals(1, harness.store.count(sessionId))
         assertEquals(
-            1L,
+            2L,
             harness.coordinator.diagnostics(sessionId)
-                ?.performanceCounts?.get("validation_reuse_hits"),
+                ?.performanceCounts?.get("invariant_validation_runs"),
+        )
+        assertEquals(
+            2L,
+            harness.coordinator.diagnostics(sessionId)
+                ?.performanceCounts?.get("validation_cache_bypasses"),
         )
     }
+    @Test
+    fun lowVolumeCandidateFlushesByTimerBeforeSourceCompletion() = runTest {
+        val harness = Harness(testScheduler, availableSnapshot("src-slow"))
+        harness.registry.register(
+            EmittingSource(
+                "src-slow",
+                templates(1),
+                completionDelayMs = 300L,
+            ),
+        )
+        val sessionId = assertStarted(
+            harness.coordinator.start(ScanRequest(batchSize = 500, maxConcurrency = 1)),
+        )
+
+        testScheduler.runCurrent()
+        assertTrue(harness.listener.batches.isEmpty())
+        testScheduler.advanceTimeBy(100L)
+        testScheduler.runCurrent()
+
+        assertEquals(1, harness.listener.batches.size)
+        assertEquals(1, harness.listener.batches.single().candidates.size)
+        assertTrue("source should still be running", harness.listener.terminated.isEmpty())
+
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, harness.listener.terminated.size)
+        assertEquals(sessionId, harness.listener.terminated.single().sessionId)
+    }
+
 }

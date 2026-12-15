@@ -135,6 +135,7 @@ class AndroidCandidatePreviewGenerator(
             }
             try {
                 val outcome = generationSemaphore.withPermit {
+                    app.photorecovery.photo_recovery.engine.RecoveryResourceBudget.withPermit {
                     // Phase 5A: documents/archives preview from their own
                     // bytes through the document preview lane (PDF page
                     // render, text excerpt, package text, archive
@@ -151,6 +152,7 @@ class AndroidCandidatePreviewGenerator(
                     } else {
                         existingPreview(candidate.candidateId, file)
                             ?: producePreview(candidate, locator, target, file, dir)
+                    }
                     }
                 }
                 mine.complete(outcome)

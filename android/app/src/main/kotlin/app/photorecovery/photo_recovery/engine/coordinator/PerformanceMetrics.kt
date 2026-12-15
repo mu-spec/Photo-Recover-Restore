@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.LongAdder
 object PerformanceMetrics {
 
     private val counters = ConcurrentHashMap<String, LongAdder>()
+    private val maxima = ConcurrentHashMap<String, AtomicLong>()
     private val durationsMs = ConcurrentHashMap<String, LongAdder>()
 
     @Volatile
@@ -33,6 +34,7 @@ object PerformanceMetrics {
 
     fun resetSession() {
         durationsMs.clear()
+        maxima.clear()
         for ((key, _) in counters.entries.toList()) {
             if (!key.startsWith(RESTORE_PREFIX)) counters.remove(key)
         }
@@ -44,6 +46,14 @@ object PerformanceMetrics {
     }
 
     fun sessionStartNs(): Long = sessionStartNs
+
+    fun recordMaximum(key: String, value: Long) {
+        val maximum = maxima.computeIfAbsent(key) { AtomicLong(0L) }
+        while (true) {
+            val current = maximum.get()
+            if (value <= current || maximum.compareAndSet(current, value)) break
+        }
+    }
 
     fun increment(key: String, delta: Long = 1L) {
         counters.computeIfAbsent(key) { LongAdder() }.add(delta)
@@ -95,6 +105,7 @@ object PerformanceMetrics {
         val out = linkedMapOf<String, Long>()
         for ((key, adder) in durationsMs) out[key] = adder.sum()
         for ((key, adder) in counters) out[key] = adder.sum()
+        for ((key, maximum) in maxima) out[key] = maximum.get()
         val highWater = sourceConcurrencyHighWater.get()
         if (highWater > 0L) out["source_concurrency_high_water"] = highWater
         return out

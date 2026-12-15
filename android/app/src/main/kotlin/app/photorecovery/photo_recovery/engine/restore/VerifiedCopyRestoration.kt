@@ -350,23 +350,36 @@ class VerifiedCopyRestorer(
                     HashVerificationState.VERIFIED, written.total,
                 ).also { handle = null }
             }
-            // Publication is confirmed by the provider/filesystem above;
-            // if this journal update is not durable the record stays
-            // VERIFIED and startup reconciliation completes it — the
-            // published file is preserved either way (§26).
-            journal.published(txnId, finalUri)
-            val accessible = try {
-                destinationOpener.open(finalUri)?.use { true } == true
+            // Publication is now outside the staging handle's cleanup
+            // ownership. Never delete this path after publication: on
+            // shared storage another actor could replace it in a race.
+            handle = null
+            // Re-read the final locator, not just the staging object, to
+            // verify bytes survived the publication boundary unchanged.
+            val publishedHash = try {
+                hashStream(destinationOpener.open(finalUri))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                false
+                null
             }
-            if (!accessible) {
+            if (publishedHash == null ||
+                publishedHash.total != written.total ||
+                publishedHash.sha256Hex != written.sha256Hex
+            ) {
+                journal.published(txnId, finalUri)
                 return failWithCleanup(
-                    txnId, handle, candidate, method,
-                    FailureReason.DESTINATION_UNAVAILABLE,
-                    HashVerificationState.VERIFIED, written.total,
-                ).also { handle = null }
+                    txnId, null, candidate, method,
+                    if (publishedHash == null) FailureReason.DESTINATION_UNAVAILABLE
+                    else FailureReason.INTEGRITY_VERIFICATION_FAILED,
+                    if (publishedHash == null) HashVerificationState.NOT_AVAILABLE
+                    else HashVerificationState.MISMATCH,
+                    written.total,
+                )
             }
+            // If this journal update is not durable the record remains
+            // verified; the valid published file is preserved (§26).
+            journal.published(txnId, finalUri)
             journal.completed(txnId) // best-effort; reconciler completes lagging records
 
             onStage(candidate.candidateId, RestorationStage.COMPLETED)

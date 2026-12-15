@@ -49,6 +49,18 @@ class PerformanceMetricsTest {
     }
 
     @Test
+    fun combinedHeavyOperationHighWaterIsMeasuredAsMaximum() {
+        PerformanceMetrics.resetSession()
+        PerformanceMetrics.recordMaximum("heavy_operations_high_water", 2L)
+        PerformanceMetrics.recordMaximum("heavy_operations_high_water", 4L)
+        PerformanceMetrics.recordMaximum("heavy_operations_high_water", 3L)
+        assertEquals(
+            4L,
+            PerformanceMetrics.snapshot()["heavy_operations_high_water"],
+        )
+    }
+
+    @Test
     fun concurrencyHighWaterTracksPeak() {
         PerformanceMetrics.resetSession()
         PerformanceMetrics.sourceStarted()

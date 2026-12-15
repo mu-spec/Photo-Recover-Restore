@@ -31,6 +31,9 @@ import app.photorecovery.photo_recovery.engine.validation.ValidationContext
 import app.photorecovery.photo_recovery.engine.validation.ValidationOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -38,7 +41,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -115,19 +120,6 @@ class RecoveryCoordinator(
 
     private val diagnosticsBySession = ConcurrentHashMap<String, RecoveryDiagnostics>()
 
-    /**
-     * Phase 9 (§13) scoped validation-evidence reuse. The coordinator
-     * validator is a pure function of (candidate, sessionId), so repeat
-     * emissions of the same physical item within one scan (same locator
-     * + volume + byte range + size + hash + validator version) reuse the
-     * first outcome instead of re-running invariant checks. NEVER keyed
-     * on filename/size alone. Cleared whenever the session changes.
-     */
-    private val validationCache = ConcurrentHashMap<String, ValidationOutcome>()
-
-    @Volatile
-    private var validationCacheSession: String? = null
-
     /** Derived store aggregates cached by [CandidateStore.version] (§18);
      * diagnostics reads on a live scan no longer rescan every candidate. */
     private data class StoreAggregates(
@@ -146,55 +138,23 @@ class RecoveryCoordinator(
 
     private val aggregatesLock = Any()
 
-    private fun validationCacheKey(candidate: RecoveryCandidate): String =
-        buildString {
-            append(VALIDATOR_VERSION); append('|')
-            append(candidate.sessionId); append('|')
-            append(candidate.volumeId); append('|')
-            append(candidate.locatorKind.name); append('|')
-            append(candidate.locatorUri.orEmpty()); append('|')
-            append(candidate.hostLocatorUri.orEmpty()); append('|')
-            append(candidate.containerOffset ?: -1L); append('|')
-            append(candidate.containerLength ?: -1L); append('|')
-            append(candidate.sizeBytes ?: -1L); append('|')
-            append(candidate.sha256.orEmpty()); append('|')
-            append(candidate.category.name); append('|')
-            append(candidate.accessibility.name); append('|')
-            append(candidate.validationStatus.name); append('|')
-            append(candidate.failureReason.name)
-        }
-
-    private fun validateCached(
+    private fun validateCurrent(
         candidate: RecoveryCandidate,
         sessionId: String,
     ): ValidationOutcome {
-        if (validationCacheSession != sessionId) {
-            synchronized(validationCache) {
-                if (validationCacheSession != sessionId) {
-                    validationCache.clear()
-                    validationCacheSession = sessionId
-                }
-            }
-        }
-        val key = validationCacheKey(candidate)
-        validationCache[key]?.let { cached ->
-            PerformanceMetrics.increment("validation_reuse_hits")
-            return cached
-        }
-        PerformanceMetrics.increment("validation_reuse_misses")
+        // A URI/path plus size/mtime is not a content freshness proof,
+        // and authorization can be revoked mid-session. Never reuse a
+        // prior validation result without re-reading current evidence.
+        PerformanceMetrics.increment("invariant_validation_runs")
+        PerformanceMetrics.increment("validation_cache_bypasses")
         val startedNs = System.nanoTime()
         val outcome = validator.validate(candidate, ValidationContext(sessionId))
         PerformanceMetrics.recordDurationMs(
             "invariant_validation_ms", System.nanoTime() - startedNs,
         )
-        if (validationCache.size >= MAX_VALIDATION_CACHE_ENTRIES) {
-            validationCache.clear()
-        }
-        validationCache[key] = outcome
         return outcome
     }
 
-    /** One-pass store aggregates, cached until the store next mutates. */
     private fun aggregatesFor(sessionId: String): StoreAggregates {
         val version = candidateStore.version()
         aggregatesCache?.let { cached ->
@@ -324,7 +284,13 @@ class RecoveryCoordinator(
             unresolvedIdentityRelationships =
                 recon.unresolvedIdentityRelationships,
             candidateUpdates = recon.candidateUpdates,
-            performanceCounts = PerformanceMetrics.snapshot(),
+            performanceCounts = run {
+                PerformanceMetrics.recordMaximum(
+                    "heavy_operations_high_water",
+                    app.photorecovery.photo_recovery.engine.RecoveryResourceBudget.highWaterMark.toLong(),
+                )
+                PerformanceMetrics.snapshot()
+            },
         )
     }
 
@@ -399,6 +365,7 @@ class RecoveryCoordinator(
                         scheduled.map { source ->
                             async {
                                 semaphore.withPermit {
+                                    app.photorecovery.photo_recovery.engine.RecoveryResourceBudget.withPermit {
                                     val outcome = runSource(
                                         source = source,
                                         session = session,
@@ -414,6 +381,7 @@ class RecoveryCoordinator(
                                     )
                                     outcomes[source.descriptor.sourceId] = outcome
                                     deliverSourceFinished(session.sessionId, outcome)
+                                    }
                                 }
                             }
                         }.awaitAll()
@@ -508,10 +476,11 @@ class RecoveryCoordinator(
         val staleCandidateRejections = AtomicInteger(0)
         val pendingBatch = mutableListOf<RecoveryCandidate>()
         val batchLock = Any()
+        val batchFlushMutex = Mutex()
 
-        suspend fun flushBatch() {
+        suspend fun flushBatch() = batchFlushMutex.withLock {
             val batch = synchronized(batchLock) {
-                if (pendingBatch.isEmpty()) return
+                if (pendingBatch.isEmpty()) return@withLock
                 val copy = pendingBatch.toList()
                 pendingBatch.clear()
                 copy
@@ -558,10 +527,18 @@ class RecoveryCoordinator(
         PerformanceMetrics.sourceStarted()
         val sourceStartedNs = System.nanoTime()
         return try {
-            val outcome = source.scan(context) { rawCandidate ->
+            val outcome = coroutineScope {
+                val flushTicker = launch {
+                    while (isActive) {
+                        delay(BATCH_TIME_FLUSH_MS)
+                        flushBatch()
+                    }
+                }
+                try {
+                    source.scan(context) { rawCandidate ->
                 controller.checkActive()
                 reconciler.recordRawDiscovery()
-                val validation = validateCached(rawCandidate, session.sessionId)
+                val validation = validateCurrent(rawCandidate, session.sessionId)
                 val validated = if (validation.status == rawCandidate.validationStatus &&
                     validation.failureReason == rawCandidate.failureReason
                 ) {
@@ -623,6 +600,10 @@ class RecoveryCoordinator(
                             else -> Unit
                         }
                     }
+                }
+                    }
+                } finally {
+                    flushTicker.cancelAndJoin()
                 }
             }
             flushBatch()
@@ -834,7 +815,13 @@ class RecoveryCoordinator(
                 orderedOutcomes.sumOf { it.insufficientProvenanceRejections },
             staleCandidateRejections =
                 orderedOutcomes.sumOf { it.staleCandidateRejections },
-            performanceCounts = PerformanceMetrics.snapshot(),
+            performanceCounts = run {
+                PerformanceMetrics.recordMaximum(
+                    "heavy_operations_high_water",
+                    app.photorecovery.photo_recovery.engine.RecoveryResourceBudget.highWaterMark.toLong(),
+                )
+                PerformanceMetrics.snapshot()
+            },
         )
         diagnosticsBySession[session.sessionId] = diagnostics
         // Exactly-one terminal transition; stale duplicate finishes are no-ops.
@@ -919,10 +906,9 @@ class RecoveryCoordinator(
     }
 
     companion object {
+        private const val BATCH_TIME_FLUSH_MS = 100L
+
         const val DEFAULT_CONCURRENCY = 3
-        /** Phase 9 (§13): bump when invariant-validation semantics change. */
-        const val VALIDATOR_VERSION = "invariant-1"
-        const val MAX_VALIDATION_CACHE_ENTRIES = 16_384
         const val DETAIL_NO_SOURCES_REGISTERED = "no_sources_registered"
         const val DETAIL_NO_SOURCES_AUTHORISED = "no_sources_authorised"
         const val DETAIL_ALL_SOURCES_FAILED = "all_sources_failed"

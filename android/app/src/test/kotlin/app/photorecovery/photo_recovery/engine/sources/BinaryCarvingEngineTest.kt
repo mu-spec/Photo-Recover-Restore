@@ -2,6 +2,7 @@ package app.photorecovery.photo_recovery.engine.sources
 
 import app.photorecovery.photo_recovery.engine.model.ImageFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -402,6 +403,98 @@ class BinaryCarvingEngineTest {
         )
         assertEquals(listOf(pngAt), fromStart.matches.map { it.offset })
         assertEquals(container.size.toLong(), fromStart.endOffset)
+    }
+
+    @Test
+    fun matchRetentionLimitReturnsCursorAtFirstPendingSignature() {
+        val one = junk(9) + jpeg()
+        val twoAt = one.size + 7
+        val container = one + junk(7) + png() + junk(11) + gif()
+        val budgets = CarvingBudgets(
+            maxMatchesCollected = 1,
+            maxContainerScanBytes = container.size.toLong(),
+            chunkBytes = 1024,
+        )
+        val first = SignatureScanner.scan(ByteArrayInputStream(container), budgets) {}
+        assertEquals(listOf(9L), first.matches.map { it.offset })
+        assertTrue(first.budgetLimited)
+        // The cursor is the first unreturned match, not the scanner's
+        // read-ahead chunk end; that pending signature cannot be skipped.
+        assertEquals(twoAt.toLong(), first.endOffset)
+
+        val resume = maxOf(0L, first.endOffset - SignatureScanner.OVERLAP_BYTES)
+        val second = SignatureScanner.scan(
+            ByteArrayInputStream(container, resume.toInt(), container.size - resume.toInt()),
+            budgets,
+            {},
+            startOffset = resume,
+            priorOffsets = first.matches.map { it.offset }.toSet(),
+        )
+        assertEquals(twoAt.toLong(), second.matches.first().offset)
+        assertTrue(second.endOffset > first.endOffset)
+    }
+
+    @Test
+    fun continuationRequiresExactContentFingerprintNotSizeOrTimestamp() {
+        val store = CarvingContinuationStore()
+        val contentHash = "ab".repeat(32)
+        store.save(
+            "ALL|volume|host",
+            CarvingContinuationStore.State(
+                nextOffset = 4096L,
+                containerLength = 8192L,
+                lastModifiedMs = 1234L,
+                contentSha256 = contentHash,
+                processedOffsets = setOf(10L, 20L),
+            ),
+        )
+        // Matching length and mtime cannot authorize reuse; only complete
+        // byte-for-byte-equivalent SHA-256 does.
+        assertNull(store.load("ALL|volume|host", "cd".repeat(32)))
+        assertNull(store.peek("ALL|volume|host"))
+        store.save(
+            "ALL|volume|host",
+            CarvingContinuationStore.State(
+                nextOffset = 4096L,
+                containerLength = 8192L,
+                lastModifiedMs = 1234L,
+                contentSha256 = contentHash,
+                processedOffsets = setOf(10L, 20L),
+            ),
+        )
+        assertEquals(4096L, store.load("ALL|volume|host", contentHash)?.nextOffset)
+        // Scope-specific keying cannot transfer another scope's offsets.
+        assertNull(store.peek("PHOTO|volume|host"))
+        assertEquals(8192, CarvingContinuationStore.MAX_PROCESSED_OFFSETS)
+
+        val bounded = CarvingContinuationStore()
+        repeat(CarvingContinuationStore.MAX_CONTAINER_CHECKPOINTS) { index ->
+            assertTrue(
+                bounded.save(
+                    "host-$index",
+                    CarvingContinuationStore.State(
+                        nextOffset = 1L,
+                        containerLength = 2L,
+                        lastModifiedMs = 1L,
+                        contentSha256 = contentHash,
+                        processedOffsets = emptySet(),
+                    ),
+                ),
+            )
+        }
+        assertTrue(
+            !bounded.save(
+                "overflow",
+                CarvingContinuationStore.State(
+                    nextOffset = 1L,
+                    containerLength = 2L,
+                    lastModifiedMs = 1L,
+                    contentSha256 = contentHash,
+                    processedOffsets = emptySet(),
+                ),
+            ),
+        )
+        assertEquals(CarvingContinuationStore.MAX_CONTAINER_CHECKPOINTS, bounded.size)
     }
 
     @Test

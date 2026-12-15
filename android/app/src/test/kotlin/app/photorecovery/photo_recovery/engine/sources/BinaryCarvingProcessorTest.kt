@@ -212,11 +212,14 @@ class BinaryCarvingProcessorTest {
             uriValidator: CandidateContentValidator = FakeUriValidator(emptyMap()),
             index: ActiveMediaIndex = ActiveMediaIndex(coveredVolumeIds = setOf("primary")),
             budgets: WalkBudgets = WalkBudgets(),
+            carvingBudgets: CarvingBudgets = CarvingBudgets(),
+            continuationStore: CarvingContinuationStore? = null,
+            continueIncomplete: Boolean = false,
         ) = BinaryCarvingProcessor(
             sessionId = "session-1",
             sourceId = "test-carving",
             walkBudgets = budgets,
-            carvingBudgets = CarvingBudgets(),
+            carvingBudgets = carvingBudgets,
             counters = counters,
             activeIndex = SharedActiveMediaIndex { index },
             identityRegistry = registry,
@@ -224,6 +227,8 @@ class BinaryCarvingProcessorTest {
             segmentValidatorFactory = factory.factory,
             clock = { 1000L },
             checkActive = {},
+            continuationStore = continuationStore,
+            continueIncomplete = continueIncomplete,
         )
 
         fun process(processor: BinaryCarvingProcessor, item: WalkItem) = runBlocking {
@@ -258,6 +263,46 @@ class BinaryCarvingProcessorTest {
         canonicalPathForIndex = LegacyTreeWalker.canonicalOf(file),
         opener = { file.inputStream() },
     )
+
+
+    @Test
+    fun signatureAttemptBudgetPersistsFirstUnprocessedSignature() {
+        val firstPng = png(4, 3)
+        val secondPng = png(5, 4)
+        val firstOffset = 10L
+        val secondOffset = firstOffset + firstPng.size + 10L
+        val bytes = junk(10) + firstPng + junk(10) + secondPng + junk(20)
+        val file = tempContainer("attempt-budget.db", bytes)
+        val factory = FakeSegmentFactory(
+            mapOf(
+                (firstOffset to firstPng.size.toLong()) to validSegment(
+                    ImageFormat.PNG, 4, 3, firstPng.size.toLong(), "1".repeat(64),
+                ),
+                (secondOffset to secondPng.size.toLong()) to validSegment(
+                    ImageFormat.PNG, 5, 4, secondPng.size.toLong(), "2".repeat(64),
+                ),
+            ),
+        )
+        val continuation = CarvingContinuationStore()
+        val harness = Harness()
+        val processor = harness.processor(
+            factory,
+            carvingBudgets = CarvingBudgets(maxSignatureAttemptsPerContainer = 1),
+            continuationStore = continuation,
+            continueIncomplete = true,
+        )
+
+        harness.process(processor, item(file, listOf("dcim", ".hidden")))
+
+        assertEquals(1, harness.published.size)
+        val state = continuation.peek(
+            "ALL|primary|${LegacyTreeWalker.canonicalOf(file)}",
+        )
+        assertEquals(secondOffset, state?.nextOffset)
+        assertTrue(firstOffset in state!!.processedOffsets)
+        assertTrue(secondOffset !in state.processedOffsets)
+        assertTrue(harness.counters.budgetLimitEvents > 0)
+    }
 
     // -- scenarios --------------------------------------------------------------
 

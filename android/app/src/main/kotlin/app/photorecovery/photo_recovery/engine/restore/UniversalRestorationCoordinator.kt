@@ -314,10 +314,12 @@ class UniversalRestorationCoordinator(
                         copyJobs.map { (candidate, kind) ->
                             async {
                                 val item = semaphore.withPermit {
-                                    try {
-                                        copyRestorer.restore(candidate, kind)
-                                    } catch (e: CancellationException) {
-                                        cancelledItem(candidate.candidateId)
+                                    app.photorecovery.photo_recovery.engine.RecoveryResourceBudget.withPermit {
+                                        try {
+                                            copyRestorer.restore(candidate, kind)
+                                        } catch (e: CancellationException) {
+                                            cancelledItem(candidate.candidateId)
+                                        }
                                     }
                                 }
                                 finalizeMine(candidate.candidateId, item)
