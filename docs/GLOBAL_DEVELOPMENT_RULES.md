@@ -120,8 +120,10 @@ All other rules unchanged and binding.
 26A. **Verification ledger.** Every deferred execution check lives in the permanent ledger
     (MILESTONE_1_VERIFICATION_PLAN.md §7) with exactly one status: NOT EXECUTED,
     OWNER-REPORTED (with result, date and commit), or WAIVED by the owner (with reason).
-    Phase 10 clears the ledger for Phases 1–9; Phase 15 clears everything remaining. An
-    unlisted check is still outstanding — absence from the ledger never implies a pass.
+    Phase 10 prepares verification infrastructure and adds ledger rows but clears none.
+    Only owner-reported execution evidence at the final consolidated stage (Phase 15, or
+    another explicitly authorized verification stage) may update a row. An unlisted check
+    is still outstanding — absence from the ledger never implies a pass.
 
 ## 8. Change control
 27. Deviations from locked specs (PRD §2), evidence rules (§2 above) or scope (§3) require a

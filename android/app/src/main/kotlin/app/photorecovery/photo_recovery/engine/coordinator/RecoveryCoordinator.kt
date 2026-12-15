@@ -243,6 +243,7 @@ class RecoveryCoordinator(
     fun cancel(sessionId: String): Boolean {
         if (!sessionManager.isActive(sessionId)) return false
         val controller = controllers[sessionId] ?: return false
+        PerformanceMetrics.cancellationRequested()
         controller.cancel()
         return true
     }
@@ -332,6 +333,7 @@ class RecoveryCoordinator(
             val authorised = registry.authorisedFrom(
                 initialSnapshot, request.sourceIds, request.scope,
             )
+            PerformanceMetrics.scanInitializationFinished()
             when {
                 registry.isEmpty -> {
                     failureReason = FailureReason.SOURCE_FAILED
@@ -719,6 +721,7 @@ class RecoveryCoordinator(
         outcomes: ConcurrentHashMap<String, SourceOutcome>,
     ) {
         val orderedOutcomes = outcomes.values.sortedBy { it.sourceId }
+        PerformanceMetrics.scanFinished(startedNanos)
         val elapsedMs = (System.nanoTime() - startedNanos) / 1_000_000L
         val diagnostics = RecoveryDiagnostics(
             sessionId = session.sessionId,

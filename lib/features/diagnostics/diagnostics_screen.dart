@@ -426,7 +426,7 @@ class DiagnosticsScreen extends StatelessWidget {
               'budgetEvents=${outcome.budgetLimitEvents} '
               'deferredHashes=${outcome.deferredHashCount} '
               'messaging=${outcome.messagingArtifactsValidated} '
-              'backupCopies=${outcome.backupArtifactsValidated} '
+              'unsupportedBackupPublished=${outcome.backupArtifactsValidated} '
               'removableFiles=${outcome.removableVolumeFilesInspected} '
               'encrypted=${outcome.encryptedFileCount} '
               'unsupported=${outcome.unsupportedFormatCount} '
@@ -597,7 +597,7 @@ class DiagnosticsScreen extends StatelessWidget {
             value: '${diag.messagingArtifactsValidated}',
           ),
           InfoRow(
-            label: 'Backup copies validated',
+            label: 'Backup-domain publications (unsupported; expected zero)',
             value: '${diag.backupArtifactsValidated}',
           ),
           InfoRow(
@@ -809,12 +809,28 @@ class DiagnosticsScreen extends StatelessWidget {
 /// Unknown future keys fall back to their raw key (sorted last).
 String _performanceLabel(String key) {
   switch (key) {
+    case 'scan_initialization_ms':
+      return 'Scan initialization';
+    case 'scan_total_ms':
+      return 'Total scan duration';
+    case 'cancellation_latency_ms':
+      return 'Cancellation to terminal';
+    case 'restore_bytes_copied':
+      return 'Bytes copied';
+    case 'restore_bytes_verified':
+      return 'Bytes read for verification hashes';
     case 'first_candidate_ms':
       return 'First genuine candidate (from scan start)';
     case 'first_batch_ms':
       return 'First published batch (from scan start)';
     case 'invariant_validation_ms':
       return 'Invariant validation (total measured)';
+    case 'candidate_store_add_ms':
+      return 'Candidate-store insert time';
+    case 'candidate_store_replace_ms':
+      return 'Candidate-store update time';
+    case 'candidate_store_page_ms':
+      return 'Candidate-store page time';
     case 'invariant_validation_runs':
       return 'Current-evidence validations';
     case 'validation_cache_bypasses':
@@ -850,19 +866,27 @@ String _performanceLabel(String key) {
 /// Known keys first (in display order), remaining measured keys sorted.
 List<MapEntry<String, int>> _sortedPerformanceEntries(Diagnostics diag) {
   const order = <String>[
+    'scan_initialization_ms',
     'first_candidate_ms',
     'first_batch_ms',
+    'scan_total_ms',
+    'cancellation_latency_ms',
     'source_concurrency_high_water',
     'preview_requests',
     'preview_coalesced',
     'preview_ms',
     'invariant_validation_ms',
+    'candidate_store_add_ms',
+    'candidate_store_replace_ms',
+    'candidate_store_page_ms',
     'invariant_validation_runs',
     'validation_cache_bypasses',
     'heavy_operations_high_water',
     'restore_copy_ms',
     'restore_hash_ms',
     'restore_items',
+    'restore_bytes_copied',
+    'restore_bytes_verified',
     'source_cancelled',
     'source_failed',
   ];

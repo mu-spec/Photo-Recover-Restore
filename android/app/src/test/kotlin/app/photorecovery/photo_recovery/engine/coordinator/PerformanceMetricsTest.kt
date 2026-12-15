@@ -61,6 +61,21 @@ class PerformanceMetricsTest {
     }
 
     @Test
+    fun scanCancellationAndStoreMetricsUseMeasuredStableKeys() {
+        PerformanceMetrics.resetSession()
+        PerformanceMetrics.scanInitializationFinished()
+        PerformanceMetrics.cancellationRequested()
+        PerformanceMetrics.scanFinished(PerformanceMetrics.sessionStartNs())
+        PerformanceMetrics.recordDurationMs("candidate_store_page_ms", 2_000_000L)
+        val snapshot = PerformanceMetrics.snapshot()
+        assertTrue(snapshot.containsKey("scan_initialization_ms"))
+        assertTrue(snapshot.containsKey("scan_total_ms"))
+        assertTrue(snapshot.containsKey("cancellation_latency_ms"))
+        assertEquals(2L, snapshot["candidate_store_page_ms"])
+        assertTrue(snapshot.keys.none { it.contains("/") || it.contains("content://") })
+    }
+
+    @Test
     fun concurrencyHighWaterTracksPeak() {
         PerformanceMetrics.resetSession()
         PerformanceMetrics.sourceStarted()

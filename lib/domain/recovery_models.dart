@@ -898,8 +898,8 @@ class SourceOutcome {
   /// Validated artifacts published from messaging-shared locations
   /// (Phase 5; zero for non-walk sources).
   final int messagingArtifactsValidated;
-  /// Validated artifacts published from user backup locations
-  /// (Phase 5 possible surviving backup copies; never deleted).
+  /// Legacy diagnostics counter. Phase 9 correction disables generic
+  /// backup provenance, so production should not publish these candidates.
   final int backupArtifactsValidated;
   /// Files inspected on removable volumes during walks (Phase 5).
   final int removableVolumeFilesInspected;
@@ -1157,8 +1157,8 @@ class Diagnostics {
   /// Validated artifacts published from messaging-shared locations
   /// (Phase 5; zero for non-walk sources).
   final int messagingArtifactsValidated;
-  /// Validated artifacts published from user backup locations
-  /// (Phase 5 possible surviving backup copies; never deleted).
+  /// Legacy diagnostics counter. Phase 9 correction disables generic
+  /// backup provenance, so production should not publish these candidates.
   final int backupArtifactsValidated;
   /// Files inspected on removable volumes during walks (Phase 5).
   final int removableVolumeFilesInspected;
@@ -1682,8 +1682,8 @@ class ScanTerminatedEvent extends RecoveryEvent {
   /// Validated artifacts published from messaging-shared locations
   /// (Phase 5; zero for non-walk sources).
   final int messagingArtifactsValidated;
-  /// Validated artifacts published from user backup locations
-  /// (Phase 5 possible surviving backup copies; never deleted).
+  /// Legacy diagnostics counter. Phase 9 correction disables generic
+  /// backup provenance, so production should not publish these candidates.
   final int backupArtifactsValidated;
   /// Files inspected on removable volumes during walks (Phase 5).
   final int removableVolumeFilesInspected;

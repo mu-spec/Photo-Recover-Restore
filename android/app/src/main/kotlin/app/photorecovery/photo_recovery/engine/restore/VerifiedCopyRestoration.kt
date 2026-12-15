@@ -253,6 +253,7 @@ class VerifiedCopyRestorer(
                 sourceLocator = sourceLocator,
                 output = handle.openOutput(),
             )
+            PerformanceMetrics.increment("restore_bytes_copied", written.total)
 
             // Source identity checks against scan-time evidence + probe.
             if (expectedBytes != null && written.total != expectedBytes) {
@@ -317,6 +318,7 @@ class VerifiedCopyRestorer(
                     HashVerificationState.MISMATCH, written.total,
                 ).also { handle = null }
             }
+            PerformanceMetrics.increment("restore_bytes_verified", destHash.total)
             val validator = contentValidators(candidate.category)
             if (validator != null) {
                 val destValidation = try {
@@ -362,6 +364,9 @@ class VerifiedCopyRestorer(
                 throw e
             } catch (e: Exception) {
                 null
+            }
+            if (publishedHash != null) {
+                PerformanceMetrics.increment("restore_bytes_verified", publishedHash.total)
             }
             if (publishedHash == null ||
                 publishedHash.total != written.total ||

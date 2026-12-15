@@ -42,7 +42,8 @@ authorisation after the pre-3A documentation corrections.
 |---|---|---|
 | **Current checkpoint** | Milestone 1 corrections (Phases 1–5A) | Source corrections + **owner APK compilation check**; outstanding checks recorded in the verification ledger |
 | Continuous implementation | 6–9 | No intermediate execution-based testing; commits + reports per phase; ledger grows, never shrinks on agent say-so |
-| **Consolidated verification** | **10** | Owner-run: builds, analysis, full Flutter + Kotlin suites, integration, device matrix (Phases 1–9) |
+| **Verification infrastructure preparation** | **10** | Source/docs/fixture protocols only; no commands or tests executed; adds ledger rows and clears none |
+| **Consolidated verification** | **15** | Owner-run: builds, analysis, full Flutter + Kotlin suites, integration, device matrix (Phases 1–14 as authorized) |
 | Continuous implementation | 11–14 | No intermediate execution-based testing |
 | **Final verification + release** | **15** | Owner-run comprehensive verification; ledger cleared; release preparation |
 

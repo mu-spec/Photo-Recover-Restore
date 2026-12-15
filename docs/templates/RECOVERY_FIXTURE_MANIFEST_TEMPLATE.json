@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "fixture_set_id": "REPLACE_WITH_VERSIONED_FIXTURE_SET",
+  "status": "NOT EXECUTED",
+  "fixture_set_sha256": "NOT MEASURED",
+  "fixtures": [
+    {
+      "fixture_id": "REPLACE_ME",
+      "category": "NOT RECORDED",
+      "actual_format": "NOT RECORDED",
+      "original_filename": "synthetic-only-name",
+      "byte_length": "NOT MEASURED",
+      "sha256": "NOT MEASURED",
+      "dimensions_px": null,
+      "duration_ms": null,
+      "intended_location_id": "NOT RECORDED",
+      "truth_state": "NOT RECORDED",
+      "expected_recovery_class": "NOT RECORDED",
+      "expected_restoration_eligibility": "NOT RECORDED",
+      "expected_independent_candidate_count": "NOT RECORDED",
+      "generator_version": "NOT RECORDED",
+      "generator_seed": "NOT RECORDED",
+      "notes": "Template only. No asset included. Generate only authorized disposable synthetic data."
+    }
+  ]
+}

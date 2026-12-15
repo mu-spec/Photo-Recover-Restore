@@ -62,14 +62,20 @@ class CandidateStore {
      * Returns true when the candidate was newly stored.
      */
     fun add(candidate: RecoveryCandidate): Boolean {
-        val state = sessions.computeIfAbsent(candidate.sessionId) { SessionState() }
-        synchronized(state.lock) {
-            if (state.byId.containsKey(candidate.candidateId)) return false
-            state.positions[candidate.candidateId] = state.list.size
-            state.list.add(candidate)
-            state.byId[candidate.candidateId] = candidate
-            mutationVersion.incrementAndGet()
-            return true
+        val metricStartedNs = System.nanoTime()
+        try {
+            val state = sessions.computeIfAbsent(candidate.sessionId) { SessionState() }
+            synchronized(state.lock) {
+                if (state.byId.containsKey(candidate.candidateId)) return false
+                state.positions[candidate.candidateId] = state.list.size
+                state.list.add(candidate)
+                state.byId[candidate.candidateId] = candidate
+                mutationVersion.incrementAndGet()
+                return true
+            }
+
+        } finally {
+            PerformanceMetrics.recordDurationMs("candidate_store_add_ms", System.nanoTime() - metricStartedNs)
         }
     }
 
@@ -79,14 +85,20 @@ class CandidateStore {
      * Returns false when no such candidate is retained.
      */
     fun replace(candidate: RecoveryCandidate): Boolean {
-        val state = sessions[candidate.sessionId] ?: return false
-        synchronized(state.lock) {
-            val index = state.positions[candidate.candidateId] ?: return false
-            if (index < 0 || index >= state.list.size) return false
-            state.list[index] = candidate
-            state.byId[candidate.candidateId] = candidate
-            mutationVersion.incrementAndGet()
-            return true
+        val metricStartedNs = System.nanoTime()
+        try {
+            val state = sessions[candidate.sessionId] ?: return false
+            synchronized(state.lock) {
+                val index = state.positions[candidate.candidateId] ?: return false
+                if (index < 0 || index >= state.list.size) return false
+                state.list[index] = candidate
+                state.byId[candidate.candidateId] = candidate
+                mutationVersion.incrementAndGet()
+                return true
+            }
+
+        } finally {
+            PerformanceMetrics.recordDurationMs("candidate_store_replace_ms", System.nanoTime() - metricStartedNs)
         }
     }
 
@@ -111,27 +123,33 @@ class CandidateStore {
         offset: Int,
         limit: Int,
     ): CandidatePage {
-        val safeOffset = offset.coerceAtLeast(0)
-        val safeLimit = limit.coerceIn(1, MAX_PAGE_SIZE)
-        val state = sessions[sessionId]
-        val sorted = sortedAll(state).let { all ->
-            if (domainFilter == null) {
-                all
-            } else {
-                all.filter { it.domain == domainFilter }
+        val metricStartedNs = System.nanoTime()
+        try {
+            val safeOffset = offset.coerceAtLeast(0)
+            val safeLimit = limit.coerceIn(1, MAX_PAGE_SIZE)
+            val state = sessions[sessionId]
+            val sorted = sortedAll(state).let { all ->
+                if (domainFilter == null) {
+                    all
+                } else {
+                    all.filter { it.domain == domainFilter }
+                }
             }
+            val slice = if (safeOffset >= sorted.size) {
+                emptyList()
+            } else {
+                sorted.subList(safeOffset, minOf(safeOffset + safeLimit, sorted.size)).toList()
+            }
+            return CandidatePage(
+                sessionId = sessionId,
+                totalMatching = sorted.size,
+                offset = safeOffset,
+                candidates = slice,
+            )
+
+        } finally {
+            PerformanceMetrics.recordDurationMs("candidate_store_page_ms", System.nanoTime() - metricStartedNs)
         }
-        val slice = if (safeOffset >= sorted.size) {
-            emptyList()
-        } else {
-            sorted.subList(safeOffset, minOf(safeOffset + safeLimit, sorted.size)).toList()
-        }
-        return CandidatePage(
-            sessionId = sessionId,
-            totalMatching = sorted.size,
-            offset = safeOffset,
-            candidates = slice,
-        )
     }
 
     /**

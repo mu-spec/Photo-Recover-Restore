@@ -406,7 +406,14 @@ mismatch fails honestly and preserves the output path rather than risking
 deleting an unrelated file that raced into that name. Filesystems such as
 FAT/exFAT that do not support hard links therefore report an honest
 publication failure on API 24–28 rather than risking overwrite. API 29+
-continues to use authorized MediaStore pending-row publication.
+continues to use authorized MediaStore pending-row publication. A
+compatible SAF/document-provider destination alternative was not added in
+this correction: provider collision guarantees and bulk user interaction
+have not been established. **Legacy restoration on unsupported
+filesystems is a release blocker.** Phase 14 must either implement and
+verify a genuinely authorized no-replace destination (preferably a
+user-selected SAF destination) or explicitly remove that legacy
+restoration claim before final verification.
 
 Prepared regressions in `LegacyStagingPublishTest` and
 `VerifiedCopyRestorationTest`: simulated API 24/25 unsupported-filesystem

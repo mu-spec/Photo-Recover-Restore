@@ -147,14 +147,14 @@ recovery value · limitations · policy · **verdict**.
 - **Limitations:** **Hard boundary:** private app sandboxes (`/data/data/com.whatsapp…`, other apps’ `Android/data`) and encrypted `.crypt*` backups/databases are **never** read or decrypted. Statuses expire (24 h) — reported as sampled, not promised.
 - **Policy:** Clean within shared/SAF access. **Verdict: CONFIRMED (shared media only).**
 
-## T-16 Local backup & archive discovery
-- **What:** User-accessible backups/archives (ZIP backups, exported photo folders, device-transfer folders) found via MediaStore/SAF/filesystem walk; nested images extracted per T-13.
-- **Feasibility:** Feasible for plain, user-accessible containers. **Encrypted** archives/backups (WhatsApp `.crypt14`, passworded ZIPs) are out — no decryption, no password guessing.
-- **Permissions:** Follows container location access.
-- **Compatibility:** All levels.
-- **Value:** Medium — often the best-quality surviving copy when it exists.
-- **Limitations:** Archives found ≠ photos deleted (E3 max); huge archives need entry-count/size caps with Partial-state honesty.
-- **Policy:** Clean. **Verdict: CONFIRMED (plain accessible containers).**
+## T-16 Backup provenance and user-authorized archive access
+- **What:** General ZIP/archive inspection may operate on user-authorized bytes, but backup provenance/recovery is a separate capability. No vendor/tool-specific backup structure is currently recognized by production code.
+- **Feasibility:** **Backup recovery: NOT IMPLEMENTED / UNSUPPORTED.** Generic Backup folder names and arbitrary manifest name/size listings do not prove provenance and are rejected. Generic user-authorized ZIP validation remains governed by T-33 and its format limits; it does not imply “backup recovery.”
+- **Permissions:** Any future archive inspection follows actual MediaStore/SAF/user-authorized access; never private app storage, encrypted databases, password guessing or decryption.
+- **Compatibility:** No backup-format compatibility claim. Archive behavior must be verified per supported ZIP/ZIP64 parser/device/provider.
+- **Value:** No backup recovery value claim until a specific supported format is authorized, implemented and independently validated.
+- **Limitations:** Do not count ambiguous backup candidates, claim vendor backup support, or inflate coverage. RAR/7Z remain unsupported; backup restoration is future work.
+- **Policy:** Fail closed. **Verdict: BACKUP RECOVERY UNSUPPORTED; generic authorized archive handling only where separately proven.**
 
 ## T-17 Other apps’ private directories (`Android/data`, `/data/data`)
 - **What:** Would-be reading of Telegram/browser/gallery private caches under `Android/data/<pkg>` or internal app-private storage.
@@ -259,7 +259,7 @@ recovery value · limitations · policy · **verdict**.
 - **Feasibility:** SAF subfolder trees + document-picker grants: official and reliable (mind the API 30+ root bars above; fallbacks in compat §3.1). **Corrected API finding (2026-12-14):** `MediaStore.Files.FileColumns` **implements `MediaColumns`** (official FileColumns reference), so `IS_TRASHED`/`DATE_EXPIRES` **are** inherited on the Files API surface — an earlier “not documented” conclusion rested on an inconclusive page extraction and is withdrawn. What stays CONDITIONAL is *behaviour*, not columns: whether other apps' document rows appear under trash matching within our permission plane, owner-permission enforcement, and whether `createTrashRequest` restores Files URIs are provider/device-dependent → any Files-trash support is CONDITIONAL on E-15 probe evidence, never assumed; the honest core path remains SAF + surviving copies.
 - **Permissions:** SAF grants (user-chosen trees); legacy `READ_EXTERNAL_STORAGE` ≤32; `MANAGE_EXTERNAL_STORAGE` only behind the §4.3A evidence gate (not baseline).
 - **Compatibility:** API 24+ (mechanism varies sharply by level/OEM).
-- **Value:** The only legitimate route to deleted-document recovery on modern Android: provider trash where proven, SAF-visible survivors and backups elsewhere — all honestly tiered (E1 only with proof, else E3).
+- **Value:** Legitimate route to supported document recovery: provider trash only where independently proven, plus user-authorized SAF-visible validated survivors. Backup recovery is unsupported and must not be implied.
 - **Limitations:** No universal document trash exists; picker/SAF friction must be one-tap-clear; encrypted Office files (IRM/password) validate as opaque (labelled, restorable byte-copy only).
 - **Policy:** Clean via SAF/official APIs. **Verdict: CONDITIONAL (SAF path confirmed; Files-trash rows unverified until E-15).**
 
@@ -304,7 +304,7 @@ recovery value · limitations · policy · **verdict**.
 - **Feasibility:** ZIP directory parsing is simple, bounded and dependency-free. RAR (proprietary, LZSS variants) and 7Z (LZMA) have no platform API; a compliant decoder means significant new code and/or a justified dependency with 16 KB/Play review — a dedicated spike with its own gate, not an assumption.
 - **Permissions:** Follows the source's access plane; extraction only to app-private temp or user-chosen restore.
 - **Compatibility:** ZIP all levels; RAR/7Z n/a until gated.
-- **Value:** ZIP-contained survivors (backups, shared archives) become honestly inspectable/restorable; member-level validation prevents fake “recovered archive” claims.
+- **Value:** User-authorized ZIP-contained survivors may be inspectable/restorable where the member-level parser and integrity checks support them. This is not backup-format recognition or backup provenance.
 - **Limitations:** Archive bombs/zip-slip defences mandatory (entry caps, expanded-size caps, path sanitisation); encrypted archives opaque; RAR/7Z items may be *listed* with an honest unsupported state.
 - **Policy:** Clean with defences; dependency addition needs owner approval. **Verdict: ZIP CONFIRMED (design); RAR/7Z UNVERIFIED — no claim until a future gate.**
 
@@ -338,7 +338,7 @@ recovery value · limitations · policy · **verdict**.
 | T-13 | Nested + cross-buffer reconstruction | CONDITIONAL | 5 |
 | T-14 | Streaming validation substrate | CONFIRMED | 5 |
 | T-15 | Shared-media (WhatsApp/Telegram/…) | CONFIRMED | 6 |
-| T-16 | Backups & plain archives | CONFIRMED | 6 |
+| T-16 | Backup provenance unsupported; generic user-authorized archive handling only under T-33 | BACKUP UNSUPPORTED | 6 |
 | T-17 | Private app dirs (`Android/data` etc.) | **REJECTED** | — |
 | T-18 | SHA-256 exact dedup | CONFIRMED | 8 |
 | T-19 | Active-gallery exclusion | CONFIRMED | 7–8 |

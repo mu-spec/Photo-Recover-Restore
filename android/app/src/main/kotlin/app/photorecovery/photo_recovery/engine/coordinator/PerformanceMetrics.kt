@@ -31,6 +31,7 @@ object PerformanceMetrics {
     private val firstBatchRecorded = AtomicBoolean(false)
     private val sourceConcurrency = AtomicLong(0L)
     private val sourceConcurrencyHighWater = AtomicLong(0L)
+    private val cancelRequestedAtNs = AtomicLong(0L)
 
     fun resetSession() {
         durationsMs.clear()
@@ -43,6 +44,25 @@ object PerformanceMetrics {
         sourceConcurrencyHighWater.set(0L)
         firstCandidateRecorded.set(false)
         firstBatchRecorded.set(false)
+        cancelRequestedAtNs.set(0L)
+    }
+
+    fun scanInitializationFinished() {
+        if (sessionStartNs > 0L) {
+            recordDurationMs("scan_initialization_ms", System.nanoTime() - sessionStartNs)
+        }
+    }
+
+    fun scanFinished(startedNs: Long) {
+        recordDurationMs("scan_total_ms", System.nanoTime() - startedNs)
+        val cancelAt = cancelRequestedAtNs.getAndSet(0L)
+        if (cancelAt > 0L) {
+            recordDurationMs("cancellation_latency_ms", System.nanoTime() - cancelAt)
+        }
+    }
+
+    fun cancellationRequested() {
+        cancelRequestedAtNs.compareAndSet(0L, System.nanoTime())
     }
 
     fun sessionStartNs(): Long = sessionStartNs

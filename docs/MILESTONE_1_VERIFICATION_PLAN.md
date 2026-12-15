@@ -64,7 +64,7 @@ Run the acceptance checks in §4 on each configuration that applies:
 
 ### Phase 5 — Shared/backup/SD
 - Messaging-folder ordinary files are **rejected** (counted `filteredIrrelevant`); hidden messaging artifacts publish with messaging provenance.
-- Backup-folder copies publish as E3 "copy found" with backup provenance + counter; arbitrary duplicates elsewhere do not.
+- **Superseded by Phase 9 correction:** all generic backup-folder and manifest candidates are rejected; no recognized backup structure is implemented. Historical Phase 5/8 test descriptions below refer to prior source behavior and are not current acceptance criteria. Archive inspection under T-33 does not establish backup provenance.
 - SD-card inspections increment `removableVolumeFilesInspected`; removing the card mid-scan degrades to counted inaccessible locations (no crash).
 
 ### Phase 5A — Documents & archives
@@ -112,14 +112,28 @@ returns the affected rows to outstanding until the owner re-runs and reports.
 | L-02 | `flutter test` (full Dart suite) | Owner runs: 62 passed/3 suites compile-failed (R1) → 114/31 (R2) → 149/4 of 153 (R3) → 152/7 of 159, all `Bad state: No element` (R4 pre-fix at `f0a279f`) | **OUTSTANDING re-run** after Round 4 fixes |
 | L-03 | Kotlin unit tests (`:app:testDebugUnitTest`, all prepared suites §2) | None reported. Phase 6 suites prepared (`PublicationGateTest`, gate-counter mapper tests, PDF complete-scan page-count tests) — NOT EXECUTED | **NOT EXECUTED** |
 | L-04 | **APK compilation check** (`flutter build apk --release --target-platform android-arm64`; Kotlin compile of all sources) | Owner run on pre-correction tree: **FAILED** — 62 errors/13 Kotlin files. Corrections committed `6d3ef5b` (local, unpushed — push blocked on GitHub authorization). **Pre-Phase-6 compile gate DEFERRED by owner decision 2026-12-14 (rules v1.4)**; check deferred to final consolidated verification | **NOT EXECUTED** (deferred by owner) |
-| L-05 | Full Gradle build configuration (release/AAB path) | Deferred to Phase 10/15 milestones | **NOT EXECUTED** |
-| L-06 | Bridge v8 runtime integration (Pigeon channel on Android runtime) | None reported | **NOT EXECUTED** |
+| L-05 | Full Gradle build configuration (release/AAB path) | Phase 10 procedure prepared; no release APK/AAB build executed | **NOT EXECUTED** |
+| L-06 | Bridge runtime integration (Pigeon v12 channel on Android runtime; historical v8 row superseded by current contract) | v12 schema/bindings regenerated and domain source prepared; no runtime call reported | **NOT EXECUTED** |
 | L-07 | Physical-device matrix configurations A–F (§3) | None reported | **NOT EXECUTED** |
 | L-08 | Per-phase device acceptance (§4, incl. Files-trash probe record per OEM, genuine DOC/XLS/PPT fixtures, ZIP64 fixture) | None reported | **NOT EXECUTED** |
 | L-09 | Emulator runs (any configuration) | None reported | **NOT EXECUTED** |
 | L-10 | CI pipeline | None configured/reported | **NOT EXECUTED** |
+| L-11 | API 24–36 + manufacturer physical compatibility, including Galaxy A06 with actual OS recorded at run time | Phase 10 inventory prepared; no emulator or device run reported | **NOT EXECUTED** |
+| L-12 | Legacy API 24–28 non-overwriting publication on hard-link-capable and unsupported filesystems, including FAT/exFAT and authorized SAF alternative | Phase 9 correction fails closed when hard links unsupported; safe compatible destination alternative not implemented; Phase 14 gate required unless owner authorizes contained implementation | **RELEASE BLOCKER** |
+| L-13 | AtomicFile journal rollback/corrupt recovery/power-loss durability and interruption matrix | Source uses Android AtomicFile + sync and strict decoding; no failure injection, device power-loss, readback or API runtime evidence | **NOT EXECUTED; durability release blocker** |
+| L-14 | Production backup-format support | No recognized vendor/tool-specific structure implemented; generic manifests are rejected | **UNSUPPORTED BY DESIGN; no backup recovery claim** |
+| L-15 | Manufacturer recycle-bin visibility (Samsung, Pixel, Xiaomi, Oppo, Vivo, Realme, OnePlus, Motorola) | Compatibility protocols prepared; OEM probes unavailable | **NOT EXECUTED; OEM-specific claims blocked** |
+| L-16 | Carving continuation pending signatures, attempts, content freshness, scope, bounded checkpoints, inaccessible hosts | SHA-256-bound continuation source + prepared tests; no scanner or device test executed | **NOT EXECUTED** |
+| L-17 | Progressive time/size flush and authoritative store reconciliation after dropped/terminal notifications | 100 ms flush + Flutter paged-store reconciliation source; prepared tests; no execution/runtime integration | **NOT EXECUTED** |
+| L-18 | Combined scanning/preview/restoration resource budget and memory/OOM ceiling | Shared four-operation semaphore source + prepared regression; no device memory stress | **NOT EXECUTED** |
+| L-19 | Deferred-hash source anchoring, change-during-copy, final-output hash, destination preservation | Source paths and regression prepared; no test execution | **NOT EXECUTED** |
+| L-20 | Performance metrics v12 runtime/semantics, first visible UI, memory/battery/thermal and actual targets | Monotonic source metrics partly implemented; no full runtime integration/device trace or measurements | **NOT MEASURED** |
+| L-21 | Previous Flutter analysis/test failures re-run at current head | Historical Flutter results preserved under L-01/L-02; current tree has not been executed | **NOT EXECUTED** |
+| L-22 | Previous 62 Kotlin compile failures re-run at current head | Historical pre-correction failure (62 errors / 13 Kotlin files) and source correction commit `6d3ef5b3249d5d27e7757f00178beef66f04b2c6` retained under L-04; current Phase 10 tree uncompiled | **NOT EXECUTED** |
+| L-23 | Bridge v12 Pigeon/runtime integration, including `performanceCounts` round-trip and old/new method compatibility | Schema/bindings/domain/tests are source-prepared; no Android runtime call executed | **NOT EXECUTED** |
+| L-24 | Ground-truth anti-fake precision/recall, category isolation, independent identity and trash row state | Fixture spec and test utility prepared; accuracy benchmark not run | **NOT MEASURED** |
+| L-25 | Universal restoration integrity and journal interruption safety | Validation plan/prepared tests; no device/file byte comparisons or interruption runs | **NOT EXECUTED** |
+| L-26 | AAB/APK, ABI, target/min API, 16 KB native alignment and current Play policy | Configuration inspected only (`minSdk 24`, `targetSdk 36`, arm64-v8a/x86_64); artifacts and native libraries not built/checked | **NOT EXECUTED** |
+| L-27 | Customer-facing backup/OEM/private-storage capability claim audit | Phase 10 updates technique matrix and plans; verify all app copy/screens/prd at final release review | **NOT EXECUTED** |
 
-Ledger rules: (1) corrections never clear rows — only owner re-runs do; (2) test counts above are
-owner-reported at specific commits and must not be restated as current results; (3) Phase 10
-clears L-01…L-10 for Phases 1–9 (new rows appended for Phases 6–9 checks); Phase 15 clears all
-remaining rows before release.
+Ledger rules: (1) corrections never clear rows — only owner re-runs with preserved evidence do; (2) historical owner-reported test counts above are tied to their stated commits and are not current results; (3) Phase 10 does not clear L-01…L-10. It adds L-11 onward and prepares procedures only. Every Phase 1–10 gate remains outstanding until actually run and reported by the owner; final consolidated verification clears only the rows its evidence covers. NOT EXECUTED / NOT MEASURED is never PASS.
