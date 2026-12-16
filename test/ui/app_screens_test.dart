@@ -30,6 +30,7 @@ import '../support/fixtures.dart';
 class _FakeHost implements RecoveryHost {
   domain.CapabilitySnapshot capabilitiesResult = domainSnapshot();
   Completer<domain.CapabilitySnapshot>? capabilitiesCompleter;
+  int capabilitiesRequestCount = 0;
   domain.Diagnostics diagnosticsResult = domainDiagnostics(
     sessionId: 'session-1',
     state: domain.ScanTerminalState.running,
@@ -63,6 +64,7 @@ class _FakeHost implements RecoveryHost {
 
   @override
   Future<domain.CapabilitySnapshot> getCapabilities() {
+    capabilitiesRequestCount++;
     final pending = capabilitiesCompleter;
     if (pending != null) return pending.future;
     return Future.value(capabilitiesResult);
@@ -290,38 +292,24 @@ Finder _uniqueVerticalScrollable(Finder scope) {
   return verticalScrollable;
 }
 
-Finder _mainScreenScrollable() {
-  final scaffolds = find.byType(Scaffold).evaluate().toList();
-  if (scaffolds.isEmpty) {
-    throw StateError('Cannot find the active screen Scaffold to scroll.');
-  }
-  final scaffold = scaffolds.last;
-  final scrollViews = find
-      .descendant(
-        of: find.byElementPredicate((element) => identical(element, scaffold)),
-        matching: find.byWidgetPredicate((widget) => widget is ScrollView),
-      )
-      .evaluate()
-      .toList();
-  final rootScrollViews = scrollViews.where((element) {
-    var nestedInAnotherScrollView = false;
-    element.visitAncestorElements((ancestor) {
-      if (identical(ancestor, scaffold)) return false;
-      if (ancestor.widget is ScrollView) {
-        nestedInAnotherScrollView = true;
-        return false;
-      }
-      return true;
-    });
-    return !nestedInAnotherScrollView;
-  }).toList();
-  if (rootScrollViews.length != 1) {
+Finder _activeRouteScrollable() {
+  // Resolve the active screen by an explicit root-scroll-view key rather than
+  // Scaffold tree order. Inactive Navigator routes are skipped by these
+  // finders, while each active route has exactly one marked root view.
+  final rootViews = <Finder>[
+    find.byKey(const ValueKey<String>('recovery-screen-scroll')),
+    find.byKey(const ValueKey<String>('settings-screen-scroll')),
+    find.byKey(const ValueKey<String>('diagnostics-screen-scroll')),
+  ].where((finder) => finder.evaluate().length == 1).toList();
+  if (rootViews.length != 1) {
     throw StateError(
-      'Expected one root scroll view in the active screen Scaffold; '
-      'found ${rootScrollViews.length}.',
+      'Expected one active route root scroll view; found ${rootViews.length}.',
     );
   }
-  final root = rootScrollViews.single;
+  final root = rootViews.single.evaluate().single;
+  if (root.widget is! ScrollView) {
+    throw StateError('The active route scroll key is not on a ScrollView.');
+  }
   final ownedVerticalScrollables = find.byElementPredicate((element) {
     if (!_isVerticalScrollable(element.widget)) return false;
     Element? nearestScrollView;
@@ -337,25 +325,39 @@ Finder _mainScreenScrollable() {
   final matches = ownedVerticalScrollables.evaluate();
   if (matches.length != 1) {
     throw StateError(
-      'Expected one vertical Scrollable owned by the active screen scroll '
-      'view; found ${matches.length}.',
+      'Expected one vertical Scrollable owned by the active route root; '
+      'found ${matches.length}.',
     );
   }
   return ownedVerticalScrollables;
 }
 
-Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
+/// Scrolls the currently active screen's marked root view until [finder] is
+/// visible, building lazy children along the way. Use -1 for earlier content
+/// when a route resumes at a lower saved scroll position.
+Future<void> _scrollToFinder(
+  WidgetTester tester,
+  Finder finder, {
+  int direction = 1,
+}) async {
+  if (direction != 1 && direction != -1) {
+    throw ArgumentError.value(direction, 'direction', 'Must be 1 or -1.');
+  }
   await tester.scrollUntilVisible(
     finder,
-    120,
-    scrollable: _mainScreenScrollable(),
+    120 * direction,
+    scrollable: _activeRouteScrollable(),
     maxScrolls: 200,
   );
   await tester.pump();
 }
 
-Future<void> _scrollToText(WidgetTester tester, String text) =>
-    _scrollToFinder(tester, find.text(text));
+Future<void> _scrollToText(
+  WidgetTester tester,
+  String text, {
+  int direction = 1,
+}) =>
+    _scrollToFinder(tester, find.text(text), direction: direction);
 
 Future<void> _tapClearCandidateSearch(
   WidgetTester tester,
@@ -367,7 +369,7 @@ Future<void> _tapClearCandidateSearch(
   await tester.pumpAndSettle();
   // Place the field away from the viewport edge/app chrome, then prove the
   // actual IconButton (not its RawTooltip wrapper) is hit-testable.
-  await tester.drag(_mainScreenScrollable(), const Offset(0, 96));
+  await tester.drag(_activeRouteScrollable(), const Offset(0, 96));
   await tester.pumpAndSettle();
   expect(clearButton.hitTestable(), findsOneWidget);
   await tester.tap(clearButton);
@@ -478,7 +480,7 @@ Future<void> _scrollUpToFinder(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(
     finder,
     -120,
-    scrollable: _mainScreenScrollable(),
+    scrollable: _activeRouteScrollable(),
     maxScrolls: 200,
   );
   await tester.pump();
@@ -1193,13 +1195,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Settings'), findsOneWidget);
 
-      // The diagnostics route was scrolled near the bottom of Settings.
-      // Returning preserves that offset, so this target is above the current
-      // position; ensureVisible handles the required upward as well as
-      // downward movement (scrollUntilVisible only advances downward).
+      // The diagnostics route was scrolled near the bottom of Settings and
+      // the lazy ListView may not have built this earlier row. Scroll the
+      // Settings route root upward so the target is materialized before tap.
       final grantFolderAction = find.text('Grant folder access');
-      await tester.ensureVisible(grantFolderAction);
-      await tester.pumpAndSettle();
+      await _scrollToText(tester, 'Grant folder access', direction: -1);
       await tester.tap(grantFolderAction);
       await tester.pumpAndSettle();
       expect(host.safRequestCount, 1);
@@ -1224,17 +1224,18 @@ void main() {
         ..capabilitiesCompleter = Completer<domain.CapabilitySnapshot>();
       await tester.pumpWidget(PhotoRecoveryApp(host: host));
       await tester.pump();
-      // The access row sits below the hero and primary action at this narrow
-      // viewport; inspect the real rendered row rather than assuming it is in
-      // the initial viewport.
-      await tester.ensureVisible(find.text('Checking photo access…'));
-      await tester.pumpAndSettle();
+      // The root starts a single asynchronous capability read in its
+      // post-frame callback. The access section is a later lazy sliver, so
+      // scroll the active Recovery route to build it before asserting.
+      expect(host.capabilitiesRequestCount, greaterThanOrEqualTo(1));
+      await _scrollToText(tester, 'Checking photo access…');
       expect(find.text('Checking photo access…'), findsOneWidget);
 
+      // The controller's capability-read bound is ten seconds; exceed it and
+      // scroll the updated sliver into the viewport before checking terminal UI.
       await tester.pump(const Duration(seconds: 11));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Photo access status unverified'));
-      await tester.pumpAndSettle();
+      await _scrollToText(tester, 'Photo access status unverified');
       expect(find.text('Checking photo access…'), findsNothing);
       expect(find.text('Photo access status unverified'), findsOneWidget);
       expect(find.text('Couldn’t verify current access'), findsOneWidget);

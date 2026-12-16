@@ -77,6 +77,7 @@ class SettingsScreen extends StatelessWidget {
 
     return AppContentFrame(
       child: ListView(
+        key: const ValueKey<String>('settings-screen-scroll'),
         padding: EdgeInsets.fromLTRB(
           AppLayout.gutterFor(MediaQuery.sizeOf(context).width),
           AppSpacing.x2,

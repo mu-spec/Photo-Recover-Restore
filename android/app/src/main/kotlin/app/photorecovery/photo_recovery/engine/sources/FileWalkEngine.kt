@@ -1215,7 +1215,7 @@ object AndroidVolumeRoots {
         }
 
         for (volume in platformVolumes) {
-            val directoryPath: String? = when {
+            val directoryPath: String = (when {
                 Build.VERSION.SDK_INT >= 30 -> try {
                     volume.directory?.absolutePath
                 } catch (e: Exception) {
@@ -1224,7 +1224,7 @@ object AndroidVolumeRoots {
 
                 volume.isPrimary -> primaryFallback?.absolutePath
                 else -> appSpecificRoots.firstOrNull()?.absolutePath
-            } ?: continue
+            }) ?: continue
             val uuid = try {
                 volume.uuid
             } catch (e: Exception) {

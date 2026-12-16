@@ -71,6 +71,7 @@ class RecoveryScreen extends StatelessWidget {
     // jank-spikes or a full widget tree for off-screen rows. Header and
     // footer sections keep their previous box layout and styling.
     return CustomScrollView(
+      key: const ValueKey<String>('recovery-screen-scroll'),
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(

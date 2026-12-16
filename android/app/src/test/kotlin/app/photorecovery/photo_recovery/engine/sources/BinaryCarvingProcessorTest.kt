@@ -200,7 +200,9 @@ class BinaryCarvingProcessorTest {
         sha256 = sha,
     )
 
-    private class Harness(
+    // This harness constructs the enclosing test's inner fake validators;
+    // keep it inner so those fakes retain the correct test-instance owner.
+    private inner class Harness(
         val counters: WalkCounters = WalkCounters("test-carving"),
         val registry: WalkIdentityRegistry = WalkIdentityRegistry().apply {
             beginSession("session-1")

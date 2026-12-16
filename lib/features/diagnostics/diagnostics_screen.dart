@@ -49,6 +49,7 @@ class DiagnosticsScreen extends StatelessWidget {
     final caps = c.capabilities;
     return AppContentFrame(
       child: ListView(
+        key: const ValueKey<String>('diagnostics-screen-scroll'),
         padding: EdgeInsets.fromLTRB(
           AppLayout.gutterFor(MediaQuery.sizeOf(context).width),
           AppSpacing.x2,
