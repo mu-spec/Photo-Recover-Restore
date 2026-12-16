@@ -1099,11 +1099,18 @@ class RecoveryScreen extends StatelessWidget {
             border: Border.all(color: AppColors.border),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: MainAxisSize.max,
             children: [
               const Icon(Icons.sort, size: AppIconSize.small, color: AppColors.textSecondary),
               const SizedBox(width: AppSpacing.x2),
-              Text('Sort: ${_sortLabel(c.candidateSort)}', style: AppText.bodySmall),
+              Expanded(
+                child: Text(
+                  'Sort: ${_sortLabel(c.candidateSort)}',
+                  style: AppText.bodySmall,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
               const SizedBox(width: AppSpacing.x1),
               const Icon(Icons.expand_more, size: AppIconSize.small, color: AppColors.textSecondary),
             ],
@@ -2123,7 +2130,7 @@ class RecoveryScreen extends StatelessWidget {
                               File(preview.filePath!),
                               fit: BoxFit.contain,
                               errorBuilder: (context, error, stackTrace) =>
-                                  _detailsUnavailable(candidate),
+                                  _detailsUnavailable(context, candidate),
                             );
                           }
                           if (snapshot.connectionState ==
@@ -2142,7 +2149,7 @@ class RecoveryScreen extends StatelessWidget {
                               ),
                             );
                           }
-                          return _detailsUnavailable(candidate);
+                          return _detailsUnavailable(context, candidate);
                         },
                       ),
                     ),
@@ -2346,8 +2353,14 @@ class RecoveryScreen extends StatelessWidget {
     });
   }
 
-  Widget _detailsUnavailable(RecoveryCandidate candidate) {
+  Widget _detailsUnavailable(
+    BuildContext context,
+    RecoveryCandidate candidate,
+  ) {
     final kindWord = _kindWord(candidate.category);
+    final scaledHeight = 160 * MediaQuery.textScalerOf(context).scale(1);
+    final maxHeroHeight = MediaQuery.sizeOf(context).height * 0.45;
+    final heroHeight = scaledHeight.clamp(0.0, maxHeroHeight).toDouble();
     // The second sentence follows the candidate's actual restoration
     // eligibility — a missing preview never, by itself, makes a copy
     // "preserved and restorable". Ineligible surviving copies and
@@ -2372,7 +2385,7 @@ class RecoveryScreen extends StatelessWidget {
         ),
     };
     return Container(
-      height: 160,
+      height: heroHeight,
       color: AppColors.surfaceRaised,
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x5),
@@ -2550,7 +2563,7 @@ class RecoveryScreen extends StatelessWidget {
                 ),
               );
             }
-            return _detailsUnavailable(candidate);
+            return _detailsUnavailable(context, candidate);
           },
         ),
       ),

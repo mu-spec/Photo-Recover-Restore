@@ -250,11 +250,18 @@ void _emitCandidateBatch(
 /// assert afterwards. This never hides layout defects — every item
 /// scrolled through is built and any overflow still fails the test via
 /// `tester.takeException()`.
+Finder _mainScreenScrollable(WidgetTester tester) {
+  final customScrollViews = find.byType(CustomScrollView);
+  return customScrollViews.evaluate().isNotEmpty
+      ? customScrollViews.first
+      : find.byType(Scrollable).first;
+}
+
 Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(
     finder,
     120,
-    scrollable: find.byType(Scrollable).first,
+    scrollable: _mainScreenScrollable(tester),
     maxScrolls: 200,
   );
   await tester.pump();
@@ -272,7 +279,7 @@ Future<void> _scrollUpToFinder(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(
     finder,
     -120,
-    scrollable: find.byType(Scrollable).first,
+    scrollable: _mainScreenScrollable(tester),
     maxScrolls: 200,
   );
   await tester.pump();
@@ -1245,9 +1252,8 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(controller.isSelected('cand-1'), isTrue);
-    await tester.ensureVisible(find.text('1 selected'));
-    await tester.pump();
-    expect(find.text('1 selected'), findsOneWidget);
+    await _scrollToText(tester, '1 selected across results');
+    expect(find.text('1 selected across results'), findsOneWidget);
     await _scrollToText(tester, 'Restore 1 selected');
     expect(find.text('Restore 1 selected'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -1265,6 +1271,7 @@ void main() {
     await seedVerifiedCandidate(tester, controller);
 
     await _scrollToText(tester, 'IMG_2048.jpg');
+    await tester.pumpAndSettle();
     await tester.tap(
       find.bySemanticsLabel('View photo details: IMG_2048.jpg'),
     );
@@ -1272,7 +1279,7 @@ void main() {
 
     expect(find.text('Preview unavailable'), findsWidgets);
     expect(
-      find.textContaining('Confirmed in the system trash'),
+      find.textContaining('Confirmed in accessible system trash'),
       findsOneWidget,
     );
     expect(find.text('4000×3000'), findsWidgets);
@@ -1391,6 +1398,7 @@ void main() {
     );
 
     await _scrollToText(tester, 'hidden.jpg');
+    await tester.pumpAndSettle();
     await tester.tap(
       find.bySemanticsLabel('View photo details: hidden.jpg'),
     );
@@ -1400,7 +1408,7 @@ void main() {
       findsWidgets,
     );
     expect(
-      find.textContaining('Confirmed in the system trash'),
+      find.textContaining('Confirmed in accessible system trash'),
       findsNothing,
     );
     expect(tester.takeException(), isNull);
@@ -1689,6 +1697,7 @@ void main() {
     expect(find.textContaining('424242'), findsNothing);
 
     await _scrollToText(tester, 'gallery3d.db');
+    await tester.pumpAndSettle();
     await tester.tap(
       find.bySemanticsLabel('View photo details: gallery3d.db'),
     );
@@ -1940,11 +1949,8 @@ void main() {
 
       // Filtering to Documents hides the photo — and with it the only
       // restorable candidate, so no restore action is offered.
-      await _scrollUpToFinder(
-        tester,
-        find.bySemanticsLabel('Show Documents results'),
-      );
-      await tester.tap(find.bySemanticsLabel('Show Documents results'));
+      await _scrollUpToFinder(tester, find.text('Documents · 1'));
+      await tester.tap(find.text('Documents · 1'));
       await tester.pump();
       await tester.pump();
       expect(find.text('report.pdf'), findsWidgets);
@@ -1952,11 +1958,8 @@ void main() {
       expect(find.textContaining('Restore'), findsNothing);
 
       // Filtering back to Photos restores the photo and its action.
-      await _scrollUpToFinder(
-        tester,
-        find.bySemanticsLabel('Show Photos results'),
-      );
-      await tester.tap(find.bySemanticsLabel('Show Photos results'));
+      await _scrollUpToFinder(tester, find.text('Photos · 1'));
+      await tester.tap(find.text('Photos · 1'));
       await tester.pump();
       await tester.pump();
       expect(find.text('IMG_2048.jpg'), findsWidgets);
@@ -2017,10 +2020,17 @@ void main() {
       expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['audio-1']);
       expect(find.text('voice-note.mp3'), findsWidgets);
 
+      // The clear affordance sits in the search field; nudge the root
+      // scroll view so it is fully below the app bar before tapping.
+      await tester.drag(
+        _mainScreenScrollable(tester),
+        const Offset(0, 120),
+      );
+      await tester.pump();
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pump();
-      await _scrollUpToFinder(tester, find.bySemanticsLabel('Show Photos results'));
-      await tester.tap(find.bySemanticsLabel('Show Photos results'));
+      await _scrollUpToFinder(tester, find.text('Photos · 2'));
+      await tester.tap(find.text('Photos · 2'));
       await tester.pump();
       expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['photo-z', 'photo-a']);
 
@@ -2232,6 +2242,7 @@ void main() {
     required String semanticsLabel,
   }) async {
     await _scrollToText(tester, scrollText);
+    await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel(semanticsLabel));
     await tester.pumpAndSettle();
   }
@@ -2320,9 +2331,9 @@ void main() {
           // Evidence and the restore action remain reachable by
           // scrolling the sheet body (correct bottom-sheet scrollable),
           // in top-to-bottom content order.
-          await scrollSheetTo(tester, 'Confirmed in the system trash');
+          await scrollSheetTo(tester, 'Confirmed in accessible system trash');
           expect(
-            find.textContaining('Confirmed in the system trash'),
+            find.textContaining('Confirmed in accessible system trash'),
             findsWidgets,
           );
           await scrollSheetTo(tester, 'Restore this file');
