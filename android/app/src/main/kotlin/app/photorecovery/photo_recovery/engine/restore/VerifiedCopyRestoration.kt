@@ -244,9 +244,10 @@ class VerifiedCopyRestorer(
                 if (candidate.sha256 == null) {
                     // A fresh streamed hash only proves that the copy agrees
                     // with bytes read moments earlier; by itself it is not an
-                    // identity anchor. Require at least one independent anchor:
-                    // successful current-content validation, a usable stat
-                    // snapshot, or the measured discovery length.
+                    // identity anchor. Require independent source evidence:
+                    // successful current-content validation or a usable stat
+                    // snapshot. A measured length alone is only a consistency
+                    // check and cannot prove the source identity.
                     val sourceValidator = try {
                         contentValidators(candidate.category)
                     } catch (e: CancellationException) {
@@ -270,9 +271,7 @@ class VerifiedCopyRestorer(
                     val hasStatAnchor = probePre?.let {
                         it.sizeBytes != null || it.modifiedMs != null
                     } == true
-                    if (sourceValidation?.isValid != true &&
-                        !hasStatAnchor && expectedBytes == null
-                    ) {
+                    if (sourceValidation?.isValid != true && !hasStatAnchor) {
                         return failJournaled(
                             txnId, candidate, method,
                             FailureReason.RESTORATION_UNAVAILABLE,

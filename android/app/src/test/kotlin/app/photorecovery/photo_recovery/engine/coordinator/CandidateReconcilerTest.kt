@@ -324,13 +324,46 @@ class CandidateReconcilerTest {
 
     @Test
     fun unresolvedPhysicalIdentityIsCountedNotInvented() {
-        val orphan = candidate(
-            candidateId = "orphan",
-            locatorUri = null,
+        // EXIF host provenance is valid without a measured range, but it does
+        // not prove which bytes are the thumbnail. Equal host locators alone
+        // must not cause suppression or evidence transfer.
+        val first = inserted(
+            candidate(
+                candidateId = "orphan-a",
+                locatorUri = null,
+                locatorKind = LocatorKind.EXIF_THUMBNAIL_OF_HOST,
+                hostLocatorUri = "content://media/external/images/media/91",
+                containerOffset = null,
+                containerLength = null,
+                sizeBytes = null,
+            ),
         )
-        val row = inserted(orphan)
-        assertEquals("orphan", row.candidateId)
-        assertEquals(1, reconciler.snapshot().unresolvedIdentityRelationships)
+        val second = inserted(
+            candidate(
+                candidateId = "orphan-b",
+                locatorUri = null,
+                locatorKind = LocatorKind.EXIF_THUMBNAIL_OF_HOST,
+                hostLocatorUri = "content://media/external/images/media/91",
+                containerOffset = null,
+                containerLength = null,
+                sizeBytes = null,
+            ),
+        )
+        assertEquals("orphan-a", first.candidateId)
+        assertEquals("orphan-b", second.candidateId)
+        assertEquals(2, store.count("session-1"))
+        assertEquals(2, reconciler.snapshot().unresolvedIdentityRelationships)
+        assertEquals(0, reconciler.snapshot().repeatedPhysicalDiscoveriesSuppressed)
+    }
+
+    @Test
+    fun candidatesWithoutRequiredLocatorsAreRejectedBeforeReconciliation() {
+        val error = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            candidate(candidateId = "invalid-orphan", locatorUri = null)
+        }
+        assertTrue(error.message!!.contains("locatorUri is required"))
+        assertEquals(0, store.count("session-1"))
+        assertEquals(0, reconciler.snapshot().unresolvedIdentityRelationships)
     }
 
     @Test

@@ -266,8 +266,11 @@ class CandidateReconciler(
                 LocatorKind.EXIF_THUMBNAIL_OF_HOST -> {
                     val host = candidate.hostLocatorUri
                         ?.takeIf { it.isNotBlank() } ?: return null
-                    "exif:$volume:$host:${candidate.containerOffset}:" +
-                        "${candidate.sizeBytes}"
+                    val offset = candidate.containerOffset
+                        ?.takeIf { it >= 0L } ?: return null
+                    val length = candidate.containerLength
+                        ?.takeIf { it > 0L } ?: return null
+                    "exif:$volume:$host@$offset:$length"
                 }
             }
         }

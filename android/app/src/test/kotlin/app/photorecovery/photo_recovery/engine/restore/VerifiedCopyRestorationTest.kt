@@ -493,20 +493,49 @@ class VerifiedCopyRestorationTest {
     }
 
     @Test
-    fun failedPublicationAfterVerificationPreservesAmbiguousOutput() = runTest {
-        val bytes = "publish-fails".toByteArray()
+    fun deferredExpectedLengthAloneIsNotAnIdentityAnchor() = runTest {
+        val bytes = "length-is-not-identity".toByteArray()
         val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
-        val writer = FakeWriter(publishFails = true)
+        val writer = FakeWriter()
         val result = restorer(opener, writer).restore(
-            survivingCopy(bytes),
+            survivingCopy(bytes, sha = null, size = bytes.size.toLong()),
             RestorationHandlerKind.SURVIVING_COPY,
         )
         assertEquals(RestorationStatus.FAILED, result.status)
-        assertEquals(
-            FailureReason.DESTINATION_UNAVAILABLE,
-            result.failureReason,
+        assertEquals(FailureReason.RESTORATION_UNAVAILABLE, result.failureReason)
+        assertEquals(0, writer.createCalls)
+    }
+
+    @Test
+    fun failedPublicationIsJournaledPreservedAndBlocksDuplicateRestore() = runTest {
+        val bytes = "publish-fails".toByteArray()
+        val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
+        val writer = FakeWriter(publishFails = true)
+        val journal = RestoreTransactionJournal.inMemory()
+        val first = restorer(opener, writer, journal = journal).restore(
+            survivingCopy(bytes),
+            RestorationHandlerKind.SURVIVING_COPY,
         )
-        assertTrue("owned output must be cleaned", writer.stored.isEmpty())
+        assertEquals(RestorationStatus.FAILED, first.status)
+        assertEquals(FailureReason.DESTINATION_UNAVAILABLE, first.failureReason)
+        assertTrue("ambiguous output must remain for reconciliation", writer.stored.isNotEmpty())
+        val transaction = journal.records().single()
+        assertEquals(TxnState.PUBLISHING, transaction.state)
+        val ownedLocator = requireNotNull(transaction.destinationLocator)
+        assertTrue(writer.stored.containsKey(ownedLocator))
+
+        // The nonterminal journal record blocks an uncontrolled duplicate,
+        // including across a subsequent restore call.
+        val createCalls = writer.createCalls
+        val publishCalls = writer.publishedCount
+        val second = restorer(opener, writer, journal = journal).restore(
+            survivingCopy(bytes),
+            RestorationHandlerKind.SURVIVING_COPY,
+        )
+        assertEquals(RestorationStatus.FAILED, second.status)
+        assertEquals(FailureReason.DESTINATION_UNAVAILABLE, second.failureReason)
+        assertEquals(createCalls, writer.createCalls)
+        assertEquals(publishCalls, writer.publishedCount)
     }
 
     @Test

@@ -355,13 +355,40 @@ class WalkFileProcessor(
                     } else {
                         audioValidator
                     }
-                    return try {
-                        v?.validate(item.locatorUri)
+                    if (v == null || v.category != which) return null
+                    val result = try {
+                        v.validate(item.locatorUri)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         null
+                    } ?: return null
+                    if (!result.isValid) return result
+                    // Validators are category-specific, but do not let a
+                    // misrouted or faulty implementation publish a format
+                    // that belongs to another category.
+                    if (FileFormatRegistry.categoryOf(result.fileFormat) != which) {
+                        return null
                     }
+                    // BMFF/EBML sniffing is intentionally broad. Only the
+                    // validated container-level formats can cross lanes;
+                    // arbitrary audio labels (for example MP3 for MP4 bytes)
+                    // cannot turn one container family into another category.
+                    if (lane.sharedMediaContainer) {
+                        val coherentSharedFormat = when (which) {
+                            FileCategory.AUDIO -> result.fileFormat == FileFormat.M4A
+                            FileCategory.VIDEO -> result.fileFormat in setOf(
+                                FileFormat.MP4,
+                                FileFormat.MOV,
+                                FileFormat.MKV,
+                                FileFormat.WEBM,
+                                FileFormat.THREE_GP,
+                            )
+                            else -> false
+                        }
+                        if (!coherentSharedFormat) return null
+                    }
+                    return result
                 }
                 var result = validateWith(category)
                 // Shared-container category resolution (§13): BMFF/EBML

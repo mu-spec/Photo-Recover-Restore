@@ -287,8 +287,11 @@ class WalkPhase5Test {
             FileCategory.AUDIO,
             mapOf(
                 file.absolutePath to ContentValidationResult(
-                    status = ValidationStatus.INVALID_STRUCTURE,
-                    failureReason = FailureReason.INVALID_IMAGE,
+                    status = ValidationStatus.VALID,
+                    fileFormat = FileFormat.MP3,
+                    sizeBytes = file.length(),
+                    sha256 = "d".repeat(64),
+                    hashVerificationState = HashVerificationState.VERIFIED,
                 ),
             ),
         )
@@ -300,6 +303,7 @@ class WalkPhase5Test {
         )
         assertTrue(harness.published.isEmpty())
         assertEquals(1, harness.counters.invalidOrInaccessible)
+        assertEquals(0, harness.counters.categoryLaneFallbacks)
     }
 
     // --- Messaging-shared provenance ---------------------------------------
