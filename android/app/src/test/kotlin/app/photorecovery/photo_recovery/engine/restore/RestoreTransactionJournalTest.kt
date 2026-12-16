@@ -225,6 +225,34 @@ class RestoreTransactionJournalTest {
     }
 
     @Test
+    fun interruptedVisibleSafDocumentsAreRetainedWhenIncompleteOrChanged() {
+        val writingUri = "content://${RestoreSafDestinationPicker.EXTERNAL_STORAGE_AUTHORITY}/tree/primary%3ADownload/document/primary%3ADownload%2Fphoto.jpg"
+        val verifiedUri = "content://${RestoreSafDestinationPicker.EXTERNAL_STORAGE_AUTHORITY}/tree/primary%3ADownload/document/primary%3ADownload%2Fphoto%282%29.jpg"
+        val journal = journalOf(
+            record("saf-writing", TxnState.WRITING, destination = writingUri),
+            record(
+                "saf-verified", TxnState.VERIFIED,
+                destination = verifiedUri,
+                sha = shaOf("expected".toByteArray()),
+                length = "expected".length.toLong(),
+            ),
+        )
+        val inspector = FakeInspector(
+            present = mutableMapOf(
+                writingUri to "partial".toByteArray(),
+                verifiedUri to "user-edited".toByteArray(),
+            ),
+        )
+
+        val report = TransactionReconciler.reconcile(journal, inspector, nowMs = 200L)
+
+        assertEquals(TxnState.WRITING, journal.record("saf-writing")!!.state)
+        assertEquals(TxnState.VERIFIED, journal.record("saf-verified")!!.state)
+        assertEquals(2, report.retainedForRetry)
+        assertTrue(inspector.deleted.isEmpty())
+    }
+
+    @Test
     fun matchingPublicationIntentIsReconciledWithoutDeletingOwnedBytes() {
         val bytes = "verified-before-provider-call".toByteArray()
         val uri = "content://media/external/downloads/800"

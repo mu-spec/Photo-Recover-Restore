@@ -37,9 +37,11 @@ import kotlinx.coroutines.withContext
  * is created, and a durable PUBLISHING intent precedes the provider call.
  * Startup reconciliation may delete only an exact owned destination that
  * has not entered publication; uncertain or published outputs are preserved.
- * Legacy destinations stage under `.staging/` and
- * are published by claim + atomic move — partial files never appear
- * under final recovered names.
+ * MediaStore uses a pending row and legacy staging uses a private staging
+ * directory. SAF providers create the selected final display name before
+ * writing because rename/URI replacement is not assumed safe; partial SAF
+ * documents may therefore be visible until verified, an important provider
+ * and customer-experience limitation.
  *
  * Source freshness (§3): candidates with a verified discovery hash must
  * match it exactly. Deferred-hash candidates are anchored by the

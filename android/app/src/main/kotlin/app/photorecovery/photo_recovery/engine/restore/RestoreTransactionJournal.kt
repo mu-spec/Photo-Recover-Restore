@@ -6,21 +6,20 @@ import java.io.File
 /**
  * Durable, bounded restoration transaction journal (Phase 8 corrections
  * §1). One record per restoration transaction is written BEFORE any
- * destination content is created, then advanced through
- * PREPARED → WRITING → VERIFIED → PUBLISHED → COMPLETED (or a terminal
- * failure state). After process death, startup reconciliation uses the
- * journal to distinguish incomplete owned outputs (safe to delete) from
- * verified/committed outputs (never deleted merely because a journal
- * update was interrupted).
+ * destination content is created, then advanced through PREPARED, an
+ * optional destination-picker flow, WRITING, VERIFIED, PUBLISHING,
+ * PUBLISHED and COMPLETED (or a terminal failure state). Reconciliation
+ * may delete only exact app-private/MediaStore pre-publication outputs whose
+ * ownership is known. SAF documents use their final visible name from
+ * creation, so interrupted SAF documents are conservatively retained.
  *
- * Ownership is established narrowly and reliably:
- *  - the journal record itself (candidate + transaction identity), and
- *  - the deterministic staging name derived from the transaction id,
- *    recorded BEFORE the destination is created — closing the window
- *    between destination allocation and the allocation journal update.
- * Reconciliation only ever touches locators named by journal records or
- * the deterministic staging locator for a journaled transaction. No
- * directory sweeps, no broad pending-item cleanup.
+ * Ownership is established narrowly:
+ *  - the journal record itself (candidate + transaction identity);
+ *  - deterministic staging names for MediaStore/legacy staging paths; and
+ *  - the exact provider URI only after it is returned and durably allocated.
+ * A crash in the provider-create/URI-journal window has no safe child URI;
+ * that CREATING_DESTINATION record is retained without filename search or
+ * deletion. No directory sweeps or broad pending-item cleanup.
  *
  * Storage is a bounded append/rewrite JSON-lines file in app-private
  * storage. Terminal records are evicted beyond a retention bound;
@@ -523,6 +522,13 @@ object TransactionReconciler {
                     TxnState.PREPARED, TxnState.WRITING -> when {
                         destination == null ->
                             record.advanced(TxnState.ABANDONED, nowMs)
+                        destination?.let(::isSafDestination) == true -> {
+                            // SAF documents are visible under their final name
+                            // from creation; process-death cleanup could erase
+                            // user changes to that exact document. Keep it for review.
+                            retained++
+                            record.copy(cleanupFailed = true, updatedAtMs = nowMs)
+                        }
                         inspector.delete(destination) -> {
                             cleaned++
                             record.advanced(TxnState.CLEANED, nowMs)
@@ -563,6 +569,12 @@ object TransactionReconciler {
                                     updatedAtMs = nowMs,
                                 )
                             }
+                        }
+                        destination?.let(::isSafDestination) == true -> {
+                            // Final-name SAF documents have been publicly visible
+                            // since creation. Preserve a changed/unreadable one.
+                            retained++
+                            record.copy(cleanupFailed = true, updatedAtMs = nowMs)
                         }
                         else -> if (inspector.delete(destination)) {
                             cleaned++
@@ -659,6 +671,15 @@ object TransactionReconciler {
 
     private fun hasJournaledHash(record: JournalRecord): Boolean =
         record.verifiedSha256 != null && record.verifiedLength != null
+
+    private fun isSafDestination(locator: String): Boolean = try {
+        val uri = java.net.URI(locator)
+        uri.scheme == "content" &&
+            uri.rawAuthority == RestoreSafDestinationPicker.EXTERNAL_STORAGE_AUTHORITY &&
+            uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+    } catch (_: Exception) {
+        false
+    }
 
     private fun matchesJournaledHash(
         record: JournalRecord,
