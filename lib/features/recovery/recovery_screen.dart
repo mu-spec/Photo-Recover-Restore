@@ -436,25 +436,49 @@ class RecoveryScreen extends StatelessWidget {
                     ? 2
                     : 1;
             final gap = AppSpacing.x2;
-            final tileWidth =
-                (constraints.maxWidth - gap * (columns - 1)) / columns;
-            final tileHeight = (88.0 * textScale).clamp(88.0, 190.0).toDouble();
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final (label, scope, category) in categories)
-                  SizedBox(
-                    width: tileWidth,
-                    height: tileHeight,
-                    child: _categoryEntry(
-                      context,
-                      c,
-                      label: label,
-                      scope: scope,
-                      category: category,
+            final minimumTileHeight = 88.0 * textScale;
+            final rows = <Widget>[];
+            for (var start = 0; start < categories.length; start += columns) {
+              final cells = <Widget>[];
+              for (var column = 0; column < columns; column++) {
+                if (column > 0) cells.add(SizedBox(width: gap));
+                final categoryIndex = start + column;
+                if (categoryIndex >= categories.length) {
+                  cells.add(const Expanded(child: SizedBox.shrink()));
+                  continue;
+                }
+                final (label, scope, category) = categories[categoryIndex];
+                cells.add(
+                  Expanded(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: minimumTileHeight),
+                      child: _categoryEntry(
+                        context,
+                        c,
+                        label: label,
+                        scope: scope,
+                        category: category,
+                      ),
                     ),
                   ),
+                );
+              }
+              rows.add(
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: cells,
+                  ),
+                ),
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = 0; index < rows.length; index++) ...[
+                  if (index > 0) SizedBox(height: gap),
+                  rows[index],
+                ],
               ],
             );
           },
@@ -629,15 +653,11 @@ class RecoveryScreen extends StatelessWidget {
                           Text(
                             label,
                             style: AppText.bodySmall,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: AppSpacing.microGap),
                           Text(
                             _categoryAccessHint(c, category),
                             style: AppText.caption,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),

@@ -1193,8 +1193,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Settings'), findsOneWidget);
 
-      await _scrollToText(tester, 'Grant folder access');
-      await tester.tap(find.text('Grant folder access'));
+      // The diagnostics route was scrolled near the bottom of Settings.
+      // Returning preserves that offset, so this target is above the current
+      // position; ensureVisible handles the required upward as well as
+      // downward movement (scrollUntilVisible only advances downward).
+      final grantFolderAction = find.text('Grant folder access');
+      await tester.ensureVisible(grantFolderAction);
+      await tester.pumpAndSettle();
+      await tester.tap(grantFolderAction);
       await tester.pumpAndSettle();
       expect(host.safRequestCount, 1);
 
@@ -1218,9 +1224,16 @@ void main() {
         ..capabilitiesCompleter = Completer<domain.CapabilitySnapshot>();
       await tester.pumpWidget(PhotoRecoveryApp(host: host));
       await tester.pump();
+      // The access row sits below the hero and primary action at this narrow
+      // viewport; inspect the real rendered row rather than assuming it is in
+      // the initial viewport.
+      await tester.ensureVisible(find.text('Checking photo access…'));
+      await tester.pumpAndSettle();
       expect(find.text('Checking photo access…'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Photo access status unverified'));
       await tester.pumpAndSettle();
       expect(find.text('Checking photo access…'), findsNothing);
       expect(find.text('Photo access status unverified'), findsOneWidget);

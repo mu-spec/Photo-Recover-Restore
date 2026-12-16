@@ -74,7 +74,7 @@ internal object BridgeOperationDiagnostics {
         exceptionType: String? = null,
     ) {
         val safeOperation = operation.filter { it.isLetterOrDigit() || it == '_' }.take(48)
-        if (windows.size >= MAX_OPERATIONS && safeOperation !in windows) {
+        if (windows.size >= MAX_OPERATIONS && !windows.containsKey(safeOperation)) {
             // Operation names are static. Refuse new keys if a caller ever
             // violates that invariant; never let diagnostic state grow unbounded.
             return

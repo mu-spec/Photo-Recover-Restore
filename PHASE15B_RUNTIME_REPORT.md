@@ -35,11 +35,11 @@ Source inspection confirms the existing MediaStore trash source rejects rows not
 
 No permission declarations or target/minimum SDK configuration were changed. The project remains configured for Android API 24 minimum and its existing API 36 target; API 24–28 volume behavior was source-reviewed but not run on an Android 9 device. No API 29–36 device verification was performed.
 
-Recovery category cards now fall back to one column at narrow widths or larger text scales, card height grows with text scale, and long labels wrap within a bounded two-line label. Error banners use less padding and bound visible message lines. Access status no longer stays in “checking” after a failed request. This is a narrow correction, not a redesign. Accessibility and physical layout behavior remain unverified.
+Recovery category cards fall back to one column at narrow widths or larger text scales. Their row height is content-driven, labels and access hints wrap without a line cap or ellipsis, and text is not shrunk to fit. Error banners use less padding and bound visible message lines. Access status no longer stays in “checking” after a failed request. This is a narrow correction, not a redesign. Accessibility and physical layout behavior remain unverified.
 
 ## Added regression coverage (not executed)
 
-`test/ui/app_screens_test.dart` adds app-root navigation and back-navigation coverage, SAF/media-access bridge-entry tracking, and a stalled capability-read case that expects an explicit unverified terminal state. Existing tests were not removed or weakened. Because Arena test execution is prohibited, neither these tests nor the previously reported 229-test baseline were rerun here.
+`test/ui/app_screens_test.dart` covers app-root navigation and back-navigation, SAF/media-access bridge-entry tracking, and a stalled capability-read case that expects an explicit unverified terminal state. Existing tests were not removed or weakened. The owner reported 226 of 231 Flutter tests passing before this regression correction; Arena test execution is prohibited, so neither the corrected cases nor the full suite have been rerun here.
 
 ## Changed source files
 
@@ -99,6 +99,17 @@ Configured outputs are `lib/bridge/recovery_api.g.dart` and `android/app/src/mai
 The added scan-stage counters/timers are **diagnostic instrumentation only**. The `Dispatchers.IO` change moves capability/volume/SAF reads off the platform UI dispatcher and addresses main-thread blocking risk, but it is not a measured scan-speed improvement. No scan-validation algorithm was accelerated, no eligible files were skipped, and no scan duration or ~1,999-candidate outcome is claimed. Source-level review covered constructor/callback use, lifecycle refresh and disposal guards, model-copy constructor fields, Pigeon method shape, and performance instrumentation call sites. This does not replace Dart/Kotlin compiler checks. No permission declarations, restore authorization/integrity logic, candidate publication gates, duplicate handling, or source-isolation safeguards were loosened.
 
 The final source-only audit also added finite controller-level bounds to permission request calls, latest-request guards to volume refresh, and preserves a failed post-action status read rather than overwriting that access-verification failure with an earlier request error. Diagnostic key-count limiting now enforces the 48-key bound exactly.
+
+## Phase 15B regression correction (source-only; owner verification pending)
+
+Starting from `7834048fc6db7d1026af53de6dd54b90eccaa1eb`, this correction makes the following focused edits without changing Pigeon-generated outputs, dependency versions, SDK settings, or recovery/restoration safeguards:
+
+- `BridgeOperationDiagnostics.kt` now uses explicit `windows.containsKey(safeOperation)` for concurrent-map key membership. A source audit of the production `ConcurrentHashMap` uses found no other key-membership expressions requiring correction: other membership checks were on ordinary sets/maps, and concurrent maps use keyed access, `containsKey`, or key/value iteration.
+- Recovery category rows are built as organized equal-height-per-row layouts with `IntrinsicHeight` and a minimum height rather than a fixed height. The labels/access hints are allowed to wrap naturally; no max-line/ellipsis clipping or text shrink was introduced. Layout and accessibility still need device verification.
+- Root-navigation test diagnosis: the Settings route was left at its near-bottom scroll offset after visiting Diagnostics. “Grant folder access” lies above that offset, while the shared `scrollUntilVisible` helper only advances downward. The test now uses `ensureVisible` for that already-built Settings action, then retains the real tap, SAF bridge-call assertion, and back-navigation assertions. This changes test interaction only, not routes or product navigation.
+- Stalled-check diagnosis: `Checking photo access…` is the correct Recovery access-row title while `capabilitiesLoading` is true. That row is below the hero/primary action and is not guaranteed to be in the initial 320dp viewport; the test previously asserted without making it visible. It now scrolls the live row into view, waits beyond the controller's 10-second read bound, then ensures and asserts the `Photo access status unverified` state plus the existing explicit verification-error UI. No timeout/state assertion was weakened.
+
+No Flutter analysis, tests, Kotlin compilation, builds, or emulator/device checks were run in Arena. Owner-PC verification is still required, and these edits are not yet confirmed by execution.
 
 ## Remaining work before calling Phase 15B complete
 
