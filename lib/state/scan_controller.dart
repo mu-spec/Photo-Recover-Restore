@@ -124,9 +124,16 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   /// Periodic diagnostics reconciliation while a scan is active.
   Timer? _reconcileTimer;
 
-  /// Non-overlap guard for reconciliation ticks.
-  bool _reconcileInFlight = false;
-  bool _terminalStoreReconcileInFlight = false;
+  /// Shared in-flight reconciliation. Manual refreshes await the same
+  /// authoritative read instead of returning while an automatic tick is busy.
+  Future<void>? _reconcileFuture;
+  String? _reconcileFutureSessionId;
+
+  /// A new scan invalidates any terminal sweep from an older session before
+  /// that sweep can replace the newly-cleared candidate list.
+  int _candidateGeneration = 0;
+  final Map<String, Future<void>> _terminalStoreReconciliations =
+      <String, Future<void>>{};
 
   /// Next authoritative-store offset polled while live (notifications can
   /// be dropped); terminal reconciliation performs a complete sweep.
@@ -792,10 +799,13 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     ScanScope scope = ScanScope.all,
     bool continueIncomplete = false,
   }) async {
-    if (_disposed || isScanning || _terminalStoreReconcileInFlight) {
+    if (_disposed || isScanning) {
       // Client-side duplicate prevention (native side enforces it too).
+      // A prior terminal session may still be completing its paged sweep;
+      // generation checks keep that read from mutating this new session.
       return false;
     }
+    _candidateGeneration++;
     _clearError();
     final previousScope = _lastScanScope;
     final requestedScope = continueIncomplete ? (_lastScanScope ?? scope) : scope;
@@ -887,27 +897,44 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   /// drop) and by the diagnostics screen's refresh action. Automatic
   /// reconciliation (immediate + periodic) uses the same path internally.
   Future<void> reconcileDiagnostics() async {
-    if (_disposed || _reconcileInFlight) return;
+    if (_disposed) return;
     final id = _sessionId ?? _lastSessionId;
     if (id == null) return;
     _clearError();
-    _reconcileInFlight = true;
-    try {
-      await _reconcileSession(id);
-    } finally {
-      _reconcileInFlight = false;
-    }
+    await _runReconciliation(id);
   }
 
   Future<void> _reconcileTick() async {
-    if (_disposed || _reconcileInFlight) return;
+    if (_disposed) return;
     final id = _sessionId;
     if (id == null) return;
-    _reconcileInFlight = true;
-    try {
-      await _reconcileSession(id);
-    } finally {
-      _reconcileInFlight = false;
+    await _runReconciliation(id);
+  }
+
+  Future<void> _runReconciliation(String sessionId) async {
+    // A tap on Refresh while the automatic startup/timer read is already in
+    // flight must wait for that read to settle. If it belongs to an older
+    // session, let it finish and then reconcile the requested session.
+    while (!_disposed) {
+      final pending = _reconcileFuture;
+      if (pending != null) {
+        final pendingSessionId = _reconcileFutureSessionId;
+        await pending;
+        if (pendingSessionId == sessionId) return;
+        continue;
+      }
+      _reconcileFutureSessionId = sessionId;
+      final task = _reconcileSession(sessionId);
+      _reconcileFuture = task;
+      try {
+        await task;
+      } finally {
+        if (identical(_reconcileFuture, task)) {
+          _reconcileFuture = null;
+          _reconcileFutureSessionId = null;
+        }
+      }
+      return;
     }
   }
 
@@ -1025,6 +1052,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   Future<void> _reconcileCandidateStore(
     String id, {
     required bool fullSweep,
+    int? expectedGeneration,
   }) async {
     var offset = fullSweep ? 0 : _storeReconcileOffset;
     final accumulated = <RecoveryCandidate>[];
@@ -1038,7 +1066,9 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       );
       final stillOwned = _isCurrentSession(id) ||
           (fullSweep && _sessionId == null && _lastSessionId == id);
-      if (_disposed || !stillOwned) return;
+      final generationIsCurrent =
+          expectedGeneration == null || expectedGeneration == _candidateGeneration;
+      if (_disposed || !stillOwned || !generationIsCurrent) return;
       total = page.totalMatching;
       if (fullSweep) {
         accumulated.addAll(page.candidates);
@@ -1314,32 +1344,57 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     notifyListeners();
   }
 
-  Future<void> _reconcileTerminalCandidates(String sessionId) async {
-    if (_terminalStoreReconcileInFlight) return;
-    _terminalStoreReconcileInFlight = true;
+  Future<void> _reconcileTerminalCandidates(String sessionId) {
+    final existing = _terminalStoreReconciliations[sessionId];
+    if (existing != null) return existing;
+    final generation = _candidateGeneration;
+    late final Future<void> reconciliation;
+    reconciliation = _runTerminalCandidateReconciliation(
+      sessionId,
+      generation,
+    ).whenComplete(() {
+      if (identical(_terminalStoreReconciliations[sessionId], reconciliation)) {
+        _terminalStoreReconciliations.remove(sessionId);
+      }
+    });
+    _terminalStoreReconciliations[sessionId] = reconciliation;
+    return reconciliation;
+  }
+
+  Future<void> _runTerminalCandidateReconciliation(
+    String sessionId,
+    int generation,
+  ) async {
     Object? lastError;
-    try {
-      for (var attempt = 0; attempt < 3; attempt++) {
-        try {
-          await _reconcileCandidateStore(sessionId, fullSweep: true);
-          if (_disposed || _lastSessionId != sessionId || _sessionId != null) {
-            return;
-          }
-          notifyListeners();
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        await _reconcileCandidateStore(
+          sessionId,
+          fullSweep: true,
+          expectedGeneration: generation,
+        );
+        if (_disposed ||
+            generation != _candidateGeneration ||
+            _lastSessionId != sessionId ||
+            _sessionId != null) {
           return;
-        } catch (e) {
-          lastError = e;
-          if (attempt < 2) {
-            await Future<void>.delayed(const Duration(milliseconds: 250));
-          }
+        }
+        notifyListeners();
+        return;
+      } catch (e) {
+        if (_disposed || generation != _candidateGeneration) return;
+        lastError = e;
+        if (attempt < 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
         }
       }
-      if (!_disposed && _lastSessionId == sessionId && lastError != null) {
-        _recordError(lastError);
-        notifyListeners();
-      }
-    } finally {
-      _terminalStoreReconcileInFlight = false;
+    }
+    if (!_disposed &&
+        generation == _candidateGeneration &&
+        _lastSessionId == sessionId &&
+        lastError != null) {
+      _recordError(lastError);
+      notifyListeners();
     }
   }
 

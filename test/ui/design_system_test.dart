@@ -118,7 +118,6 @@ void main() {
 
     testWidgets('selection control exposes checked state and an action', (tester) async {
       final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
       await tester.pumpWidget(MaterialApp(
         theme: buildAppTheme(),
         home: Scaffold(
@@ -136,11 +135,11 @@ void main() {
       expect(data.flagsCollection.isChecked, CheckedState.isTrue);
       expect(data.hasAction(SemanticsAction.tap), isTrue);
       expect(data.label, 'Deselect sample.jpg');
+      semantics.dispose();
     });
 
     testWidgets('unchecked selection remains semantic and actionable', (tester) async {
       final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
       var changed = false;
       await tester.pumpWidget(MaterialApp(
         theme: buildAppTheme(),
@@ -160,6 +159,7 @@ void main() {
       expect(data.label, 'Select sample.jpg');
       await tester.tap(find.byType(CandidateSelectionControl));
       expect(changed, isTrue);
+      semantics.dispose();
     });
 
     testWidgets('action styles expose a visible keyboard-focus overlay', (tester) async {
@@ -212,7 +212,6 @@ void main() {
 
     testWidgets('disabled primary action remains disabled and labelled', (tester) async {
       final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
       await tester.pumpWidget(MaterialApp(
         theme: buildAppTheme(),
         home: const Scaffold(
@@ -222,6 +221,7 @@ void main() {
       final button = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
       expect(button.onPressed, isNull);
       expect(find.bySemanticsLabel('Recover All Files'), findsWidgets);
+      semantics.dispose();
     });
   });
 

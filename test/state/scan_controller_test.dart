@@ -1044,7 +1044,7 @@ void main() {
       final groups = controller.identicalContentGroups;
       expect(groups, hasLength(1));
       expect(
-        groups['d' * 64]!.map((m) => m.candidateId),
+        groups.values.single.map((m) => m.candidateId),
         ['dup-1', 'dup-2'],
       );
       expect(controller.restorableCandidates, hasLength(3));

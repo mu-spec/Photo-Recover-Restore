@@ -10,8 +10,8 @@ import '../support/fixtures.dart';
 /// key, and absent metrics stay absent (never estimated as zero data).
 void main() {
   group('Phase 9 v12 performance mapping', () {
-    test('contract version is 12 and agrees with the bridge', () {
-      expect(domain.recoveryContractVersion, 12);
+    test('contract version remains v14 and agrees with the bridge', () {
+      expect(domain.recoveryContractVersion, 14);
       expect(domain.recoveryContractVersion, bridge.recoveryContractVersion);
     });
 
@@ -25,7 +25,8 @@ void main() {
           },
         ),
       );
-      expect(diagnostics.contractVersion, 12);
+      expect(diagnostics.contractVersion, 14);
+      expect(diagnostics.contractVersion, bridge.recoveryContractVersion);
       expect(diagnostics.performanceCounts['first_candidate_ms'], 812);
       expect(diagnostics.performanceCounts['first_batch_ms'], 840);
       expect(diagnostics.performanceCounts['preview_coalesced'], 17);

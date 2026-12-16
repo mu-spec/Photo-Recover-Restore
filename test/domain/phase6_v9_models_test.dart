@@ -11,9 +11,9 @@ import '../support/fixtures.dart';
 /// earlier counter mapping.
 void main() {
   group('Phase 6 v9 domain mapping', () {
-    test('contract version is 10 and agrees with the bridge', () {
-      // Phase 7 raised the bridge to v10 (reconciliation counters).
-      expect(domain.recoveryContractVersion, 12); // Phase 9 (v12)
+    test('contract version remains v14 and agrees with the bridge', () {
+      // The v9-era mapping is retained under the current v14 wire contract.
+      expect(domain.recoveryContractVersion, 14);
       expect(domain.recoveryContractVersion, bridge.recoveryContractVersion);
     });
 

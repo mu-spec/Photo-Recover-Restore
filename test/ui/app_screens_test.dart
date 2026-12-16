@@ -32,6 +32,13 @@ class _FakeHost implements RecoveryHost {
     sessionId: 'session-1',
     state: domain.ScanTerminalState.running,
   );
+  domain.CandidatePage pageResult = const domain.CandidatePage(
+    sessionId: 'session-1',
+    totalMatching: 0,
+    offset: 0,
+    candidates: [],
+    hasMore: false,
+  );
   int _sessionCounter = 0;
   Completer<void>? cancelCompleter;
   domain.ScanRequest? lastRequest;
@@ -125,14 +132,7 @@ class _FakeHost implements RecoveryHost {
     required int offset,
     required int limit,
     domain.SourceDomain? domainFilter,
-  }) async =>
-      domain.CandidatePage(
-        sessionId: sessionId,
-        totalMatching: 0,
-        offset: offset,
-        candidates: const [],
-        hasMore: false,
-      );
+  }) async => pageResult;
 
   @override
   Future<domain.RestoreReport> restoreCandidates(
@@ -210,11 +210,39 @@ Widget _responsiveApp({
   );
 }
 
+final Expando<_FakeHost> _testHosts = Expando<_FakeHost>('screen test hosts');
+
 Future<ScanController> _loadedController(_FakeHost host) async {
   final controller = ScanController(host: host);
+  _testHosts[controller] = host;
   addTearDown(controller.dispose);
   await controller.refreshCapabilities();
   return controller;
+}
+
+void _emitCandidateBatch(
+  ScanController controller,
+  String sessionId,
+  List<domain.RecoveryCandidate> candidates,
+) {
+  controller.onCandidateBatch(
+    domain.CandidateBatchEvent(sessionId, candidates),
+  );
+  final host = _testHosts[controller];
+  if (host == null) {
+    throw StateError('Candidate event has no matching fake recovery host.');
+  }
+  // The native event stream and CandidateStore are two views of the same
+  // retained records. Mirror emitted rows into the fake store so terminal
+  // authoritative paging behaves like production instead of returning an
+  // impossible empty inventory after publishing non-empty event batches.
+  host.pageResult = domain.CandidatePage(
+    sessionId: sessionId,
+    totalMatching: candidates.length,
+    offset: 0,
+    candidates: List<domain.RecoveryCandidate>.unmodifiable(candidates),
+    hasMore: false,
+  );
 }
 
 /// Home and secondary screens are scrollable/lazy: content below the fold is not built
@@ -980,6 +1008,8 @@ void main() {
 
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Grant folder access'), findsOneWidget);
+    // Device-status actions are below the first viewport in the lazy list.
+    await _scrollToText(tester, 'Refresh status');
     expect(find.text('Refresh status'), findsOneWidget);
     // The Settings row label is sentence-case in the production UI
     // ("Engineering diagnostics"); the Diagnostics screen's own title
@@ -1061,7 +1091,6 @@ void main() {
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     _setView(tester, const Size(390, 844));
     final host = _FakeHost()
       ..unresolvedRestoresResult = [interruptedReview()];
@@ -1093,6 +1122,7 @@ void main() {
     expect(host.restoreCalls, 0, reason: 'authorization is not a restore action');
     expect(find.textContaining('No restore was started; choose Restore separately.'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    semantics.dispose();
   });
 
   testWidgets('cancelled or stale retry confirmation never authorizes', (
@@ -1160,20 +1190,18 @@ void main() {
     WidgetTester tester,
     ScanController controller,
   ) async {
-    controller.onCandidateBatch(
-      domain.CandidateBatchEvent('session-1', [
-        domainCandidate(
-          candidateId: 'cand-1',
-          evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
-          recoveryClass: domain.RecoveryClass.verifiedDeleted,
-          displayName: 'IMG_2048.jpg',
-          trashExpiresAtEpochMs:
-              DateTime(2026, 3, 12).millisecondsSinceEpoch,
-          existingMediaRelationship:
-              domain.ExistingMediaRelationship.identicalActiveCopyExists,
-        ),
-      ]),
-    );
+    _emitCandidateBatch(controller, 'session-1', [
+      domainCandidate(
+        candidateId: 'cand-1',
+        evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+        recoveryClass: domain.RecoveryClass.verifiedDeleted,
+        displayName: 'IMG_2048.jpg',
+        trashExpiresAtEpochMs:
+            DateTime(2026, 3, 12).millisecondsSinceEpoch,
+        existingMediaRelationship:
+            domain.ExistingMediaRelationship.identicalActiveCopyExists,
+      ),
+    ]);
     controller.onScanTerminated(
       const domain.ScanTerminatedEvent(
         'session-1',
@@ -1183,8 +1211,7 @@ void main() {
         failureReason: domain.FailureReason.none,
       ),
     );
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
   }
 
   testWidgets('results show expiry, identical-copy note and selection', (
@@ -1305,27 +1332,25 @@ void main() {
     int? containerOffset,
     int? containerLength,
   }) async {
-    controller.onCandidateBatch(
-      domain.CandidateBatchEvent('session-1', [
-        domainCandidate(
-          candidateId: candidateId,
-          displayName: displayName,
-          recoveryClass: recoveryClass,
-          evidenceTier: evidenceTier,
-          qualityClass: qualityClass,
-          widthPx: widthPx,
-          heightPx: heightPx,
-          locatorKind: locatorKind,
-          locatorUri: locatorUri,
-          hostLocatorUri: hostLocatorUri,
-          containerOffset: containerOffset,
-          containerLength: containerLength,
-          // Walk-surfaced copies have no restoration handler in this
-          // build (Phase 8): they must never be offered for restore.
-          restorationEligibility: domain.RestorationEligibility.ineligible,
-        ),
-      ]),
-    );
+    _emitCandidateBatch(controller, 'session-1', [
+      domainCandidate(
+        candidateId: candidateId,
+        displayName: displayName,
+        recoveryClass: recoveryClass,
+        evidenceTier: evidenceTier,
+        qualityClass: qualityClass,
+        widthPx: widthPx,
+        heightPx: heightPx,
+        locatorKind: locatorKind,
+        locatorUri: locatorUri,
+        hostLocatorUri: hostLocatorUri,
+        containerOffset: containerOffset,
+        containerLength: containerLength,
+        // Walk-surfaced copies have no restoration handler in this
+        // build (Phase 8): they must never be offered for restore.
+        restorationEligibility: domain.RestorationEligibility.ineligible,
+      ),
+    ]);
     controller.onScanTerminated(
       domain.ScanTerminatedEvent(
         'session-1',
@@ -1335,8 +1360,7 @@ void main() {
         failureReason: domain.FailureReason.none,
       ),
     );
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
   }
 
   testWidgets('surviving copy badge and details never claim deletion', (
@@ -1836,13 +1860,13 @@ void main() {
       await _scrollToText(tester, 'Audio access enabled');
       expect(find.text('Audio access enabled'), findsOneWidget);
       expect(find.text('Allow audio access'), findsNothing);
-      // Documents row: this snapshot carries no document categoryAccess
-      // entry, so the honest guidance is folder grants via Settings.
+      // This snapshot carries no SAF grants or supported legacy shared
+      // storage access, so the summary offers the current folder guidance.
       await _scrollToText(tester, 'Documents & archives');
       expect(find.text('Documents & archives'), findsOneWidget);
       expect(
         find.text(
-          'Grant a folder in Settings to search documents and archives.',
+          'Grant a folder in Settings to search supported documents and ZIP archives.',
         ),
         findsOneWidget,
       );
@@ -1864,27 +1888,25 @@ void main() {
 
       // One restorable trashed photo (E1) and one ineligible surviving
       // document copy (E3): presentation keeps them honestly apart.
-      controller.onCandidateBatch(
-        domain.CandidateBatchEvent('session-1', [
-          domainCandidate(
-            candidateId: 'photo-1',
-            evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
-            recoveryClass: domain.RecoveryClass.verifiedDeleted,
-            displayName: 'IMG_2048.jpg',
-          ),
-          domainCandidate(
-            candidateId: 'doc-1',
-            displayName: 'report.pdf',
-            category: domain.FileCategory.document,
-            fileFormat: domain.FileFormat.pdf,
-            pageCount: 7,
-            evidenceTier: domain.EvidenceTier.e3SurvivingCopy,
-            recoveryClass: domain.RecoveryClass.possibleSurvivingCopy,
-            restorationEligibility:
-                domain.RestorationEligibility.ineligible,
-          ),
-        ]),
-      );
+      _emitCandidateBatch(controller, 'session-1', [
+        domainCandidate(
+          candidateId: 'photo-1',
+          evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+          recoveryClass: domain.RecoveryClass.verifiedDeleted,
+          displayName: 'IMG_2048.jpg',
+        ),
+        domainCandidate(
+          candidateId: 'doc-1',
+          displayName: 'report.pdf',
+          category: domain.FileCategory.document,
+          fileFormat: domain.FileFormat.pdf,
+          pageCount: 7,
+          evidenceTier: domain.EvidenceTier.e3SurvivingCopy,
+          recoveryClass: domain.RecoveryClass.possibleSurvivingCopy,
+          restorationEligibility:
+              domain.RestorationEligibility.ineligible,
+        ),
+      ]);
       controller.onScanTerminated(
         const domain.ScanTerminatedEvent(
           'session-1',
@@ -1894,8 +1916,7 @@ void main() {
           failureReason: domain.FailureReason.none,
         ),
       );
-      await tester.pump();
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       await _scrollToText(tester, 'FOUND FILES');
       // Honest per-category counts on the filter chips.
@@ -1953,34 +1974,32 @@ void main() {
         width: 390,
         textScale: 1.0,
       );
-      controller.onCandidateBatch(
-        domain.CandidateBatchEvent('session-1', [
-          domainCandidate(
-            candidateId: 'photo-z',
-            displayName: 'zeta.jpg',
-            category: domain.FileCategory.photo,
-            domainValue: domain.SourceDomain.galleryCamera,
-            recoveryClass: domain.RecoveryClass.verifiedDeleted,
-            evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
-          ),
-          domainCandidate(
-            candidateId: 'photo-a',
-            displayName: 'alpha.png',
-            category: domain.FileCategory.photo,
-            domainValue: domain.SourceDomain.screenshots,
-            recoveryClass: domain.RecoveryClass.verifiedDeleted,
-            evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
-          ),
-          domainCandidate(
-            candidateId: 'audio-1',
-            displayName: 'voice-note.mp3',
-            category: domain.FileCategory.audio,
-            fileFormat: domain.FileFormat.mp3,
-            domainValue: domain.SourceDomain.downloadsSaved,
-            restorationEligibility: domain.RestorationEligibility.ineligible,
-          ),
-        ]),
-      );
+      _emitCandidateBatch(controller, 'session-1', [
+        domainCandidate(
+          candidateId: 'photo-z',
+          displayName: 'zeta.jpg',
+          category: domain.FileCategory.photo,
+          domainValue: domain.SourceDomain.galleryCamera,
+          recoveryClass: domain.RecoveryClass.verifiedDeleted,
+          evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+        ),
+        domainCandidate(
+          candidateId: 'photo-a',
+          displayName: 'alpha.png',
+          category: domain.FileCategory.photo,
+          domainValue: domain.SourceDomain.screenshots,
+          recoveryClass: domain.RecoveryClass.verifiedDeleted,
+          evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+        ),
+        domainCandidate(
+          candidateId: 'audio-1',
+          displayName: 'voice-note.mp3',
+          category: domain.FileCategory.audio,
+          fileFormat: domain.FileFormat.mp3,
+          domainValue: domain.SourceDomain.downloadsSaved,
+          restorationEligibility: domain.RestorationEligibility.ineligible,
+        ),
+      ]);
       controller.onScanTerminated(
         const domain.ScanTerminatedEvent(
           'session-1',
@@ -1990,8 +2009,7 @@ void main() {
           failureReason: domain.FailureReason.none,
         ),
       );
-      await tester.pump();
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       await _scrollToText(tester, 'Search names or formats');
       await tester.enterText(find.byType(TextField), 'voice-note');
@@ -2028,11 +2046,9 @@ void main() {
       host: host,
     );
     final firstSession = controller.sessionId!;
-    controller.onCandidateBatch(
-      domain.CandidateBatchEvent(firstSession, [
-        domainCandidate(candidateId: 'continue-selected', sessionId: firstSession),
-      ]),
-    );
+    _emitCandidateBatch(controller, firstSession, [
+      domainCandidate(candidateId: 'continue-selected', sessionId: firstSession),
+    ]);
     controller.toggleSelection('continue-selected');
     controller.onScanTerminated(
       domain.ScanTerminatedEvent(
@@ -2047,11 +2063,9 @@ void main() {
 
     await controller.startScan(continueIncomplete: true);
     final nextSession = controller.sessionId!;
-    controller.onCandidateBatch(
-      domain.CandidateBatchEvent(nextSession, [
-        domainCandidate(candidateId: 'continue-selected', sessionId: nextSession),
-      ]),
-    );
+    _emitCandidateBatch(controller, nextSession, [
+      domainCandidate(candidateId: 'continue-selected', sessionId: nextSession),
+    ]);
     expect(controller.isSelected('continue-selected'), isTrue);
     expect(controller.selectedRestorable.single.candidateId, 'continue-selected');
     expect(tester.takeException(), isNull);
@@ -2086,23 +2100,21 @@ void main() {
     await tester.tap(find.text('Recover All Files'));
     await tester.pump();
     await tester.pump();
-    controller.onCandidateBatch(
-      domain.CandidateBatchEvent('session-1', [
-        domainCandidate(
-          candidateId: 'restore-good',
-          displayName: 'restored.jpg',
-          recoveryClass: domain.RecoveryClass.verifiedDeleted,
-          evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
-        ),
-        domainCandidate(
-          candidateId: 'restore-failed',
-          displayName: 'failed.jpg',
-          recoveryClass: domain.RecoveryClass.verifiedDeleted,
-          evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
-          locatorUri: 'content://media/external/images/media/2',
-        ),
-      ]),
-    );
+    _emitCandidateBatch(controller, 'session-1', [
+      domainCandidate(
+        candidateId: 'restore-good',
+        displayName: 'restored.jpg',
+        recoveryClass: domain.RecoveryClass.verifiedDeleted,
+        evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+      ),
+      domainCandidate(
+        candidateId: 'restore-failed',
+        displayName: 'failed.jpg',
+        recoveryClass: domain.RecoveryClass.verifiedDeleted,
+        evidenceTier: domain.EvidenceTier.e1MediaStoreTrashed,
+        locatorUri: 'content://media/external/images/media/2',
+      ),
+    ]);
     controller.onScanTerminated(
       const domain.ScanTerminatedEvent(
         'session-1',
@@ -2112,8 +2124,7 @@ void main() {
         failureReason: domain.FailureReason.none,
       ),
     );
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
     await _scrollToText(tester, 'Select all in this view');
     await tester.tap(find.text('Select all in this view'));
     await tester.pump();
@@ -2136,17 +2147,15 @@ void main() {
       width: 390,
       textScale: 1.0,
     );
-    controller.onCandidateBatch(
-      domain.CandidateBatchEvent('session-1', [
-        domainCandidate(
-          candidateId: 'audio-play',
-          displayName: 'voice-note.mp3',
-          category: domain.FileCategory.audio,
-          fileFormat: domain.FileFormat.mp3,
-          durationMs: 9200,
-        ),
-      ]),
-    );
+    _emitCandidateBatch(controller, 'session-1', [
+      domainCandidate(
+        candidateId: 'audio-play',
+        displayName: 'voice-note.mp3',
+        category: domain.FileCategory.audio,
+        fileFormat: domain.FileFormat.mp3,
+        durationMs: 9200,
+      ),
+    ]);
     controller.onScanTerminated(
       const domain.ScanTerminatedEvent(
         'session-1',
@@ -2156,8 +2165,7 @@ void main() {
         failureReason: domain.FailureReason.none,
       ),
     );
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
     await _scrollToText(tester, 'voice-note.mp3');
     await tester.tap(find.bySemanticsLabel('View audio details: voice-note.mp3'));
     await tester.pumpAndSettle();
@@ -2205,9 +2213,7 @@ void main() {
     ScanController controller,
     domain.RecoveryCandidate candidate,
   ) async {
-    controller.onCandidateBatch(
-      domain.CandidateBatchEvent('session-1', [candidate]),
-    );
+    _emitCandidateBatch(controller, 'session-1', [candidate]);
     controller.onScanTerminated(
       const domain.ScanTerminatedEvent(
         'session-1',
@@ -2217,8 +2223,7 @@ void main() {
         failureReason: domain.FailureReason.none,
       ),
     );
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
   }
 
   Future<void> openDetails(

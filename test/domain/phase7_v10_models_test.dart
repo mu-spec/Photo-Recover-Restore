@@ -9,8 +9,8 @@ import '../support/fixtures.dart';
 /// diagnostics with precise meanings, and default honestly to zero.
 void main() {
   group('Phase 7 v10 domain mapping', () {
-    test('contract version is 10 and agrees with the bridge', () {
-      expect(domain.recoveryContractVersion, 12); // Phase 9 (v12)
+    test('contract version remains v14 and agrees with the bridge', () {
+      expect(domain.recoveryContractVersion, 14);
       expect(domain.recoveryContractVersion, bridge.recoveryContractVersion);
     });
 

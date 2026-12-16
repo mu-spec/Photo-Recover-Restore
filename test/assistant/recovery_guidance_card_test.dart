@@ -53,7 +53,6 @@ void main() {
   testWidgets('card semantics expose the complete guidance without icon noise',
       (tester) async {
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     const completeGuidanceLabel =
         'No validated candidates were found. Only completed accessible sources are described.';
 
@@ -84,5 +83,8 @@ void main() {
         tester.getSemantics(cardSemantics).getSemanticsData();
     expect(renderedData.label, completeGuidanceLabel);
     expect(renderedData.flagsCollection.isLiveRegion, isTrue);
+    // Flutter verifies active semantics handles before registered tear-down
+    // callbacks run, so release it explicitly within the test body.
+    semantics.dispose();
   });
 }

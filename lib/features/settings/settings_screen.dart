@@ -355,6 +355,7 @@ class SettingsScreen extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Allow another restore attempt?'),
         content: Text(
           'The earlier attempt may already have created an output in the selected folder. Its actual name may differ from "${review.requestedFileName}". The app cannot safely identify or remove it. Inspect the folder yourself first. If you continue, a new attempt may leave a duplicate; no existing file will be changed or deleted.',

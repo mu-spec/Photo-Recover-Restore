@@ -10,8 +10,8 @@ import '../support/fixtures.dart';
 /// outcome, and outcome accounting maps without double-counting.
 void main() {
   group('Phase 8 v11 restoration mapping', () {
-    test('contract version is 11 and agrees with the bridge', () {
-      expect(domain.recoveryContractVersion, 12); // Phase 9 (v12)
+    test('contract version remains v14 and agrees with the bridge', () {
+      expect(domain.recoveryContractVersion, 14);
       expect(domain.recoveryContractVersion, bridge.recoveryContractVersion);
     });
 

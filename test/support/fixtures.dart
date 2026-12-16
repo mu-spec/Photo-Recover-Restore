@@ -77,7 +77,12 @@ domain.RecoveryCandidate domainCandidate({
     durationMs: durationMs,
     pageCount: pageCount,
     encrypted: encrypted,
-    exactDuplicateGroupId: exactDuplicateGroupId,
+    exactDuplicateGroupId: exactDuplicateGroupId ??
+        ((sha256 != null &&
+                hashVerificationState == domain.HashVerificationState.verified &&
+                RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256))
+            ? 'sha256:${sha256.toLowerCase()}:2000000'
+            : null),
     hashVerificationState: hashVerificationState,
     previewAvailable: true,
   );
