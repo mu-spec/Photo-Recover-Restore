@@ -250,18 +250,95 @@ void _emitCandidateBatch(
 /// assert afterwards. This never hides layout defects — every item
 /// scrolled through is built and any overflow still fails the test via
 /// `tester.takeException()`.
-Finder _mainScreenScrollable(WidgetTester tester) {
-  final customScrollViews = find.byType(CustomScrollView);
-  return customScrollViews.evaluate().isNotEmpty
-      ? customScrollViews.first
-      : find.byType(Scrollable).first;
+bool _isVerticalScrollable(Widget widget) =>
+    widget is Scrollable &&
+    (widget.axisDirection == AxisDirection.down ||
+        widget.axisDirection == AxisDirection.up);
+
+Finder _uniqueVerticalScrollable(Finder scope) {
+  final matches = find
+      .descendant(
+        of: scope,
+        matching: find.byWidgetPredicate(_isVerticalScrollable),
+      )
+      .evaluate()
+      .toList();
+  if (matches.length != 1) {
+    throw StateError(
+      'Expected one vertical Scrollable within the requested screen scope; '
+      'found ${matches.length}.',
+    );
+  }
+  final target = matches.single;
+  return find.byElementPredicate((element) => identical(element, target));
+}
+
+Finder _mainScreenScrollable() {
+  final scaffolds = find.byType(Scaffold).evaluate().toList();
+  if (scaffolds.isEmpty) {
+    throw StateError('Cannot find the active screen Scaffold to scroll.');
+  }
+  final scaffold = scaffolds.last;
+  final scrollViews = find
+      .descendant(
+        of: find.byElementPredicate((element) => identical(element, scaffold)),
+        matching: find.byWidgetPredicate((widget) => widget is ScrollView),
+      )
+      .evaluate()
+      .toList();
+  final rootScrollViews = scrollViews.where((element) {
+    var nestedInAnotherScrollView = false;
+    element.visitAncestorElements((ancestor) {
+      if (identical(ancestor, scaffold)) return false;
+      if (ancestor.widget is ScrollView) {
+        nestedInAnotherScrollView = true;
+        return false;
+      }
+      return true;
+    });
+    return !nestedInAnotherScrollView;
+  }).toList();
+  if (rootScrollViews.length != 1) {
+    throw StateError(
+      'Expected one root scroll view in the active screen Scaffold; '
+      'found ${rootScrollViews.length}.',
+    );
+  }
+  final root = rootScrollViews.single;
+  final rootFinder =
+      find.byElementPredicate((element) => identical(element, root));
+  final scrollables = find
+      .descendant(
+        of: rootFinder,
+        matching: find.byWidgetPredicate(_isVerticalScrollable),
+      )
+      .evaluate()
+      .where((element) {
+    Element? nearestScrollView;
+    element.visitAncestorElements((ancestor) {
+      if (ancestor.widget is ScrollView) {
+        nearestScrollView = ancestor;
+        return false;
+      }
+      return true;
+    });
+    return identical(nearestScrollView, root);
+  }).toList();
+  if (scrollables.length != 1) {
+    throw StateError(
+      'Expected one vertical Scrollable owned by the active screen scroll '
+      'view; found ${scrollables.length}.',
+    );
+  }
+  final target = scrollables.single;
+  return find.byElementPredicate((element) => identical(element, target));
 }
 
 Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(
     finder,
     120,
-    scrollable: _mainScreenScrollable(tester),
+    scrollable: _mainScreenScrollable(),
     maxScrolls: 200,
   );
   await tester.pump();
@@ -279,7 +356,7 @@ Future<void> _scrollUpToFinder(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(
     finder,
     -120,
-    scrollable: _mainScreenScrollable(tester),
+    scrollable: _mainScreenScrollable(),
     maxScrolls: 200,
   );
   await tester.pump();
@@ -2023,7 +2100,7 @@ void main() {
       // The clear affordance sits in the search field; nudge the root
       // scroll view so it is fully below the app bar before tapping.
       await tester.drag(
-        _mainScreenScrollable(tester),
+        _mainScreenScrollable(),
         const Offset(0, 120),
       );
       await tester.pump();
@@ -2203,16 +2280,17 @@ void main() {
   // scale without enlarging the test viewport to hide defects.
 
   Future<void> scrollSheetTo(WidgetTester tester, String text) async {
-    final sheetScrollable = find.descendant(
-      of: find.byType(BottomSheet),
-      matching: find.byType(Scrollable),
-    );
+    final bottomSheets = find.byType(BottomSheet);
+    if (bottomSheets.evaluate().length != 1) {
+      throw StateError(
+        'Expected exactly one active candidate-details bottom sheet.',
+      );
+    }
+    final sheetScrollable = _uniqueVerticalScrollable(bottomSheets.first);
     await tester.scrollUntilVisible(
       find.textContaining(text),
       120,
-      scrollable: sheetScrollable.evaluate().isEmpty
-          ? find.byType(SingleChildScrollView)
-          : sheetScrollable,
+      scrollable: sheetScrollable,
       maxScrolls: 200,
     );
     await tester.pump();
