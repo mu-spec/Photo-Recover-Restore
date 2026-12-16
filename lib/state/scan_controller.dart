@@ -69,31 +69,37 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   // -- capability state (independent of scan execution) -----------------------
 
   CapabilitySnapshot? _capabilities;
-  CapabilitySnapshot? get capabilities => _capabilities;
+  bool _capabilitiesFresh = false;
+  bool get capabilitiesFresh => _capabilitiesFresh;
+  CapabilitySnapshot? get capabilities => _capabilitiesFresh ? _capabilities : null;
 
   List<VolumeInfo> get volumes =>
-      _capabilities?.volumes ?? const <VolumeInfo>[];
+      capabilities?.volumes ?? const <VolumeInfo>[];
 
   List<SourceCapability> get sources =>
-      _capabilities?.sources ?? const <SourceCapability>[];
+      capabilities?.sources ?? const <SourceCapability>[];
 
-  PhotoAccessState? get photoAccess => _capabilities?.photoAccess;
+  PhotoAccessState? get photoAccess => capabilities?.photoAccess;
 
-  /// Independent video access state (Phase 4A); null until loaded.
-  MediaAccessState? get videoAccess => _capabilities?.videoAccess;
+  /// Independent video access state (Phase 4A); null until freshly loaded.
+  MediaAccessState? get videoAccess => capabilities?.videoAccess;
 
-  /// Independent audio access state (Phase 4A); null until loaded.
-  MediaAccessState? get audioAccess => _capabilities?.audioAccess;
+  /// Independent audio access state (Phase 4A); null until freshly loaded.
+  MediaAccessState? get audioAccess => capabilities?.audioAccess;
 
   bool get anySourceAvailable =>
       sources.any((s) => s.status == CapabilityStatus.available);
 
   List<SafGrant> _safGrants = const <SafGrant>[];
-  List<SafGrant> get safGrants => _safGrants;
+  bool _safGrantsFresh = false;
+  bool get safGrantsFresh => _safGrantsFresh;
+  List<SafGrant> get safGrants =>
+      _safGrantsFresh ? _safGrants : const <SafGrant>[];
 
   bool _capabilitiesLoading = false;
   bool get capabilitiesLoading => _capabilitiesLoading;
   bool _capabilityRefreshFailed = false;
+  bool get hasCapabilityError => _capabilityRefreshFailed;
   int _capabilityRefreshGeneration = 0;
 
   // -- scan state --------------------------------------------------------------
@@ -168,7 +174,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   }
 
   RecoveryGuidanceContext get recoveryGuidanceContext {
-    final capabilities = _capabilities;
+    final capabilities = this.capabilities;
     final sessionId = _sessionId ?? _lastSessionId;
     final restoreIsCurrent = !_restoreInFlight &&
         sessionId != null &&
@@ -186,7 +192,7 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
       sourceCapabilities: capabilities?.sources ?? const <SourceCapability>[],
       volumes: capabilities?.volumes ?? const <VolumeInfo>[],
       safAccess: capabilities?.safAccess,
-      safGrantCount: _safGrants.length,
+      safGrantCount: safGrants.length,
       removableAccess: capabilities?.removableAccess,
       mediaStoreTrashSupported: capabilities?.mediaStoreTrashSupported,
       currentScope: _lastScanScope,
@@ -616,22 +622,35 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     final generation = ++_capabilityRefreshGeneration;
     _capabilitiesLoading = true;
     _capabilityRefreshFailed = false;
+    _capabilitiesFresh = false;
+    _safGrantsFresh = false;
     _clearError();
     notifyListeners();
     try {
-      final capabilities = await _host.getCapabilities();
-      final grants = await _host.getSafGrants();
-      if (generation == _capabilityRefreshGeneration) {
-        _capabilities = capabilities;
+      final capabilities = await _host.getCapabilities().timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => throw TimeoutException('getCapabilities timed out'),
+      );
+      if (generation != _capabilityRefreshGeneration || _disposed) return;
+      _capabilities = capabilities;
+      _capabilitiesFresh = true;
+      notifyListeners();
+
+      final grants = await _host.getSafGrants().timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => throw TimeoutException('getSafGrants timed out'),
+      );
+      if (generation == _capabilityRefreshGeneration && !_disposed) {
         _safGrants = grants;
+        _safGrantsFresh = true;
       }
     } catch (e) {
-      if (generation == _capabilityRefreshGeneration) {
+      if (generation == _capabilityRefreshGeneration && !_disposed) {
         _capabilityRefreshFailed = true;
         _recordError(e);
       }
     } finally {
-      if (generation == _capabilityRefreshGeneration) {
+      if (generation == _capabilityRefreshGeneration && !_disposed) {
         _capabilitiesLoading = false;
         notifyListeners();
       }
@@ -640,12 +659,17 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   Future<void> requestPhotoAccess() async {
     _clearError();
+    Object? requestFailure;
     try {
-      await _host.requestPhotoAccess();
-    } catch (e) {
-      _recordError(e);
+      await _host.requestPhotoAccess().timeout(
+        const Duration(seconds: 130),
+        onTimeout: () => throw TimeoutException('requestPhotoAccess timed out'),
+      );
+    } catch (error) {
+      requestFailure = error;
     }
     await refreshCapabilities();
+    _restoreActionFailure(requestFailure);
   }
 
   /// Requests the runtime permissions the given scopes need (Phase 4A):
@@ -653,12 +677,27 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
   /// dialog. Capabilities always refresh from the OS afterwards.
   Future<void> requestAccessForScopes(List<ScanScope> scopes) async {
     _clearError();
+    Object? requestFailure;
     try {
-      await _host.requestMediaAccess(scopes);
-    } catch (e) {
-      _recordError(e);
+      await _host.requestMediaAccess(scopes).timeout(
+        const Duration(seconds: 130),
+        onTimeout: () => throw TimeoutException('requestMediaAccess timed out'),
+      );
+    } catch (error) {
+      requestFailure = error;
     }
     await refreshCapabilities();
+    _restoreActionFailure(requestFailure);
+  }
+
+  void _restoreActionFailure(Object? error) {
+    if (error == null || _disposed) return;
+    // Keep a failed post-action status read visible: it is the authoritative
+    // reason access remains unverified. The bridge logs the earlier request
+    // outcome separately with its operation code and exception type.
+    if (_capabilityRefreshFailed) return;
+    _recordError(error);
+    notifyListeners();
   }
 
   /// Convenience for a single-category scan entry point.
@@ -753,43 +792,63 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   Future<void> requestSafAccess() async {
     _clearError();
+    Object? requestFailure;
     try {
-      await _host.requestSafTreeAccess();
-    } catch (e) {
-      _recordError(e);
+      await _host.requestSafTreeAccess().timeout(
+        const Duration(seconds: 130),
+        onTimeout: () => throw TimeoutException('requestSafTreeAccess timed out'),
+      );
+    } catch (error) {
+      requestFailure = error;
     }
     await refreshCapabilities();
+    _restoreActionFailure(requestFailure);
   }
 
+  bool _volumesLoading = false;
+  bool get volumesLoading => _volumesLoading;
+  int _volumeRefreshGeneration = 0;
+
   Future<void> refreshVolumes() async {
+    final generation = ++_volumeRefreshGeneration;
     _clearError();
+    _volumesLoading = true;
+    notifyListeners();
     try {
-      final fresh = await _host.getStorageVolumes();
-      if (_capabilities == null) {
-        notifyListeners();
-        return;
-      }
+      final fresh = await _host.getStorageVolumes().timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => throw TimeoutException('getStorageVolumes timed out'),
+      );
+      if (_disposed || generation != _volumeRefreshGeneration) return;
+      final previous = _capabilities;
+      if (previous == null || !_capabilitiesFresh) return;
       // Capabilities remain the snapshot of record; volumes refresh replaces
       // the embedded list so the UI never shows a stale mount state after an
       // explicit refresh. Device volume identity is stable across calls.
       _capabilities = CapabilitySnapshot(
-        contractVersion: _capabilities!.contractVersion,
-        sdkInt: _capabilities!.sdkInt,
-        photoAccess: _capabilities!.photoAccess,
-        videoAccess: _capabilities!.videoAccess,
-        audioAccess: _capabilities!.audioAccess,
-        mediaStoreTrashSupported: _capabilities!.mediaStoreTrashSupported,
-        allFilesAccessGranted: _capabilities!.allFilesAccessGranted,
-        sources: _capabilities!.sources,
+        contractVersion: previous.contractVersion,
+        sdkInt: previous.sdkInt,
+        photoAccess: previous.photoAccess,
+        videoAccess: previous.videoAccess,
+        audioAccess: previous.audioAccess,
+        mediaStoreTrashSupported: previous.mediaStoreTrashSupported,
+        allFilesAccessGranted: previous.allFilesAccessGranted,
+        sources: previous.sources,
         volumes: fresh,
-        categoryAccess: _capabilities!.categoryAccess,
-        safAccess: _capabilities!.safAccess,
-        removableAccess: _capabilities!.removableAccess,
+        categoryAccess: previous.categoryAccess,
+        safAccess: previous.safAccess,
+        removableAccess: previous.removableAccess,
       );
-    } catch (e) {
-      _recordError(e);
+    } catch (error) {
+      if (generation == _volumeRefreshGeneration && !_disposed) {
+        _recordError(error);
+      }
+    } finally {
+      if (generation == _volumeRefreshGeneration) {
+        _volumesLoading = false;
+        if (!_disposed) notifyListeners();
+      }
     }
-    notifyListeners();
   }
 
   // -- scan actions --------------------------------------------------------------

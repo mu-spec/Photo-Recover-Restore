@@ -60,12 +60,18 @@ class SettingsScreen extends StatelessWidget {
       label: 'Video access',
       mediaName: 'videos',
       selected: 'Selected videos only',
+      checking: c.capabilitiesLoading,
+      failed: c.hasCapabilityError,
+      refresh: c.refreshCapabilities,
     );
     final audio = _mediaStatus(
       c.audioAccess,
       label: 'Audio access',
       mediaName: 'audio',
       selected: 'Selected audio only',
+      checking: c.capabilitiesLoading,
+      failed: c.hasCapabilityError,
+      refresh: c.refreshCapabilities,
     );
     final folders = _folderStatus(c);
 
@@ -192,8 +198,8 @@ class SettingsScreen extends StatelessWidget {
           if (c.hasError) ...[
             const SizedBox(height: AppSpacing.x2),
             ErrorBanner(
-              title: 'Couldn’t refresh device status',
-              message: c.errorMessage ?? 'Try again or view diagnostics.',
+              title: 'Couldn’t verify device status',
+              message: 'Retry the check or review its operation code in Diagnostics.',
               onRetry: c.refreshCapabilities,
             ),
           ],
@@ -390,13 +396,20 @@ class SettingsScreen extends StatelessWidget {
       String? actionLabel, VoidCallback? onAction}) _photoStatus(ScanController c) {
     final state = c.photoAccess;
     if (state == null) {
+      final checking = c.capabilitiesLoading;
       return (
-        title: 'Checking photo access…',
-        meaning: 'Reading the permission state reported by Android.',
+        title: checking
+            ? 'Checking photo access…'
+            : c.hasCapabilityError
+                ? 'Photo access status unverified'
+                : 'Photo access not checked',
+        meaning: checking
+            ? 'Reading the permission state reported by Android.'
+            : 'Current access was not confirmed. Refresh status before relying on it.',
         color: AppColors.neutral,
         icon: Icons.photo_outlined,
-        actionLabel: null,
-        onAction: null,
+        actionLabel: checking ? null : 'Refresh status',
+        onAction: checking ? null : c.refreshCapabilities,
       );
     }
     return switch (state) {
@@ -441,18 +454,27 @@ class SettingsScreen extends StatelessWidget {
     required String label,
     required String mediaName,
     required String selected,
+    required bool checking,
+    required bool failed,
+    required VoidCallback refresh,
   }) {
     final icon = label == 'Video access'
         ? RecoveryCategoryIcons.forCategory(FileCategory.video)
         : RecoveryCategoryIcons.forCategory(FileCategory.audio);
     if (state == null) {
       return (
-        title: 'Checking $mediaName access…',
-        meaning: 'Reading the permission state reported by Android.',
+        title: checking
+            ? 'Checking $mediaName access…'
+            : failed
+                ? '$label status unverified'
+                : '$label not checked',
+        meaning: checking
+            ? 'Reading the permission state reported by Android.'
+            : 'Current access was not confirmed. Refresh status before relying on it.',
         color: AppColors.neutral,
         icon: icon,
-        actionLabel: null,
-        onAction: null,
+        actionLabel: checking ? null : 'Refresh status',
+        onAction: checking ? null : refresh,
       );
     }
     return switch (state) {
@@ -497,6 +519,19 @@ class SettingsScreen extends StatelessWidget {
 
   ({String title, String meaning, Color color, IconData icon,
       String? actionLabel, VoidCallback? onAction}) _folderStatus(ScanController c) {
+    if (!c.capabilitiesFresh || !c.safGrantsFresh) {
+      final checking = c.capabilitiesLoading;
+      return (
+        title: checking ? 'Checking folder access…' : 'Folder access status unverified',
+        meaning: checking
+            ? 'Reading the authorized folder grants from Android.'
+            : 'Current folder access could not be confirmed. Refresh before relying on it.',
+        color: AppColors.neutral,
+        icon: RecoveryIcons.folder,
+        actionLabel: checking ? null : 'Refresh status',
+        onAction: checking ? null : c.refreshCapabilities,
+      );
+    }
     final safStatus = c.capabilities?.safAccess.status;
     final available = c.safGrants.isNotEmpty ||
         safStatus == CapabilityStatus.available ||

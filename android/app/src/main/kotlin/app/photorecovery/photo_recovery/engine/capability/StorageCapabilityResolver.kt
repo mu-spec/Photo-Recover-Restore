@@ -12,6 +12,7 @@ import app.photorecovery.photo_recovery.engine.model.SourceCapability
 import app.photorecovery.photo_recovery.engine.sources.AccessRequirement
 import app.photorecovery.photo_recovery.engine.sources.SourceDescriptor
 import app.photorecovery.photo_recovery.engine.volumes.StorageVolumeProvider
+import app.photorecovery.photo_recovery.engine.bridge.BridgeOperationDiagnostics
 
 /**
  * Builds immutable [CapabilitySnapshot]s from live OS state. Kept separate
@@ -194,12 +195,14 @@ class AndroidStorageCapabilityResolver(
         val audioAccess = permissionManager.currentAudioAccess()
         val volumes = try {
             volumeProvider.listVolumes()
-        } catch (e: Exception) {
+        } catch (error: Exception) {
+            BridgeOperationDiagnostics.failure("getCapabilities", "volume_discovery_failed", error)
             emptyList()
         }
         val safGrantsExist = try {
             safGrantManager.listGrants().isNotEmpty()
-        } catch (e: Exception) {
+        } catch (error: Exception) {
+            BridgeOperationDiagnostics.failure("getCapabilities", "saf_grant_query_failed", error)
             false
         }
         val planes = PlaneAvailability(

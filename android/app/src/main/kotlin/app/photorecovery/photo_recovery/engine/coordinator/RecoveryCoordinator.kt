@@ -490,6 +490,8 @@ class RecoveryCoordinator(
                 copy
             }
             PerformanceMetrics.firstBatch()
+            PerformanceMetrics.increment("candidate_batch_count")
+            PerformanceMetrics.increment("candidate_batch_items", batch.size.toLong())
             val delivered = deliver(
                 CandidateBatchEvent(session.sessionId, batch),
             )
@@ -553,25 +555,42 @@ class RecoveryCoordinator(
                         failureReason = validation.failureReason,
                     )
                 }
+                val classificationStartedNs = System.nanoTime()
                 val classified = classifier.classify(
                     validated,
                     classificationContextProvider(),
+                )
+                PerformanceMetrics.increment("candidate_classification_runs")
+                PerformanceMetrics.recordDurationMs(
+                    "candidate_classification_ms",
+                    System.nanoTime() - classificationStartedNs,
                 )
                 // Phase 6 centralized publication gate: no source claim
                 // reaches the candidate store or customer-facing batches
                 // unless it passes common anti-fake coherence rules.
                 // Rejections are counted precisely (never double-counted
                 // against the sources' own pre-emission lane counters).
-                when (val verdict = PublicationGate.evaluate(classified, gateContext)) {
+                val gateStartedNs = System.nanoTime()
+                val verdict = PublicationGate.evaluate(classified, gateContext)
+                PerformanceMetrics.increment("publication_gate_runs")
+                PerformanceMetrics.recordDurationMs(
+                    "publication_gate_ms", System.nanoTime() - gateStartedNs,
+                )
+                when (verdict) {
                     is PublicationVerdict.Accepted -> {
                         // Phase 7: gate acceptance authorizes the claim;
                         // the reconciler owns identity — proven physical
                         // repeats are suppressed here (never batched,
                         // never counted as emitted), stronger-evidence
                         // rediscoveries update the retained row in place.
-                        val toDeliver = when (
-                            val outcome = reconciler.reconcile(verdict.candidate)
-                        ) {
+                        val reconciliationStartedNs = System.nanoTime()
+                        val reconciliation = reconciler.reconcile(verdict.candidate)
+                        PerformanceMetrics.increment("candidate_reconciliation_runs")
+                        PerformanceMetrics.recordDurationMs(
+                            "candidate_reconciliation_ms",
+                            System.nanoTime() - reconciliationStartedNs,
+                        )
+                        val toDeliver = when (val outcome = reconciliation) {
                             is ReconciliationOutcome.Inserted -> outcome.candidate
                             is ReconciliationOutcome.Updated -> outcome.candidate
                             ReconciliationOutcome.SuppressedDuplicate -> null
@@ -696,20 +715,38 @@ class RecoveryCoordinator(
     }
 
     private suspend fun deliver(event: RecoveryEvent): Boolean {
-        val listener = eventListener ?: return false
-        return try {
-            when (event) {
-                is ScanProgressEvent -> listener.onProgress(event)
-                is CandidateBatchEvent -> listener.onCandidateBatch(event)
-                is SourceFinishedEvent -> listener.onSourceFinished(event)
-                is ScanTerminatedEvent -> listener.onTerminated(event)
+        val startedNs = System.nanoTime()
+        val eventKind = when (event) {
+            is ScanProgressEvent -> "progress"
+            is CandidateBatchEvent -> "candidate_batch"
+            is SourceFinishedEvent -> "source_finished"
+            is ScanTerminatedEvent -> "terminal"
+        }
+        val listener = eventListener
+        val delivered = try {
+            if (listener == null) {
+                false
+            } else {
+                when (event) {
+                    is ScanProgressEvent -> listener.onProgress(event)
+                    is CandidateBatchEvent -> listener.onCandidateBatch(event)
+                    is SourceFinishedEvent -> listener.onSourceFinished(event)
+                    is ScanTerminatedEvent -> listener.onTerminated(event)
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             // A broken listener must never break the scan; count as dropped.
             false
+        } finally {
+            PerformanceMetrics.increment("event_delivery_${eventKind}_runs")
+            PerformanceMetrics.recordDurationMs(
+                "event_delivery_${eventKind}_ms", System.nanoTime() - startedNs,
+            )
         }
+        if (!delivered) PerformanceMetrics.increment("event_delivery_dropped")
+        return delivered
     }
 
     private suspend fun finishSession(

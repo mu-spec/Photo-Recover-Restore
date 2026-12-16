@@ -8,6 +8,7 @@ import app.photorecovery.photo_recovery.engine.RecoveryEngine
 import app.photorecovery.photo_recovery.engine.bridge.RecoveryEventBridge
 import app.photorecovery.photo_recovery.engine.bridge.RecoveryHostApi
 import app.photorecovery.photo_recovery.engine.bridge.RecoveryHostApiImpl
+import app.photorecovery.photo_recovery.engine.bridge.BridgeOperationDiagnostics
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -53,7 +54,9 @@ class MainActivity : FlutterFragmentActivity() {
         val activeEngine = engine ?: RecoveryEngine.create(applicationContext) { this }
             .also { engine = it }
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        RecoveryHostApi.setUp(messenger, RecoveryHostApiImpl(activeEngine))
+        BridgeOperationDiagnostics.measure("registerPigeonHostApi") {
+            RecoveryHostApi.setUp(messenger, RecoveryHostApiImpl(activeEngine))
+        }
         MethodChannel(messenger, APP_INFO_CHANNEL).setMethodCallHandler { call, result ->
             if (call.method != "getAppVersion") {
                 result.notImplemented()

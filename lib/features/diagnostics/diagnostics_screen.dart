@@ -135,9 +135,11 @@ class DiagnosticsScreen extends StatelessWidget {
                   onPressed: c.requestSafAccess,
                 ),
                 SecondaryButton(
-                  label: 'Refresh volumes',
+                  label: c.volumesLoading ? 'Checking volumes…' : 'Refresh volumes',
                   icon: Icons.storage_outlined,
-                  onPressed: c.refreshVolumes,
+                  busy: c.volumesLoading,
+                  busyLabel: 'Checking…',
+                  onPressed: c.volumesLoading ? null : c.refreshVolumes,
                 ),
               ],
             ),

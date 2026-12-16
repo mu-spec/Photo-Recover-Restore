@@ -10,6 +10,7 @@ import app.photorecovery.photo_recovery.engine.model.VolumeState
 import app.photorecovery.photo_recovery.engine.validation.CandidateContentValidator
 import app.photorecovery.photo_recovery.engine.validation.ContentValidator
 import app.photorecovery.photo_recovery.engine.validation.ClassificationContext
+import app.photorecovery.photo_recovery.engine.coordinator.PerformanceMetrics
 import java.io.File
 
 /**
@@ -406,7 +407,35 @@ class SharedActiveMediaIndex(
     private var cachedContext: ClassificationContext? = null
 
     fun get(category: FileCategory = FileCategory.PHOTO): ActiveMediaIndex =
-        cache.computeIfAbsent(category) { provider(it) }
+        cache.computeIfAbsent(category) { requestedCategory ->
+            val started = System.nanoTime()
+            PerformanceMetrics.increment("active_index_builds_${requestedCategory.name.lowercase()}")
+            try {
+                provider(requestedCategory).also { index ->
+                    PerformanceMetrics.recordDurationMs(
+                        "active_index_build_${requestedCategory.name.lowercase()}_ms",
+                        System.nanoTime() - started,
+                    )
+                    PerformanceMetrics.recordMaximum(
+                        "active_index_rows_${requestedCategory.name.lowercase()}",
+                        index.rowCount.toLong(),
+                    )
+                    PerformanceMetrics.increment(
+                        "active_index_truncated_${requestedCategory.name.lowercase()}",
+                        if (index.truncated) 1L else 0L,
+                    )
+                }
+            } catch (error: Throwable) {
+                PerformanceMetrics.recordDurationMs(
+                    "active_index_build_${requestedCategory.name.lowercase()}_ms",
+                    System.nanoTime() - started,
+                )
+                PerformanceMetrics.increment(
+                    "active_index_build_failures_${requestedCategory.name.lowercase()}",
+                )
+                throw error
+            }
+        }
 
     fun invalidate() {
         synchronized(this) {

@@ -21,6 +21,7 @@ import 'package:photo_recovery/domain/recovery_models.dart' as domain;
 import 'package:photo_recovery/features/diagnostics/diagnostics_screen.dart';
 import 'package:photo_recovery/features/recovery/recovery_screen.dart';
 import 'package:photo_recovery/features/settings/settings_screen.dart';
+import 'package:photo_recovery/main.dart' show PhotoRecoveryApp;
 import 'package:photo_recovery/state/scan_controller.dart';
 import 'package:photo_recovery/theme/app_theme.dart';
 
@@ -46,6 +47,7 @@ class _FakeHost implements RecoveryHost {
   domain.SafRequestOutcome safRequestResult =
       const domain.SafRequestOutcome(granted: false);
   int safRequestCount = 0;
+  final List<List<domain.ScanScope>> requestedScopeCalls = [];
   List<domain.SafGrant> safGrantsResult = const [];
   domain.RestoreReport restoreReportResult = const domain.RestoreReport(
     restoredCount: 0,
@@ -76,11 +78,13 @@ class _FakeHost implements RecoveryHost {
   @override
   Future<domain.PermissionResult> requestMediaAccess(
     List<domain.ScanScope> scopes,
-  ) async =>
-      const domain.PermissionResult(
-        photoAccess: domain.PhotoAccessState.fullAccess,
-        fullAccessGranted: true,
-      );
+  ) async {
+    requestedScopeCalls.add(List<domain.ScanScope>.unmodifiable(scopes));
+    return const domain.PermissionResult(
+      photoAccess: domain.PhotoAccessState.fullAccess,
+      fullAccessGranted: true,
+    );
+  }
 
   @override
   Future<bool> playAudio(String sessionId, String candidateId) async => true;
@@ -1166,6 +1170,65 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  // -- real application-root navigation and bridge entry points -------------
+  testWidgets(
+    'application root opens Settings and Diagnostics and returns with back navigation',
+    (tester) async {
+      _setView(tester, const Size(390, 844));
+      final host = _FakeHost();
+      await tester.pumpWidget(PhotoRecoveryApp(host: host));
+      await tester.pumpAndSettle();
+
+      expect(find.text('All File Recovery'), findsOneWidget);
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsOneWidget);
+
+      await _scrollToText(tester, 'Engineering diagnostics');
+      await tester.tap(find.text('Engineering diagnostics'));
+      await tester.pumpAndSettle();
+      expect(find.text('Engineering Diagnostics'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsOneWidget);
+
+      await _scrollToText(tester, 'Grant folder access');
+      await tester.tap(find.text('Grant folder access'));
+      await tester.pumpAndSettle();
+      expect(host.safRequestCount, 1);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('All File Recovery'), findsOneWidget);
+
+      await _scrollToText(tester, 'Allow video access');
+      await tester.tap(find.text('Allow video access'));
+      await tester.pumpAndSettle();
+      expect(host.requestedScopeCalls.last, <domain.ScanScope>[domain.ScanScope.video]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'application root ends a stalled access check in an explicit unverified state',
+    (tester) async {
+      _setView(tester, const Size(320, 780));
+      final host = _FakeHost()
+        ..capabilitiesCompleter = Completer<domain.CapabilitySnapshot>();
+      await tester.pumpWidget(PhotoRecoveryApp(host: host));
+      await tester.pump();
+      expect(find.text('Checking photo access…'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(find.text('Checking photo access…'), findsNothing);
+      expect(find.text('Photo access status unverified'), findsOneWidget);
+      expect(find.text('Couldn’t verify current access'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   // -- settings destination (advanced controls moved off Home) ------------------
   testWidgets('home settings gear invokes the settings callback', (
     tester,

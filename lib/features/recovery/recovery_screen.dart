@@ -101,13 +101,11 @@ class RecoveryScreen extends StatelessWidget {
                         const SizedBox(height: AppSpacing.blockGap),
                         if (c.hasError) ...[
                           ErrorBanner(
-                            title: 'Couldn’t refresh device status',
-                            message:
-                                'The recovery engine didn’t respond as expected. '
-                                'Try again, or check Settings for diagnostics.',
+                            title: 'Couldn’t verify current access',
+                            message: 'Retry the status check in Settings.',
                             onRetry: c.refreshCapabilities,
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 12),
                         ],
                         _scanSection(context, c),
                         if (c.phase == ScanPhase.terminated &&
@@ -187,10 +185,17 @@ class RecoveryScreen extends StatelessWidget {
 
   Widget _accessSection(ScanController c) {
     final loaded = c.capabilities != null;
-    final photo = _accessPresentation(c.photoAccess, loaded);
+    final photo = _accessPresentation(
+      c.photoAccess,
+      loaded,
+      checking: c.capabilitiesLoading,
+      failed: c.hasCapabilityError,
+    );
     final video = _mediaAccessPresentation(
       c.videoAccess,
       loaded,
+      checking: c.capabilitiesLoading,
+      failed: c.hasCapabilityError,
       checkingTitle: 'Checking video access…',
       deniedTitle: 'Video access denied',
       deniedMeaning: 'Recovery can’t search videos until access is allowed.',
@@ -209,6 +214,8 @@ class RecoveryScreen extends StatelessWidget {
     final audio = _mediaAccessPresentation(
       c.audioAccess,
       loaded,
+      checking: c.capabilitiesLoading,
+      failed: c.hasCapabilityError,
       checkingTitle: 'Checking audio access…',
       deniedTitle: 'Audio access denied',
       deniedMeaning: 'Recovery can’t search audio until access is allowed.',
@@ -302,6 +309,8 @@ class RecoveryScreen extends StatelessWidget {
       _mediaAccessPresentation(
     MediaAccessState? state,
     bool loaded, {
+    required bool checking,
+    required bool failed,
     required String checkingTitle,
     required String deniedTitle,
     required String deniedMeaning,
@@ -316,8 +325,14 @@ class RecoveryScreen extends StatelessWidget {
   }) {
     if (!loaded || state == null) {
       return (
-        title: checkingTitle,
-        meaning: 'Reading the permissions granted to this app.',
+        title: checking
+            ? checkingTitle
+            : failed
+                ? 'Access status unverified'
+                : 'Access not checked',
+        meaning: checking
+            ? 'Reading the permissions granted to this app.'
+            : 'Android did not confirm the current permission state.',
         color: AppColors.neutral,
         icon: Icons.shield_outlined,
       );
@@ -414,10 +429,16 @@ class RecoveryScreen extends StatelessWidget {
         const SizedBox(height: AppSpacing.tightGap),
         LayoutBuilder(
           builder: (context, constraints) {
-            final columns = constraints.maxWidth >= AppLayout.tablet ? 3 : 2;
+            final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+            final columns = constraints.maxWidth >= AppLayout.tablet && textScale <= 1.25
+                ? 3
+                : constraints.maxWidth >= 380 && textScale <= 1.25
+                    ? 2
+                    : 1;
             final gap = AppSpacing.x2;
             final tileWidth =
                 (constraints.maxWidth - gap * (columns - 1)) / columns;
+            final tileHeight = (88.0 * textScale).clamp(88.0, 190.0).toDouble();
             return Wrap(
               spacing: gap,
               runSpacing: gap,
@@ -425,6 +446,7 @@ class RecoveryScreen extends StatelessWidget {
                 for (final (label, scope, category) in categories)
                   SizedBox(
                     width: tileWidth,
+                    height: tileHeight,
                     child: _categoryEntry(
                       context,
                       c,
@@ -604,7 +626,12 @@ class RecoveryScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(label, style: AppText.bodySmall),
+                          Text(
+                            label,
+                            style: AppText.bodySmall,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           const SizedBox(height: AppSpacing.microGap),
                           Text(
                             _categoryAccessHint(c, category),
@@ -632,7 +659,10 @@ class RecoveryScreen extends StatelessWidget {
 
   String _categoryAccessHint(ScanController c, FileCategory category) {
     final caps = c.capabilities;
-    if (caps == null) return 'Checking access';
+    if (caps == null) {
+      if (c.capabilitiesLoading) return 'Checking access';
+      return c.hasCapabilityError ? 'Status unverified' : 'Access not checked';
+    }
     if (category == FileCategory.photo) {
       return switch (c.photoAccess) {
         PhotoAccessState.fullAccess || PhotoAccessState.legacyFullAccess => 'Accessible library',
@@ -2462,11 +2492,22 @@ class RecoveryScreen extends StatelessWidget {
   }
 
   ({String title, String meaning, Color color, IconData icon})
-      _accessPresentation(PhotoAccessState? state, bool loaded) {
+      _accessPresentation(
+    PhotoAccessState? state,
+    bool loaded, {
+    required bool checking,
+    required bool failed,
+  }) {
     if (!loaded || state == null) {
       return (
-        title: 'Checking photo access…',
-        meaning: 'Reading the permissions granted to this app.',
+        title: checking
+            ? 'Checking photo access…'
+            : failed
+                ? 'Photo access status unverified'
+                : 'Photo access not checked',
+        meaning: checking
+            ? 'Reading the permissions granted to this app.'
+            : 'Android did not confirm the current permission state.',
         color: AppColors.neutral,
         icon: Icons.shield_outlined,
       );
@@ -2513,6 +2554,17 @@ class RecoveryScreen extends StatelessWidget {
 
   ({String title, String meaning, Color color, IconData icon})
       _documentAccessPresentation(ScanController c) {
+    if (!c.capabilitiesFresh || !c.safGrantsFresh) {
+      final checking = c.capabilitiesLoading;
+      return (
+        title: 'Documents & archives',
+        meaning: checking
+            ? 'Checking authorized folder access…'
+            : 'Folder access status could not be confirmed. Refresh device status in Settings.',
+        color: AppColors.neutral,
+        icon: Icons.description_outlined,
+      );
+    }
     final safReady = c.safGrants.isNotEmpty ||
         c.capabilities?.safAccess.status == CapabilityStatus.available ||
         c.capabilities?.safAccess.status == CapabilityStatus.limited;

@@ -1,0 +1,99 @@
+# Phase 15B runtime-correction report
+
+## Status and verification boundary
+
+This is a source correction, not a device-verified runtime fix. The owner-provided Settings/navigation exception and OPPO CPH2083 / Android 9 observations were not accompanied by a complete native/runtime log in the workspace. No Flutter tests, analysis, Kotlin compilation, Gradle/APK build, or emulator run was performed in Arena, as instructed. The earlier owner-reported baseline of 229 passing Flutter tests and the completed Round 1 native-compilation corrections were not removed or modified intentionally. Added tests are unexecuted. Physical-device verification remains required.
+
+## Source findings and root-cause assessment
+
+### Settings/diagnostics navigation
+
+The pre-correction `_PhotoRecoveryAppState` called `Navigator.of(context)` from the State's `context` to push Settings and Diagnostics. That context belongs to the widget above `MaterialApp`; it is not a descendant of the `MaterialApp`-owned Navigator. This is a source-confirmed invalid Navigator lookup and is the strongest direct explanation for the reported navigation exception. Navigation now uses an app-owned `GlobalKey<NavigatorState>` and reports `root_navigator_unavailable` instead of silently attempting a lookup. An app-root test exercises Settings, Diagnostics, back navigation, folder-grant entry, and category-scoped permission entry, but was not run; the source diagnosis has not been confirmed on the owner's device.
+
+### Flutter-to-Kotlin status transport
+
+Before this correction, Pigeon host methods for capabilities, storage-volume discovery, and SAF-grant enumeration were synchronous Kotlin handlers. The capability snapshot performs permission and storage-volume work; those handlers could therefore execute work on the platform callback/UI thread. The Pigeon schema now marks those reads asynchronous, the Kotlin API uses suspend methods and asynchronous Pigeon handlers, and the bridge moves the actual reads to `Dispatchers.IO`. This removes the identified synchronous-main-thread path, but does not prove it caused any specific reported bridge exception or stall.
+
+Some storage/capability layers previously converted exceptions to empty values without a durable explanation. Volume enumeration now records bounded operation/error-code/exception-type diagnostics at failure boundaries. A SAF persisted-grant security failure is no longer represented as a successful empty grant list; it propagates through the bridge so Flutter can keep the grant state unverified. Capability and grant freshness are separate from cached values; failed/expired reads are not presented as granted.
+
+The exact runtime communication root cause remains unconfirmed because a complete runtime log was unavailable. The Pigeon Kotlin generated counterpart was synchronized manually with the async schema because `dart` is not installed in this Arena environment; run the pinned Pigeon generator and review the generated diff in the owner's development environment before release.
+
+## Bounded terminal-state handling
+
+- Native capability, SAF-grant, and volume reads run via the async bridge path; Dart service limits are 8 seconds, 6 seconds, and 8 seconds respectively. The controller has outer 10/8/10-second bounds as a second guard.
+- Permission-result and SAF-picker waits have 120-second native bounds and 125-second Dart bounds. SAF cancellation removes its pending continuation. Permission timeout has the explicit native code `permission_result_timeout`; SAF timeout returns `picker_timeout`.
+- The controller marks capability/grant snapshots fresh only after their corresponding reads complete. On failure/timeout, Recovery and Settings show an unverified state and provide a refresh path; unknown is not treated as granted. Volume refresh has a busy state and always clears it in `finally`.
+- Dart and Kotlin bridge operation logs are content-free and rate-limited (up to four entries per operation per minute; operation-key maps capped at 48). Logged fields are operation, duration, outcome, stable failure code, exception type, and suppressed-log count; paths, URIs, permission values, and exception messages are excluded.
+
+## Scan and candidate evidence
+
+Added measured counters/durations at active MediaStore index build, file-walk content validation, active-media hash comparison, candidate classification, publication gate, reconciliation, candidate batches, and Flutter event delivery. These are diagnostics for a real-device run, not performance results. They do not establish the 10–15-second target or identify the reported approximately 1,999 candidates.
+
+Source inspection confirms the existing MediaStore trash source rejects rows not independently marked trashed before content validation. The file-walk path checks active paths and bounded same-size hash matches; thumbnail-to-active ties use name plus dimensions. These safeguards were not relaxed. Preview requests are cached/coalesced in `ScanController`. No candidate attribution or scan-duration result can be claimed without the device's diagnostics and a representative dataset. Existing gallery/cache/thumbnail classification should be checked against the owner-reported dataset after device verification.
+
+## Android/API and UI scope
+
+No permission declarations or target/minimum SDK configuration were changed. The project remains configured for Android API 24 minimum and its existing API 36 target; API 24–28 volume behavior was source-reviewed but not run on an Android 9 device. No API 29–36 device verification was performed.
+
+Recovery category cards now fall back to one column at narrow widths or larger text scales, card height grows with text scale, and long labels wrap within a bounded two-line label. Error banners use less padding and bound visible message lines. Access status no longer stays in “checking” after a failed request. This is a narrow correction, not a redesign. Accessibility and physical layout behavior remain unverified.
+
+## Added regression coverage (not executed)
+
+`test/ui/app_screens_test.dart` adds app-root navigation and back-navigation coverage, SAF/media-access bridge-entry tracking, and a stalled capability-read case that expects an explicit unverified terminal state. Existing tests were not removed or weakened. Because Arena test execution is prohibited, neither these tests nor the previously reported 229-test baseline were rerun here.
+
+## Changed source files
+
+- `lib/main.dart`
+- `lib/bridge/recovery_service.dart`
+- `lib/state/scan_controller.dart`
+- `lib/features/recovery/recovery_screen.dart`
+- `lib/features/settings/settings_screen.dart`
+- `lib/features/diagnostics/diagnostics_screen.dart`
+- `lib/components/app_components.dart`
+- `test/ui/app_screens_test.dart`
+- `pigeons/recovery_api.dart`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/MainActivity.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/bridge/RecoveryApi.g.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/bridge/RecoveryBridge.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/bridge/BridgeOperationDiagnostics.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/capability/SafManager.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/capability/StorageCapabilityResolver.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/coordinator/RecoveryCoordinator.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/sources/ActiveMediaIndex.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/sources/FileWalkEngine.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/volumes/StorageVolumeProvider.kt`
+
+## Finalization audit update
+
+### Native Fix Round 2 status
+
+Native Fix Round 2 has **not** been implemented. The checked-in history contains the production/native-compilation correction at Round 1 (`67398d5c7ee2cc12bbd510143e3286ef30ee64fa`) but no subsequent commit fixing the separately mentioned native unit-test compilation errors across ten files. The available `uploads/` directory contains a Flutter test output file and a screenshot, not the native compiler output or the ten-file error list. I did not invent fixes. The Round 2 test compile errors therefore remain unresolved/unverified and require the owner to provide the exact compiler output or apply/run the relevant compilation on the PC; Arena execution remains prohibited.
+
+### Pigeon source/generated-code audit
+
+The schema's three newly asynchronous host reads (`getCapabilities`, `getStorageVolumes`, `getSafGrants`) map to Kotlin `suspend` interface methods. Their handlers use the same `CoroutineScope(Dispatchers.Main).launch`/`try`/`reply` shape already used by neighboring asynchronous Pigeon handlers. The channel names and suffix handling are unchanged; the reply success envelope remains `listOf(value)`, and failures still use `RecoveryApiPigeonUtils.wrapError`. These DTOs and their codec/serialization cases were not changed. The Dart generated host methods were already `Future`-returning and retain their existing channel names, codecs, and error extraction. This is a source comparison only: regeneration could not be run because Dart is unavailable here, so the exact generator diff remains to be checked on the PC.
+
+Windows regeneration command (run in PowerShell from the repository root; `pubspec.yaml` pins Pigeon 30.0.5 and `pubspec.lock` locks that exact version):
+
+```powershell
+Set-Location 'C:\path\to\Photo-Recover-Restore'
+flutter pub get --enforce-lockfile
+dart run pigeon --input .\pigeons\recovery_api.dart
+```
+
+Configured outputs are `lib/bridge/recovery_api.g.dart` and `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/bridge/RecoveryApi.g.kt`. Review the generated diff and do not hand-edit those generated files afterward.
+
+### Performance claim boundary and source review
+
+The added scan-stage counters/timers are **diagnostic instrumentation only**. The `Dispatchers.IO` change moves capability/volume/SAF reads off the platform UI dispatcher and addresses main-thread blocking risk, but it is not a measured scan-speed improvement. No scan-validation algorithm was accelerated, no eligible files were skipped, and no scan duration or ~1,999-candidate outcome is claimed. Source-level review covered constructor/callback use, lifecycle refresh and disposal guards, model-copy constructor fields, Pigeon method shape, and performance instrumentation call sites. This does not replace Dart/Kotlin compiler checks. No permission declarations, restore authorization/integrity logic, candidate publication gates, duplicate handling, or source-isolation safeguards were loosened.
+
+The final source-only audit also added finite controller-level bounds to permission request calls, latest-request guards to volume refresh, and preserves a failed post-action status read rather than overwriting that access-verification failure with an earlier request error. Diagnostic key-count limiting now enforces the 48-key bound exactly.
+
+## Remaining work before calling Phase 15B complete
+
+1. Regenerate and review both Pigeon outputs using the pinned generator in a Dart-enabled environment.
+2. Run the added/app-root and complete Flutter tests, Kotlin compilation, and required API matrix checks outside Arena, respecting the owner's verification policy.
+3. Install on the physical OPPO CPH2083 / Android 9 device; capture the new bounded diagnostics and establish any remaining transport/permission/volume failure cause.
+4. Verify Settings/Diagnostics/folder grant/back navigation, lifecycle refresh, volume discovery and SAF behavior; repeat on representative API 24–28 and newer devices.
+5. Measure representative full scans against 10–15 seconds, inspect actual source/outcome counts for the ~1,999 photo candidates, and verify ordinary gallery media vs verified-deleted, surviving-copy, cache, and thumbnail labeling.
+6. Recheck narrow-width and large-text accessibility on devices. Do not claim runtime success before these checks.

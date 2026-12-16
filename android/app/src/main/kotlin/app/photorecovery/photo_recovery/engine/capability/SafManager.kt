@@ -59,16 +59,13 @@ class AndroidSafGrantManager(
         this.launcher = launcher
     }
 
-    override fun listGrants(): List<SafGrant> = try {
+    override fun listGrants(): List<SafGrant> =
         appContext.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission }
             .map { permission ->
                 val uri = permission.uri
                 SafGrant(treeUri = uri.toString(), volumeId = volumeIdForTreeUri(uri))
             }
-    } catch (e: SecurityException) {
-        emptyList()
-    }
 
     override suspend fun requestTreeAccess(): SafRequestOutcome {
         val currentLauncher = launcher ?: return SafRequestOutcome(

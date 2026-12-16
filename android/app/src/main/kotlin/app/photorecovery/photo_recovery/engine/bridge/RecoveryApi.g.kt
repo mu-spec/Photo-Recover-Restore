@@ -3129,7 +3129,7 @@ private open class RecoveryApiPigeonCodec : StandardMessageCodec() {
  * Generated interface from Pigeon that represents a handler of messages from Flutter.
  */
 interface RecoveryHostApi {
-  fun getCapabilities(): CapabilitySnapshotDto
+  suspend fun getCapabilities(): CapabilitySnapshotDto
   /**
    * Version-aware runtime permission request (in-context). Suspends until the
    * user answers the system dialog, then returns the recomputed state.
@@ -3172,13 +3172,13 @@ interface RecoveryHostApi {
    * owned outputs are cleaned up by the coordinator.
    */
   fun cancelRestoration()
-  fun getStorageVolumes(): List<VolumeInfoDto>
+  suspend fun getStorageVolumes(): List<VolumeInfoDto>
   /**
    * Launches the system SAF tree picker. Suspends until the user picks a
    * folder or cancels. Baseline build has no other SAF entry point.
    */
   suspend fun requestSafTreeAccess(): SafRequestResultDto
-  fun getSafGrants(): List<SafGrantDto>
+  suspend fun getSafGrants(): List<SafGrantDto>
   /**
    * Starts a scan and returns its unique session id immediately. Returns an
    * error (code `scan_already_running`) when a scan is already active.
@@ -3227,12 +3227,14 @@ interface RecoveryHostApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.photo_recovery.RecoveryHostApi.getCapabilities$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.getCapabilities())
-            } catch (exception: Throwable) {
-              RecoveryApiPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.getCapabilities())
+              } catch (exception: Throwable) {
+                RecoveryApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
@@ -3368,12 +3370,14 @@ interface RecoveryHostApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.photo_recovery.RecoveryHostApi.getStorageVolumes$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.getStorageVolumes())
-            } catch (exception: Throwable) {
-              RecoveryApiPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.getStorageVolumes())
+              } catch (exception: Throwable) {
+                RecoveryApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
@@ -3400,12 +3404,14 @@ interface RecoveryHostApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.photo_recovery.RecoveryHostApi.getSafGrants$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.getSafGrants())
-            } catch (exception: Throwable) {
-              RecoveryApiPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.getSafGrants())
+              } catch (exception: Throwable) {
+                RecoveryApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

@@ -49,19 +49,28 @@ class RecoveryHostApiImpl(
     private val engine: RecoveryEngine,
 ) : RecoveryHostApi {
 
-    override fun getCapabilities(): CapabilitySnapshotDto =
-        engine.capabilityResolver.snapshot().toDto()
+    override suspend fun getCapabilities(): CapabilitySnapshotDto =
+        BridgeOperationDiagnostics.measureSuspend("getCapabilities") {
+            withContext(Dispatchers.IO) {
+                engine.capabilityResolver.snapshot().toDto()
+            }
+        }
 
-    override suspend fun requestPhotoAccess(): PermissionResultDto {
-        val states = engine.permissionManager.requestCategoryAccess(
-            setOf(FileCategory.PHOTO),
-        )
-        return permissionResultDto(states)
-    }
+    override suspend fun requestPhotoAccess(): PermissionResultDto =
+        BridgeOperationDiagnostics.measureSuspend("requestPhotoAccess") {
+            val states = kotlinx.coroutines.withTimeoutOrNull(PERMISSION_RESULT_TIMEOUT_MS) {
+                engine.permissionManager.requestCategoryAccess(setOf(FileCategory.PHOTO))
+            } ?: throw FlutterError(
+                CODE_PERMISSION_RESULT_TIMEOUT,
+                "Timed out waiting for the Android permission result",
+                null,
+            )
+            permissionResultDto(states)
+        }
 
     override suspend fun requestMediaAccess(
         scopes: List<ScanScope>,
-    ): PermissionResultDto {
+    ): PermissionResultDto = BridgeOperationDiagnostics.measureSuspend("requestMediaAccess") {
         // Category-scoped request (Phase 4A): each media plane is asked
         // independently; DOCUMENT/OTHER scopes need no runtime permission
         // and contribute none. ALL asks for every media plane in one
@@ -82,8 +91,14 @@ class RecoveryHostApiImpl(
                 ScanScope.DOCUMENT, ScanScope.OTHER -> emptyList()
             }
         }.toSet()
-        val states = engine.permissionManager.requestCategoryAccess(categories)
-        return permissionResultDto(states)
+        val states = kotlinx.coroutines.withTimeoutOrNull(PERMISSION_RESULT_TIMEOUT_MS) {
+            engine.permissionManager.requestCategoryAccess(categories)
+        } ?: throw FlutterError(
+            CODE_PERMISSION_RESULT_TIMEOUT,
+            "Timed out waiting for the Android permission result",
+            null,
+        )
+        permissionResultDto(states)
     }
 
     override suspend fun playAudio(
@@ -200,20 +215,34 @@ class RecoveryHostApiImpl(
             fullAccessGranted = PhotoAccessDecider.hasFullAccess(states.photo),
         )
 
-    override fun getStorageVolumes(): List<VolumeInfoDto> =
-        engine.volumeProvider.listVolumes().map { it.toDto() }
+    override suspend fun getStorageVolumes(): List<VolumeInfoDto> =
+        BridgeOperationDiagnostics.measureSuspend("getStorageVolumes") {
+            withContext(Dispatchers.IO) {
+                engine.volumeProvider.listVolumes().map { it.toDto() }
+            }
+        }
 
-    override suspend fun requestSafTreeAccess(): SafRequestResultDto {
-        val outcome: SafRequestOutcome = engine.safGrantManager.requestTreeAccess()
-        return SafRequestResultDto(
-            granted = outcome.granted,
-            grant = outcome.grant?.toDto(),
-            reasonCode = outcome.reasonCode,
-        )
-    }
+    override suspend fun requestSafTreeAccess(): SafRequestResultDto =
+        BridgeOperationDiagnostics.measureSuspend("requestSafTreeAccess") {
+            val outcome: SafRequestOutcome = kotlinx.coroutines.withTimeoutOrNull(
+                SAF_PICKER_TIMEOUT_MS,
+            ) { engine.safGrantManager.requestTreeAccess() } ?: SafRequestOutcome(
+                granted = false,
+                reasonCode = "picker_timeout",
+            )
+            SafRequestResultDto(
+                granted = outcome.granted,
+                grant = outcome.grant?.toDto(),
+                reasonCode = outcome.reasonCode,
+            )
+        }
 
-    override fun getSafGrants(): List<SafGrantDto> =
-        engine.safGrantManager.listGrants().map { it.toDto() }
+    override suspend fun getSafGrants(): List<SafGrantDto> =
+        BridgeOperationDiagnostics.measureSuspend("getSafGrants") {
+            withContext(Dispatchers.IO) {
+                engine.safGrantManager.listGrants().map { it.toDto() }
+            }
+        }
 
     override fun startScan(request: ScanRequestDto): String {
         if (request.contractVersion != RECOVERY_CONTRACT_VERSION_DTO) {
@@ -427,6 +456,9 @@ class RecoveryHostApiImpl(
         const val CODE_SCAN_ALREADY_RUNNING = "scan_already_running"
         const val CODE_SESSION_NOT_FOUND = "session_not_found"
         const val CODE_RESTORE_JOURNAL_UNAVAILABLE = "restore_journal_unavailable"
+        const val CODE_PERMISSION_RESULT_TIMEOUT = "permission_result_timeout"
+        private const val PERMISSION_RESULT_TIMEOUT_MS = 120_000L
+        private const val SAF_PICKER_TIMEOUT_MS = 120_000L
         // RestoreTransactionJournal itself is bounded to 1000 records.
         private const val MAX_RESTORE_REVIEWS = 1000
 

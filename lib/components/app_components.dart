@@ -1058,7 +1058,7 @@ class ErrorBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.x3),
+      padding: const EdgeInsets.all(AppSpacing.x2),
       decoration: BoxDecoration(
         color: AppColors.error.withValues(alpha: AppOpacity.tint),
         borderRadius: AppRadius.mediumBorder,
@@ -1083,7 +1083,12 @@ class ErrorBanner extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.microGap),
-                Text(message, style: AppText.secondary),
+                Text(
+                  message,
+                  style: AppText.secondary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 if (onRetry != null)
                   Align(
                     alignment: Alignment.centerLeft,

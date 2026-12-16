@@ -25,6 +25,7 @@ import app.photorecovery.photo_recovery.engine.model.SourceScanStatus
 import app.photorecovery.photo_recovery.engine.model.StorageVolumeInfo
 import app.photorecovery.photo_recovery.engine.model.ValidationStatus
 import app.photorecovery.photo_recovery.engine.model.toFileFormat
+import app.photorecovery.photo_recovery.engine.coordinator.PerformanceMetrics
 import app.photorecovery.photo_recovery.engine.validation.AndroidDecodeProber
 import app.photorecovery.photo_recovery.engine.validation.CandidateContentValidator
 import app.photorecovery.photo_recovery.engine.validation.ContentOpener
@@ -313,7 +314,9 @@ class WalkFileProcessor(
         var validatedSize = 0L
         var pageCount: Int? = null
         var validatedEncrypted = false
-        when (category) {
+        val contentValidationStartedNs = System.nanoTime()
+        try {
+            when (category) {
             FileCategory.PHOTO -> {
                 val validation = try {
                     val validator = if (item.locatorKind == LocatorKind.FILE_PATH) {
@@ -471,6 +474,13 @@ class WalkFileProcessor(
                 counters.invalidOrInaccessible++
                 return
             }
+            }
+        } finally {
+            PerformanceMetrics.increment("walk_content_validation_runs")
+            PerformanceMetrics.recordDurationMs(
+                "walk_content_validation_ms",
+                System.nanoTime() - contentValidationStartedNs,
+            )
         }
         val longestEdge = if (width != null && height != null) maxOf(width, height) else 0
 
@@ -511,24 +521,33 @@ class WalkFileProcessor(
                     } else {
                         val toExamine = minOf(bucket.size, budgets.maxActiveRowsPerCandidate)
                         counters.activeHashChecks += toExamine
-                        hashMatchesActive = if (category == FileCategory.PHOTO) {
-                            index.hasActiveHashMatch(
-                                sizeBytes = validatedSize,
-                                sha256 = sha,
-                                validator = uriValidator,
-                                maxRowsToHash = toExamine,
-                            )
-                        } else {
-                            val categoryValidator = if (category == FileCategory.VIDEO) {
-                                videoValidator
+                        val activeComparisonStartedNs = System.nanoTime()
+                        try {
+                            hashMatchesActive = if (category == FileCategory.PHOTO) {
+                                index.hasActiveHashMatch(
+                                    sizeBytes = validatedSize,
+                                    sha256 = sha,
+                                    validator = uriValidator,
+                                    maxRowsToHash = toExamine,
+                                )
                             } else {
-                                audioValidator
+                                val categoryValidator = if (category == FileCategory.VIDEO) {
+                                    videoValidator
+                                } else {
+                                    audioValidator
+                                }
+                                categoryValidator != null && index.hasActiveHashMatchGeneric(
+                                    sizeBytes = validatedSize,
+                                    sha256 = sha,
+                                    validator = categoryValidator,
+                                    maxRowsToHash = toExamine,
+                                )
                             }
-                            categoryValidator != null && index.hasActiveHashMatchGeneric(
-                                sizeBytes = validatedSize,
-                                sha256 = sha,
-                                validator = categoryValidator,
-                                maxRowsToHash = toExamine,
+                        } finally {
+                            PerformanceMetrics.increment("active_media_hash_comparisons")
+                            PerformanceMetrics.recordDurationMs(
+                                "active_media_hash_comparison_ms",
+                                System.nanoTime() - activeComparisonStartedNs,
                             )
                         }
                     }

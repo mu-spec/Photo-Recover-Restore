@@ -76,8 +76,11 @@
 //    opaque authorised references used only for preview/restore in later phases.
 import 'package:pigeon/pigeon.dart';
 
-/// Regeneration (from the project root, after `flutter pub get`):
+/// Regeneration (from the repository root; pubspec pins Pigeon 30.0.5):
+///   flutter pub get --enforce-lockfile
 ///   dart run pigeon --input pigeons/recovery_api.dart
+/// Outputs: lib/bridge/recovery_api.g.dart and
+///   android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/bridge/RecoveryApi.g.kt
 @ConfigurePigeon(
   PigeonOptions(
     dartOut: 'lib/bridge/recovery_api.g.dart',
@@ -850,10 +853,12 @@ class UnresolvedRestoreDto {
 // APIs
 // ---------------------------------------------------------------------------
 
-/// Commands implemented in Kotlin, called from Dart. All work happens off the
-/// main thread; synchronous signatures return immediately with DTOs/state.
+/// Commands implemented in Kotlin, called from Dart. Potentially blocking
+/// device-status reads are asynchronous and run on the native IO dispatcher;
+/// synchronous signatures are limited to immediate state/command operations.
 @HostApi()
 abstract class RecoveryHostApi {
+  @async
   CapabilitySnapshotDto getCapabilities();
 
   /// Version-aware runtime permission request (in-context). Suspends until the
@@ -898,6 +903,7 @@ abstract class RecoveryHostApi {
   /// owned outputs are cleaned up by the coordinator.
   void cancelRestoration();
 
+  @async
   List<VolumeInfoDto> getStorageVolumes();
 
   /// Launches the system SAF tree picker. Suspends until the user picks a
@@ -905,6 +911,7 @@ abstract class RecoveryHostApi {
   @async
   SafRequestResultDto requestSafTreeAccess();
 
+  @async
   List<SafGrantDto> getSafGrants();
 
   /// Starts a scan and returns its unique session id immediately. Returns an

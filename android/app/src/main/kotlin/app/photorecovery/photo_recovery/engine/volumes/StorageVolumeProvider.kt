@@ -6,6 +6,7 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import app.photorecovery.photo_recovery.engine.capability.SafGrantManager
+import app.photorecovery.photo_recovery.engine.bridge.BridgeOperationDiagnostics
 import app.photorecovery.photo_recovery.engine.model.PhotoAccessState
 import app.photorecovery.photo_recovery.engine.model.StorageVolumeInfo
 import app.photorecovery.photo_recovery.engine.model.VolumeState
@@ -217,15 +218,26 @@ class AndroidStorageVolumeProvider(
 
     override fun listVolumes(): List<StorageVolumeInfo> {
         val storageManager = appContext.getSystemService(StorageManager::class.java)
-            ?: return emptyList()
+            ?: run {
+                BridgeOperationDiagnostics.failure(
+                    "storageVolumeDiscovery", "storage_service_unavailable",
+                )
+                return emptyList()
+            }
         val volumes = try {
             storageManager.storageVolumes
-        } catch (e: Exception) {
+        } catch (error: Exception) {
+            BridgeOperationDiagnostics.failure(
+                "storageVolumeDiscovery", "storage_volume_list_failed", error,
+            )
             return emptyList()
         }
         val safVolumeIds = try {
             safGrantManager.listGrants().mapNotNull { it.volumeId }.toSet()
-        } catch (e: Exception) {
+        } catch (error: Exception) {
+            BridgeOperationDiagnostics.failure(
+                "storageVolumeDiscovery", "saf_grant_read_failed", error,
+            )
             emptySet()
         }
         // Snapshot of environment facts, evaluated once per enumeration so a
@@ -240,8 +252,9 @@ class AndroidStorageVolumeProvider(
         } else {
             // Deprecated on API 29+, but the only legitimate primary-volume
             // directory handle on API 24–29. Called only on those levels.
-            runCatching { Environment.getExternalStorageDirectory()?.absolutePath }
-                .getOrNull()
+            safeVolumeFact("legacy_primary_path_unavailable") {
+                Environment.getExternalStorageDirectory()?.absolutePath
+            }
         }
         val secondaryAppDirPaths = if (sdk >= 30) {
             emptyList()
@@ -251,14 +264,23 @@ class AndroidStorageVolumeProvider(
                     ?.filterNotNull()
                     ?.map { it.absolutePath }
                     ?: emptyList()
-            } catch (e: Exception) {
+            } catch (error: Exception) {
+                BridgeOperationDiagnostics.failure(
+                    "storageVolumeDiscovery", "external_files_dirs_failed", error,
+                )
                 emptyList()
             }
         }
         val externalVolumeNames: Set<String>? = if (sdk >= 29) {
             // API 29+ MediaStore enumeration of indexed volume names.
-            runCatching { MediaStore.getExternalVolumeNames(appContext).toSet() }
-                .getOrNull()
+            try {
+                MediaStore.getExternalVolumeNames(appContext).toSet()
+            } catch (error: Exception) {
+                BridgeOperationDiagnostics.failure(
+                    "storageVolumeDiscovery", "mediastore_volume_names_failed", error,
+                )
+                null
+            }
         } else {
             null
         }
@@ -282,15 +304,17 @@ class AndroidStorageVolumeProvider(
         // isPrimary / isRemovable / state exist since API 24 — safe on minSdk.
         val isPrimary = volume.isPrimary
         val isRemovable = volume.isRemovable
-        val state = mapState(runCatching { volume.state }.getOrNull())
+        val state = mapState(safeVolumeFact("volume_state_unavailable") { volume.state })
 
         val uuid = LegacyVolumeLogic.volumeUuid(
-            apiUuid = runCatching { volume.uuid }.getOrNull(),
+            apiUuid = safeVolumeFact("volume_uuid_unavailable") { volume.uuid },
         )
         val mediaStoreName = LegacyVolumeLogic.mediaStoreVolumeName(
             sdkInt = sdk,
             apiName = if (sdk >= 30) {
-                runCatching { volume.mediaStoreVolumeName }.getOrNull()
+                safeVolumeFact("volume_mediastore_name_unavailable") {
+                    volume.mediaStoreVolumeName
+                }
             } else {
                 null
             },
@@ -298,7 +322,9 @@ class AndroidStorageVolumeProvider(
             volumeUuid = uuid,
         )
         val modernPath = if (sdk >= 30) {
-            runCatching { volume.directory?.absolutePath }.getOrNull()
+            safeVolumeFact("volume_directory_unavailable") {
+                volume.directory?.absolutePath
+            }
         } else {
             null
         }
@@ -318,19 +344,25 @@ class AndroidStorageVolumeProvider(
         )
         val safGranted = volumeId in safVolumeIds
         val probeReadable = probeDirPath?.let { path ->
-            runCatching { File(path).canRead() }.getOrDefault(false)
+            safeVolumeFact("volume_readability_probe_failed") {
+                File(path).canRead()
+            } ?: false
         }
         StorageVolumeInfo(
             volumeId = volumeId,
             mediaStoreVolumeName = mediaStoreName,
             label = LegacyVolumeLogic.volumeLabel(
-                description = runCatching { volume.getDescription(appContext) }.getOrNull(),
+                description = safeVolumeFact("volume_description_unavailable") {
+                    volume.getDescription(appContext)
+                },
                 isPrimary = isPrimary,
             ),
             isPrimary = isPrimary,
             isRemovable = isRemovable,
             isEmulated = LegacyVolumeLogic.isEmulated(
-                apiIsEmulated = runCatching { volume.isEmulated }.getOrNull(),
+                apiIsEmulated = safeVolumeFact("volume_emulated_flag_unavailable") {
+                    volume.isEmulated
+                },
             ),
             state = state,
             mediaStoreIndexed = LegacyVolumeLogic.mediaStoreIndexed(
@@ -349,8 +381,20 @@ class AndroidStorageVolumeProvider(
             ),
             safGranted = safGranted,
         )
-    } catch (e: Exception) {
-        // One bad volume must never break enumeration of the rest.
+    } catch (error: Exception) {
+        // One bad volume must never break enumeration of the rest. The
+        // operation/error type is visible in bounded diagnostics; identities
+        // and paths are deliberately excluded.
+        BridgeOperationDiagnostics.failure(
+            "storageVolumeDiscovery", "individual_volume_mapping_failed", error,
+        )
+        null
+    }
+
+    private inline fun <T> safeVolumeFact(code: String, read: () -> T): T? = try {
+        read()
+    } catch (error: Exception) {
+        BridgeOperationDiagnostics.failure("storageVolumeDiscovery", code, error)
         null
     }
 

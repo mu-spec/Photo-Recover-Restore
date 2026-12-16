@@ -9,6 +9,10 @@
 // can never be lost to the startup race. It contains no scan logic of its own: the Kotlin engine is the
 // sole authority for scanning. This service is the seam the Phase 1 UI
 // controller and later phases/tests depend on instead of the generated DTOs.
+import 'dart:async';
+import 'dart:collection';
+import 'dart:developer' as developer;
+
 import 'package:flutter/services.dart' show PlatformException;
 
 import '../bridge/recovery_api.g.dart' as bridge;
@@ -26,6 +30,59 @@ class RecoveryBridgeException implements Exception {
 
   @override
   String toString() => 'RecoveryBridgeException($code): $message';
+}
+
+class _BridgeLogWindow {
+  DateTime started = DateTime.now();
+  int emitted = 0;
+  int suppressed = 0;
+}
+
+/// Bounded, content-free bridge diagnostics. Operation names and failure
+/// metadata are logged; paths, URIs, permission values and exception messages
+/// are intentionally excluded.
+void _logBridgeOperation({
+  required String operation,
+  required int durationMs,
+  required String outcome,
+  String? code,
+  String? exceptionType,
+}) {
+  const windowDuration = Duration(minutes: 1);
+  const maxLogsPerOperationPerWindow = 4;
+  const maxOperations = 48;
+  if (_BridgeLogLimiter.windows.length >= maxOperations &&
+      !_BridgeLogLimiter.windows.containsKey(operation)) {
+    return;
+  }
+  final window = _BridgeLogLimiter.windows.putIfAbsent(
+    operation,
+    _BridgeLogWindow.new,
+  );
+  final now = DateTime.now();
+  if (now.difference(window.started) >= windowDuration) {
+    window.started = now;
+    window.emitted = 0;
+    window.suppressed = 0;
+  }
+  if (window.emitted >= maxLogsPerOperationPerWindow) {
+    window.suppressed++;
+    return;
+  }
+  window.emitted++;
+  final rawCode = (code ?? 'none').replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+  final safeCode = rawCode.length > 64 ? rawCode.substring(0, 64) : rawCode;
+  developer.log(
+    'op=$operation duration_ms=$durationMs outcome=$outcome '
+    'code=$safeCode exception_type=${exceptionType ?? 'none'} '
+    'suppressed=${window.suppressed}',
+    name: 'photo_recovery.bridge',
+  );
+}
+
+class _BridgeLogLimiter {
+  static final LinkedHashMap<String, _BridgeLogWindow> windows =
+      LinkedHashMap<String, _BridgeLogWindow>();
 }
 
 /// Functional boundary over the native host API. Production code uses
@@ -230,27 +287,54 @@ class RecoveryService implements RecoveryHost {
 
   RecoveryBridgeException _translate(Object error, String operation) {
     if (error is RecoveryBridgeException) return error;
+    if (error is TimeoutException) {
+      return RecoveryBridgeException(
+        '${operation}_timeout',
+        '$operation did not complete within its allowed time.',
+        error,
+      );
+    }
     if (error is PlatformException) {
       return RecoveryBridgeException(
         error.code,
-        '$operation failed natively: ${error.message ?? error.code}',
+        '$operation failed natively (code ${error.code}).',
         error,
       );
     }
     return RecoveryBridgeException(
       'bridge_unavailable',
-      '$operation failed: $error',
+      '$operation failed (${error.runtimeType}).',
       error,
     );
   }
 
-  Future<T> _guard<T>(String operation, Future<T> Function() body) async {
+  Future<T> _guard<T>(
+    String operation,
+    Future<T> Function() body, {
+    Duration? timeout,
+  }) async {
+    final stopwatch = Stopwatch()..start();
     try {
-      return await body();
-    } on RecoveryBridgeException {
-      rethrow;
-    } catch (e) {
-      throw _translate(e, operation);
+      final future = body();
+      final result = timeout == null
+          ? await future
+          : await future.timeout(timeout);
+      _logBridgeOperation(
+        operation: operation,
+        durationMs: stopwatch.elapsedMilliseconds,
+        outcome: 'ok',
+      );
+      return result;
+    } catch (error) {
+      final translated = _translate(error, operation);
+      _logBridgeOperation(
+        operation: operation,
+        durationMs: stopwatch.elapsedMilliseconds,
+        outcome: 'failed',
+        code: translated.code,
+        exceptionType: error.runtimeType.toString(),
+      );
+      throw translated;
     }
   }
 
@@ -274,13 +358,19 @@ class RecoveryService implements RecoveryHost {
           _verifyContract(dto.contractVersion, 'getCapabilities');
           return CapabilitySnapshot.fromDto(dto);
         },
+        timeout: const Duration(seconds: 8),
       );
 
   @override
   Future<PermissionResult> requestPhotoAccess() => _guard(
         'requestPhotoAccess',
         () async => PermissionResult.fromDto(
-          await _hostApi.requestPhotoAccess(),
+          await _hostApi.requestPhotoAccess().timeout(
+            const Duration(seconds: 125),
+            onTimeout: () => throw TimeoutException(
+              'requestPhotoAccess timed out',
+            ),
+          ),
         ),
       );
 
@@ -291,6 +381,11 @@ class RecoveryService implements RecoveryHost {
         () async => PermissionResult.fromDto(
           await _hostApi.requestMediaAccess(
             scopes.map((s) => s.toBridge()).toList(),
+          ).timeout(
+            const Duration(seconds: 125),
+            onTimeout: () => throw TimeoutException(
+              'requestMediaAccess timed out',
+            ),
           ),
         ),
       );
@@ -334,8 +429,14 @@ class RecoveryService implements RecoveryHost {
   @override
   Future<SafRequestOutcome> requestSafTreeAccess() => _guard(
         'requestSafTreeAccess',
-        () async =>
-            SafRequestOutcome.fromDto(await _hostApi.requestSafTreeAccess()),
+        () async => SafRequestOutcome.fromDto(
+          await _hostApi.requestSafTreeAccess().timeout(
+            const Duration(seconds: 125),
+            onTimeout: () => throw TimeoutException(
+              'requestSafTreeAccess timed out',
+            ),
+          ),
+        ),
       );
 
   @override
@@ -344,6 +445,7 @@ class RecoveryService implements RecoveryHost {
         () async => (await _hostApi.getSafGrants())
             .map(SafGrant.fromDto)
             .toList(),
+        timeout: const Duration(seconds: 6),
       );
 
   @override
@@ -352,6 +454,7 @@ class RecoveryService implements RecoveryHost {
         () async => (await _hostApi.getStorageVolumes())
             .map(VolumeInfo.fromDto)
             .toList(),
+        timeout: const Duration(seconds: 8),
       );
 
   @override
