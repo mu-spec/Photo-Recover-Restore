@@ -168,7 +168,7 @@ These rows are additive. They preserve every historical ledger result above and 
 | L-33 | Every exposed recovery bridge operation and request authorization | Bounded opaque IDs/restore counts/page/preview sizes, resolver authority restriction, user-grant Open/Share source | **SOURCE ONLY; bridge/runtime grant tests outstanding** |
 | L-34 | Secure Open/Share authorization and temporary URI grants | Exact successful-ledger/completed-journal check, supported content authorities, MIME requirement, ClipData + read grant source | **NOT EXECUTED; platform intent/grant tests outstanding** |
 | L-35 | Valid and malformed ZIP64, ZIP64 multi-disk and classic multi-disk | Valid ZIP64 fixture retained; malformed locator-count, ZIP64 EOCD disk and classic multi-disk cases prepared in source | **NOT EXECUTED; ZIP64 remains unverified** |
-| L-36 | Release signing, merged manifest, dependency graph, ABI and 16 KB native support | Release no longer points at debug signing; configured API/ABI/native packaging settings are source only | **RELEASE BLOCKER; owner signing and artifact evidence absent** |
+| L-36 | Release signing, merged manifest, dependency graph, ABI and 16 KB native support | Correction commit `88b68bc` removes debug signing assignment; configured API/ABI/native packaging settings are source only | **RELEASE BLOCKER; owner signing and artifact evidence absent** |
 | L-37 | Asset provenance/legal clearance and privacy/Play owner input | Repository source notes inventoried; no independent rights or policy verification | **OWNER/LEGAL INPUT REQUIRED; not cleared** |
 
 No row above may be marked PASS from source inspection or test preparation. No Phase 15 work is included or authorized by this addendum.

@@ -2,7 +2,7 @@
 
 **Status: source corrections prepared; release readiness is BLOCKED.**
 **Phase 14 baseline implementation commit:** `97b10510f68c63dc25c9355b4ed84c6abc6268a0`.
-**Correction changes:** local source/test/docs changes are being committed separately; this report describes source inspection only and is not execution evidence.
+**Separate local correction commit:** `88b68bc` (`Complete Phase 14 SAF restore corrections`). The commit is local on `main`; no remote sync was attempted. It has not been compiled or tested. This report describes source inspection only and is not execution evidence.
 
 ## Scope and preserved constraints
 
