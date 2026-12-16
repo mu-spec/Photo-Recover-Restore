@@ -353,6 +353,28 @@ Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
 Future<void> _scrollToText(WidgetTester tester, String text) =>
     _scrollToFinder(tester, find.text(text));
 
+Future<void> _tapClearCandidateSearch(
+  WidgetTester tester,
+  ScanController controller,
+) async {
+  final clearButton =
+      find.byKey(const ValueKey<String>('candidate-search-clear'));
+  await tester.ensureVisible(clearButton);
+  await tester.pumpAndSettle();
+  // Place the field away from the viewport edge/app chrome, then prove the
+  // actual IconButton (not its RawTooltip wrapper) is hit-testable.
+  await tester.drag(_mainScreenScrollable(), const Offset(0, 96));
+  await tester.pumpAndSettle();
+  expect(clearButton.hitTestable(), findsOneWidget);
+  await tester.tap(clearButton);
+  await tester.pumpAndSettle();
+  expect(
+    tester.widget<TextField>(find.byType(TextField)).controller?.text,
+    isEmpty,
+  );
+  expect(controller.candidateQuery, isEmpty);
+}
+
 Future<void> _openCandidateDetails(
   WidgetTester tester, {
   required String candidateId,
@@ -1436,7 +1458,9 @@ void main() {
       accessibleLabel: 'Deselect IMG_2048.jpg',
       selected: true,
     );
-    await _scrollToText(tester, '1 selected across results');
+    // The semantic check above scrolls to the card; this selection summary
+    // is in the results header, so navigate upward to it before asserting.
+    await _scrollUpToFinder(tester, find.text('1 selected across results'));
     expect(find.text('1 selected across results'), findsOneWidget);
     await _scrollToText(tester, 'Restore 1 selected');
     expect(find.text('Restore 1 selected'), findsOneWidget);
@@ -2207,15 +2231,11 @@ void main() {
       expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['audio-1']);
       expect(find.text('voice-note.mp3'), findsWidgets);
 
-      // The clear affordance sits in the search field; nudge the root
-      // scroll view so it is fully below the app bar before tapping.
-      await tester.drag(
-        _mainScreenScrollable(),
-        const Offset(0, 120),
+      await _tapClearCandidateSearch(tester, controller);
+      expect(
+        controller.visibleCandidates.map((x) => x.candidateId).toList(),
+        ['photo-z', 'photo-a', 'audio-1'],
       );
-      await tester.pump();
-      await tester.tap(find.byTooltip('Clear search'));
-      await tester.pump();
       await _scrollUpToFinder(tester, find.text('Photos · 2'));
       await tester.tap(find.text('Photos · 2'));
       await tester.pump();
@@ -2265,8 +2285,7 @@ void main() {
       await tester.pump();
       expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['photo-a']);
       expect(controller.selectedRestorable.map((x) => x.candidateId).toList(), ['photo-z']);
-      await tester.tap(find.byTooltip('Clear search'));
-      await tester.pump();
+      await _tapClearCandidateSearch(tester, controller);
       expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['photo-z', 'photo-a']);
       expect(controller.selectedRestorable.map((x) => x.candidateId).toList(), ['photo-z']);
 

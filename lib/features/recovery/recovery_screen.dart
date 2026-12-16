@@ -2777,6 +2777,7 @@ class _CandidateSearchFieldState extends State<_CandidateSearchField> {
           suffixIcon: _textController.text.isEmpty
               ? null
               : IconButton(
+                  key: const ValueKey<String>('candidate-search-clear'),
                   tooltip: 'Clear search',
                   onPressed: () {
                     _textController.clear();
