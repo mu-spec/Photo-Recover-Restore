@@ -1,5 +1,7 @@
 // Phase 11 design-system regression suite.
 // Prepared only: Phase 11 execution verification remains deferred.
+import 'dart:ui' show CheckedState, SemanticsAction;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_recovery/components/app_components.dart';
@@ -130,10 +132,34 @@ void main() {
       final data = tester
           .getSemantics(find.byType(CandidateSelectionControl))
           .getSemanticsData();
-      expect(data.hasFlag(SemanticsFlag.hasCheckedState), isTrue);
-      expect(data.hasFlag(SemanticsFlag.isChecked), isTrue);
+      expect(data.flagsCollection.isChecked, isNot(CheckedState.none));
+      expect(data.flagsCollection.isChecked, CheckedState.isTrue);
       expect(data.hasAction(SemanticsAction.tap), isTrue);
       expect(data.label, 'Deselect sample.jpg');
+    });
+
+    testWidgets('unchecked selection remains semantic and actionable', (tester) async {
+      final semantics = tester.ensureSemantics();
+      addTearDown(semantics.dispose);
+      var changed = false;
+      await tester.pumpWidget(MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: CandidateSelectionControl(
+            selected: false,
+            label: 'Select sample.jpg',
+            onChanged: () => changed = true,
+          ),
+        ),
+      ));
+      final data = tester
+          .getSemantics(find.byType(CandidateSelectionControl))
+          .getSemanticsData();
+      expect(data.flagsCollection.isChecked, CheckedState.isFalse);
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
+      expect(data.label, 'Select sample.jpg');
+      await tester.tap(find.byType(CandidateSelectionControl));
+      expect(changed, isTrue);
     });
 
     testWidgets('action styles expose a visible keyboard-focus overlay', (tester) async {

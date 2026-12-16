@@ -75,12 +75,14 @@ void main() {
     );
 
     final cardSemantics = find.byWidgetPredicate(
-      (widget) => widget is Semantics && widget.label == completeGuidanceLabel,
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.label == completeGuidanceLabel,
     );
     expect(cardSemantics, findsOneWidget);
-    expect(
-      tester.getSemantics(cardSemantics),
-      matchesSemantics(label: completeGuidanceLabel, isLiveRegion: true),
-    );
+    final renderedData =
+        tester.getSemantics(cardSemantics).getSemanticsData();
+    expect(renderedData.label, completeGuidanceLabel);
+    expect(renderedData.flagsCollection.isLiveRegion, isTrue);
   });
 }

@@ -17,8 +17,8 @@ class GuidanceCandidateSummary {
     this.byCategory = const <FileCategory, int>{},
     this.exactContentGroupCount = 0,
     this.identicalContentRetainedCopies = 0,
-    this._exactGroupSizes = const <String, int>{},
-  });
+    Map<String, int>? exactGroupSizes = const <String, int>{},
+  }) : _exactGroupSizes = exactGroupSizes ?? const <String, int>{};
 
   final int candidateCount;
   final int verifiedTrashCount;
@@ -86,7 +86,7 @@ class GuidanceCandidateSummary {
       byCategory: Map<FileCategory, int>.unmodifiable(categories),
       exactContentGroupCount: duplicates.$1,
       identicalContentRetainedCopies: duplicates.$2,
-      _exactGroupSizes: Map<String, int>.unmodifiable(groupSizes),
+      exactGroupSizes: Map<String, int>.unmodifiable(groupSizes),
     );
   }
 
@@ -149,7 +149,7 @@ class GuidanceCandidateSummary {
       byCategory: Map<FileCategory, int>.unmodifiable(categories),
       exactContentGroupCount: duplicates.$1,
       identicalContentRetainedCopies: duplicates.$2,
-      _exactGroupSizes: Map<String, int>.unmodifiable(groupSizes),
+      exactGroupSizes: Map<String, int>.unmodifiable(groupSizes),
     );
   }
 
