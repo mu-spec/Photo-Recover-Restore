@@ -1766,6 +1766,9 @@ class RecoveryScreen extends StatelessWidget {
     String displayTitle,
   ) {
     return CandidateSelectionControl(
+      semanticsKey: ValueKey<String>(
+        'candidate-selection-${candidate.candidateId}',
+      ),
       selected: c.isSelected(candidate.candidateId),
       label: c.isSelected(candidate.candidateId)
           ? 'Deselect $displayTitle'

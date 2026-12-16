@@ -907,17 +907,21 @@ class IconActionButton extends StatelessWidget {
 class CandidateSelectionControl extends StatelessWidget {
   const CandidateSelectionControl({
     super.key,
+    this.semanticsKey,
     required this.selected,
     required this.label,
     required this.onChanged,
   });
 
+  final Key? semanticsKey;
   final bool selected;
   final String label;
   final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) => Semantics(
+        key: semanticsKey,
+        container: true,
         checked: selected,
         label: label,
         onTap: onChanged,

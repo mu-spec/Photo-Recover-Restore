@@ -11,7 +11,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show CheckedState, SemanticsAction;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -382,6 +382,65 @@ Future<void> _openCandidateDetails(
   } finally {
     semantics.dispose();
   }
+}
+
+Future<void> _expectSelectionSemantics(
+  WidgetTester tester, {
+  required String candidateId,
+  required String accessibleLabel,
+  required bool selected,
+}) async {
+  final semantics = tester.ensureSemantics();
+  try {
+    await tester.pump();
+    final action = find.byKey(
+      ValueKey<String>('candidate-selection-$candidateId'),
+    );
+    await _scrollToFinder(tester, action);
+    final data = tester.getSemantics(action).getSemanticsData();
+    expect(data.label, accessibleLabel);
+    expect(
+      data.flagsCollection.isChecked,
+      selected ? CheckedState.isTrue : CheckedState.isFalse,
+    );
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    expect(find.bySemanticsLabel(accessibleLabel), findsOneWidget);
+  } finally {
+    semantics.dispose();
+  }
+}
+
+Future<void> _expectNoSelectionSemantics(
+  WidgetTester tester,
+  String accessibleLabel,
+) async {
+  final semantics = tester.ensureSemantics();
+  try {
+    await tester.pump();
+    expect(find.bySemanticsLabel(accessibleLabel), findsNothing);
+  } finally {
+    semantics.dispose();
+  }
+}
+
+Future<void> _scrollActiveDetailsSheetTo(
+  WidgetTester tester,
+  String text,
+) async {
+  final bottomSheets = find.byType(BottomSheet);
+  if (bottomSheets.evaluate().length != 1) {
+    throw StateError(
+      'Expected exactly one active candidate-details bottom sheet.',
+    );
+  }
+  final sheetScrollable = _uniqueVerticalScrollable(bottomSheets.first);
+  await tester.scrollUntilVisible(
+    find.textContaining(text),
+    120,
+    scrollable: sheetScrollable,
+    maxScrolls: 200,
+  );
+  await tester.pump();
 }
 
 /// Scrolls upward until [finder] is hittable. For widgets above the
@@ -1360,12 +1419,23 @@ void main() {
     // never a substitute photo.
     expect(find.byIcon(Icons.broken_image_outlined), findsWidgets);
 
+    await _expectSelectionSemantics(
+      tester,
+      candidateId: 'cand-1',
+      accessibleLabel: 'Select IMG_2048.jpg for restore',
+      selected: false,
+    );
     await tester.tap(
-      find.bySemanticsLabel('Select IMG_2048.jpg for restore'),
+      find.byKey(const ValueKey<String>('candidate-selection-cand-1')),
     );
     await tester.pump();
-    await tester.pump();
     expect(controller.isSelected('cand-1'), isTrue);
+    await _expectSelectionSemantics(
+      tester,
+      candidateId: 'cand-1',
+      accessibleLabel: 'Deselect IMG_2048.jpg',
+      selected: true,
+    );
     await _scrollToText(tester, '1 selected across results');
     expect(find.text('1 selected across results'), findsOneWidget);
     await _scrollToText(tester, 'Restore 1 selected');
@@ -1505,9 +1575,9 @@ void main() {
     await _scrollToText(tester, 'FOUND FILES');
     expect(find.text('Copy found'), findsOneWidget);
     // No restore affordance for walk-surfaced copies.
-    expect(
-      find.bySemanticsLabel('Select hidden.jpg for restore'),
-      findsNothing,
+    await _expectNoSelectionSemantics(
+      tester,
+      'Select hidden.jpg for restore',
     );
 
     await _openCandidateDetails(
@@ -1515,8 +1585,12 @@ void main() {
       candidateId: 'walk-e3',
       accessibleLabel: 'View photo details: hidden.jpg',
     );
+    await _scrollActiveDetailsSheetTo(
+      tester,
+      'does not prove it is the original deleted file',
+    );
     expect(
-      find.textContaining('was not confirmed as deleted'),
+      find.textContaining('does not prove it is the original deleted file'),
       findsWidgets,
     );
     expect(
@@ -2046,16 +2120,18 @@ void main() {
       // The photo row is selectable for restore; the surviving
       // document copy is not (no restore handler in this build).
       await _scrollToText(tester, 'IMG_2048.jpg');
-      expect(
-        find.bySemanticsLabel('Select IMG_2048.jpg for restore'),
-        findsOneWidget,
+      await _expectSelectionSemantics(
+        tester,
+        candidateId: 'photo-1',
+        accessibleLabel: 'Select IMG_2048.jpg for restore',
+        selected: false,
       );
       await _scrollToText(tester, 'report.pdf');
       expect(find.textContaining('PDF document'), findsWidgets);
       expect(find.textContaining('7 pages'), findsWidgets);
-      expect(
-        find.bySemanticsLabel('Select report.pdf for restore'),
-        findsNothing,
+      await _expectNoSelectionSemantics(
+        tester,
+        'Select report.pdf for restore',
       );
 
       // Filtering to Documents hides the photo — and with it the only
@@ -2145,8 +2221,55 @@ void main() {
       await tester.pump();
       expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['photo-z', 'photo-a']);
 
-      await tester.tap(find.bySemanticsLabel('Select zeta.jpg for restore'));
+      await _expectSelectionSemantics(
+        tester,
+        candidateId: 'photo-z',
+        accessibleLabel: 'Select zeta.jpg for restore',
+        selected: false,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('candidate-selection-photo-z')),
+      );
       await tester.pump();
+      expect(controller.isSelected('photo-z'), isTrue);
+      await _expectSelectionSemantics(
+        tester,
+        candidateId: 'photo-z',
+        accessibleLabel: 'Deselect zeta.jpg',
+        selected: true,
+      );
+
+      // Selection survives moving away from Photos and back to the same
+      // category, then remains selected while a search hides its row.
+      await _scrollUpToFinder(tester, find.text('All · 3'));
+      await tester.tap(find.text('All · 3'));
+      await tester.pump();
+      expect(controller.isSelected('photo-z'), isTrue);
+      expect(
+        controller.selectedRestorable.map((x) => x.candidateId).toList(),
+        ['photo-z'],
+      );
+      await _scrollUpToFinder(tester, find.text('Photos · 2'));
+      await tester.tap(find.text('Photos · 2'));
+      await tester.pump();
+      expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['photo-z', 'photo-a']);
+      await _expectSelectionSemantics(
+        tester,
+        candidateId: 'photo-z',
+        accessibleLabel: 'Deselect zeta.jpg',
+        selected: true,
+      );
+
+      await _scrollUpToFinder(tester, find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'alpha');
+      await tester.pump();
+      expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['photo-a']);
+      expect(controller.selectedRestorable.map((x) => x.candidateId).toList(), ['photo-z']);
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pump();
+      expect(controller.visibleCandidates.map((x) => x.candidateId).toList(), ['photo-z', 'photo-a']);
+      expect(controller.selectedRestorable.map((x) => x.candidateId).toList(), ['photo-z']);
+
       await _scrollUpToFinder(tester, find.text('Screenshots · 1'));
       await tester.tap(find.text('Screenshots · 1'));
       await tester.pump();
@@ -2315,22 +2438,8 @@ void main() {
   // restoration eligibility. Verified at every phone width and text
   // scale without enlarging the test viewport to hide defects.
 
-  Future<void> scrollSheetTo(WidgetTester tester, String text) async {
-    final bottomSheets = find.byType(BottomSheet);
-    if (bottomSheets.evaluate().length != 1) {
-      throw StateError(
-        'Expected exactly one active candidate-details bottom sheet.',
-      );
-    }
-    final sheetScrollable = _uniqueVerticalScrollable(bottomSheets.first);
-    await tester.scrollUntilVisible(
-      find.textContaining(text),
-      120,
-      scrollable: sheetScrollable,
-      maxScrolls: 200,
-    );
-    await tester.pump();
-  }
+  Future<void> scrollSheetTo(WidgetTester tester, String text) =>
+      _scrollActiveDetailsSheetTo(tester, text);
 
   Future<void> seedSingleCandidate(
     WidgetTester tester,
@@ -2528,8 +2637,9 @@ void main() {
       findsWidgets,
     );
     expect(find.textContaining('can still be restored'), findsNothing);
-    await scrollSheetTo(tester, 'Pages');
-    expect(find.text('Pages'), findsOneWidget);
+    await scrollSheetTo(tester, 'PAGES');
+    expect(find.text('PAGES'), findsOneWidget);
+    expect(find.text('7'), findsOneWidget);
     await scrollSheetTo(tester, 'Not restorable from this copy');
     expect(find.text('Not restorable from this copy'), findsOneWidget);
     expect(tester.takeException(), isNull);
