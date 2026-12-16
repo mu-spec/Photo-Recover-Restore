@@ -51,7 +51,7 @@ class VerifiedCopyRestorationTest {
 
         override fun freeBytesFor(category: FileCategory): Long? = freeBytes
 
-        override fun create(spec: DestinationSpec): DestinationHandle? {
+        override suspend fun create(spec: DestinationSpec): DestinationHandle? {
             createCalls++
             specs += spec
             val uri = "dest://${specs.size}/${spec.displayName}"

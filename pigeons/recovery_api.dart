@@ -1,4 +1,7 @@
-// Pigeon schema for All File Recovery & Restore — Phase 9 (contract v12).
+// Pigeon schema for All File Recovery & Restore — Phase 14 corrections (contract v13).
+// v13 changes (additive): RestoreItemResultDto gains savedFileName from the
+// destination provider's confirmed final display name; SAF legacy destinations
+// remain content URIs and are still gated by exact restoration authorization.
 // v12 changes (additive): DiagnosticsDto/ScanTerminatedDto gain
 // performanceCounts (genuine Phase 9 instrumentation by stable key).
 // v11 changes (additive): restoreOutcomeCounts + openExternalFile /
@@ -83,7 +86,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 12;
+const int recoveryContractVersion = 13;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -799,6 +802,7 @@ class RestoreItemResultDto {
   RestorationStatus status;
   FailureReason failureReason;
   String? destinationUri;
+  String? savedFileName;
   /// Hash state for this item. RESTORED always VERIFIED (deferred-hash
   /// media is fully hashed + re-verified at restore time, Phase 4A).
   HashVerificationState hashVerificationState;

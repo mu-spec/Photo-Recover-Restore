@@ -29,8 +29,12 @@ import java.io.File
  */
 enum class TxnState {
     PREPARED,
+    AWAITING_DESTINATION,
+    DESTINATION_SELECTED,
+    CREATING_DESTINATION,
     WRITING,
     VERIFIED,
+    PUBLISHING,
     PUBLISHED,
     COMPLETED,
     FAILED,
@@ -51,6 +55,10 @@ data class JournalRecord(
     val finalDisplayName: String,
     val mimeType: String? = null,
     val destinationLocator: String? = null,
+    /** Exact SAF parent tree chosen by the user; never used to infer child ownership. */
+    val destinationParentUri: String? = null,
+    /** Provider-confirmed final display name after publication. */
+    val savedDisplayName: String? = null,
     val expectedLength: Long? = null,
     val verifiedLength: Long? = null,
     val verifiedSha256: String? = null,
@@ -133,7 +141,11 @@ class FileRestoreJournalStorage(
             stream.fd.sync()
             atomicFile.finishWrite(stream)
             stream = null
-            true
+            // finishWrite has no success value; never trust a required state
+            // transition until the committed generation can be read back and
+            // matches the exact intended rows. This is a local readback check,
+            // not a guarantee against every subsequent power-loss mode.
+            readLines() == lines
         } catch (e: Exception) {
             stream?.let { try { atomicFile.failWrite(it) } catch (_: Exception) { } }
             false
@@ -223,14 +235,42 @@ class RestoreTransactionJournal(
         }
     }
 
-    /** Destination allocated (staging locator known). */
-    fun allocated(txnId: String, destinationLocator: String): Boolean =
+    /** Durable marker before opening a user-mediated destination picker. */
+    fun awaitingDestination(txnId: String): Boolean =
+        transition(txnId) { it.copy(state = TxnState.AWAITING_DESTINATION) }
+
+    /** Stores the selected user-authorized tree before any child is created. */
+    fun destinationTreeSelected(txnId: String, parentUri: String): Boolean =
         transition(txnId) {
             it.copy(
-                state = TxnState.WRITING,
-                destinationLocator = destinationLocator,
+                state = TxnState.DESTINATION_SELECTED,
+                destinationParentUri = parentUri,
             )
         }
+
+    /** Durable parent/intent before the provider can create a child document.
+     * The child URI is unknown until createDocument returns; interruption in
+     * this window is retained for manual review and never cleaned by name. */
+    fun destinationCreationStarted(txnId: String, parentUri: String): Boolean =
+        transition(txnId) {
+            it.copy(
+                state = TxnState.CREATING_DESTINATION,
+                destinationParentUri = parentUri,
+            )
+        }
+
+    /** Destination allocated (staging locator known). */
+    fun allocated(
+        txnId: String,
+        destinationLocator: String,
+        providerDisplayName: String? = null,
+    ): Boolean = transition(txnId) {
+        it.copy(
+            state = TxnState.WRITING,
+            destinationLocator = destinationLocator,
+            savedDisplayName = providerDisplayName ?: it.savedDisplayName,
+        )
+    }
 
     /** Bytes verified on the destination re-read, before publication. */
     fun verified(txnId: String, sha256: String, length: Long): Boolean =
@@ -242,14 +282,31 @@ class RestoreTransactionJournal(
             )
         }
 
+    /** Durable intent immediately before the provider publication call. */
+    fun publishing(
+        txnId: String,
+        destinationLocator: String,
+        providerDisplayName: String? = null,
+    ): Boolean = transition(txnId) {
+        it.copy(
+            state = TxnState.PUBLISHING,
+            destinationLocator = destinationLocator,
+            savedDisplayName = providerDisplayName ?: it.savedDisplayName,
+        )
+    }
+
     /** Publication confirmed by the provider/filesystem. */
-    fun published(txnId: String, finalLocator: String): Boolean =
-        transition(txnId) {
-            it.copy(
-                state = TxnState.PUBLISHED,
-                destinationLocator = finalLocator,
-            )
-        }
+    fun published(
+        txnId: String,
+        finalLocator: String,
+        finalDisplayName: String? = null,
+    ): Boolean = transition(txnId) {
+        it.copy(
+            state = TxnState.PUBLISHED,
+            destinationLocator = finalLocator,
+            savedDisplayName = finalDisplayName ?: it.savedDisplayName,
+        )
+    }
 
     fun completed(txnId: String): Boolean =
         transition(txnId) { it.copy(state = TxnState.COMPLETED) }
@@ -372,8 +429,22 @@ interface OwnedDestinationInspector {
     /** Publishes a verified staging destination under its final name. */
     fun publish(locator: String, finalDisplayName: String): String?
 
+    /** SAF publication is confined to the exact user-selected parent tree. */
+    fun publish(locator: String, finalDisplayName: String, parentUri: String?): String? =
+        publish(locator, finalDisplayName)
+
+    fun publish(
+        locator: String,
+        finalDisplayName: String,
+        parentUri: String?,
+        savedDisplayName: String?,
+    ): String? = publish(locator, finalDisplayName, parentUri)
+
     /** Deletes exactly this owned locator. */
     fun delete(locator: String): Boolean
+
+    /** Provider-reported display name, or null when unavailable. */
+    fun displayName(locator: String): String? = null
 }
 
 data class ReconcileReport(
@@ -424,9 +495,31 @@ object TransactionReconciler {
             }
             var next: JournalRecord = record
             try {
-                val destination = record.destinationLocator
-                    ?: inspector.findStaging(record.stagingName)
+                // Only states with a deterministic app-owned staging output
+                // may probe it. A provider create window has no safe locator;
+                // never search for a document by name.
+                val destination = when (record.state) {
+                    TxnState.PREPARED, TxnState.WRITING, TxnState.VERIFIED ->
+                        record.destinationLocator ?: inspector.findStaging(record.stagingName)
+                    else -> record.destinationLocator
+                }
                 next = when (record.state) {
+                    TxnState.DESTINATION_SELECTED ->
+                        record.advanced(TxnState.CANCELLED, nowMs)
+                    TxnState.AWAITING_DESTINATION -> {
+                        // No provider child can exist before a tree is selected
+                        // and CREATING_DESTINATION is durably recorded. A lost
+                        // picker transaction can therefore be cancelled safely;
+                        // the next explicit restore may ask again.
+                        record.advanced(TxnState.CANCELLED, nowMs)
+                    }
+                    TxnState.CREATING_DESTINATION -> {
+                        // createDocument may have succeeded before process death,
+                        // but the returned URI was never durably recorded. Never
+                        // guess by name or delete anything; retain for review.
+                        retained++
+                        record.copy(cleanupFailed = true, updatedAtMs = nowMs)
+                    }
                     TxnState.PREPARED, TxnState.WRITING -> when {
                         destination == null ->
                             record.advanced(TxnState.ABANDONED, nowMs)
@@ -451,12 +544,16 @@ object TransactionReconciler {
                             val published = inspector.publish(
                                 destination,
                                 record.finalDisplayName,
+                                record.destinationParentUri,
+                                record.savedDisplayName,
                             )
                             if (published != null) {
                                 completed++
                                 record.copy(
                                     state = TxnState.COMPLETED,
                                     destinationLocator = published,
+                                    savedDisplayName = inspector.displayName(published)
+                                        ?: record.finalDisplayName,
                                     updatedAtMs = nowMs,
                                 )
                             } else {
@@ -478,12 +575,54 @@ object TransactionReconciler {
                             )
                         }
                     }
+                    TxnState.PUBLISHING -> when {
+                        destination == null -> {
+                            retained++
+                            record.copy(cleanupFailed = true, updatedAtMs = nowMs)
+                        }
+                        !hasJournaledHash(record) ||
+                            !matchesJournaledHash(record, inspector, destination) -> {
+                            // Publication may already have made this exact URI
+                            // user-visible. Preserve it for review; never delete
+                            // after a publication call may have taken effect.
+                            retained++
+                            record.copy(cleanupFailed = true, updatedAtMs = nowMs)
+                        }
+                        else -> {
+                            val published = inspector.publish(
+                                destination,
+                                record.finalDisplayName,
+                                record.destinationParentUri,
+                                record.savedDisplayName,
+                            )
+                            if (published != null &&
+                                matchesJournaledHash(record, inspector, published)
+                            ) {
+                                completed++
+                                record.copy(
+                                    state = TxnState.COMPLETED,
+                                    destinationLocator = published,
+                                    savedDisplayName = inspector.displayName(published)
+                                        ?: record.savedDisplayName
+                                        ?: record.finalDisplayName,
+                                    updatedAtMs = nowMs,
+                                )
+                            } else {
+                                retained++
+                                record.copy(
+                                    destinationLocator = published ?: destination,
+                                    cleanupFailed = true,
+                                    updatedAtMs = nowMs,
+                                )
+                            }
+                        }
+                    }
                     TxnState.PUBLISHED -> when {
                         destination == null -> {
                             abandoned++
                             record.advanced(TxnState.ABANDONED, nowMs)
                         }
-                        !hasJournaledHash(record) ||
+                        hasJournaledHash(record) &&
                             matchesJournaledHash(record, inspector, destination) -> {
                             completed++
                             record.copy(
@@ -491,15 +630,12 @@ object TransactionReconciler {
                                 updatedAtMs = nowMs,
                             )
                         }
-                        else -> if (inspector.delete(destination)) {
-                            cleaned++
-                            record.advanced(TxnState.CLEANED, nowMs)
-                        } else {
+                        else -> {
+                            // A provider-confirmed published URI is never
+                            // deleted during recovery, even if it was modified,
+                            // moved or is temporarily unreadable afterwards.
                             retained++
-                            record.copy(
-                                cleanupFailed = true,
-                                updatedAtMs = nowMs,
-                            )
+                            record.copy(cleanupFailed = true, updatedAtMs = nowMs)
                         }
                     }
                     else -> record // terminal states handled above
@@ -552,13 +688,23 @@ object RestoredAccessResolver {
         ledgerMimeByDestination: Map<String, String?>,
         journalRecords: List<JournalRecord>,
     ): RestoredAccess? {
-        if (!locator.startsWith("content://")) return null
+        if (locator.length > 4096 || !isRestoredProviderUri(locator)) return null
         ledgerMimeByDestination[locator]?.let { return RestoredAccess(it) }
         val completed = journalRecords.lastOrNull { record ->
             record.state == TxnState.COMPLETED &&
                 record.destinationLocator == locator
         } ?: return null
         return RestoredAccess(completed.mimeType)
+    }
+
+    private fun isRestoredProviderUri(locator: String): Boolean = try {
+        val uri = java.net.URI(locator)
+        uri.scheme == "content" && uri.rawAuthority in setOf(
+            "media",
+            RestoreSafDestinationPicker.EXTERNAL_STORAGE_AUTHORITY,
+        ) && uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+    } catch (_: Exception) {
+        false
     }
 }
 
@@ -582,6 +728,8 @@ internal fun encodeRecord(record: JournalRecord): String {
         append(",\"finalDisplayName\":"); append(s(record.finalDisplayName))
         append(",\"mimeType\":"); append(s(record.mimeType))
         append(",\"destinationLocator\":"); append(s(record.destinationLocator))
+        append(",\"destinationParentUri\":"); append(s(record.destinationParentUri))
+        append(",\"savedDisplayName\":"); append(s(record.savedDisplayName))
         append(",\"expectedLength\":"); append(n(record.expectedLength))
         append(",\"verifiedLength\":"); append(n(record.verifiedLength))
         append(",\"verifiedSha256\":"); append(s(record.verifiedSha256))
@@ -614,6 +762,8 @@ internal fun decodeRecord(line: String): JournalRecord? {
         finalDisplayName = finalDisplayName,
         mimeType = stringField(line, "mimeType"),
         destinationLocator = stringField(line, "destinationLocator"),
+        destinationParentUri = stringField(line, "destinationParentUri"),
+        savedDisplayName = stringField(line, "savedDisplayName"),
         expectedLength = longField(line, "expectedLength"),
         verifiedLength = longField(line, "verifiedLength"),
         verifiedSha256 = stringField(line, "verifiedSha256"),

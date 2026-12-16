@@ -137,13 +137,19 @@ class AndroidSafGrantManager(
     }
 
     override fun revoke(treeUri: String) {
-        try {
-            appContext.contentResolver.releasePersistableUriPermission(
-                Uri.parse(treeUri),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-        } catch (e: Exception) {
-            // Already revoked or malformed: revocation is idempotent, stay silent.
+        val uri = try { Uri.parse(treeUri) } catch (_: Exception) { return }
+        // Read-only scan grants and read/write restore grants are independent
+        // persisted bits. Release each separately so a missing bit cannot
+        // prevent revocation of the other one.
+        for (flag in listOf(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )) {
+            try {
+                appContext.contentResolver.releasePersistableUriPermission(uri, flag)
+            } catch (_: Exception) {
+                // Already revoked or not held: idempotent and intentionally silent.
+            }
         }
     }
 

@@ -82,8 +82,6 @@ interface PermissionManager {
      */
     fun isAllFilesAccessGranted(): Boolean
 
-    /** Narrow legacy write access (only meaningful on API <= 28). */
-    fun hasLegacyWriteAccess(): Boolean
 }
 
 class AndroidPermissionManager(
@@ -233,10 +231,6 @@ class AndroidPermissionManager(
 
     override fun isAllFilesAccessGranted(): Boolean =
         Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
-
-    override fun hasLegacyWriteAccess(): Boolean =
-        Build.VERSION.SDK_INT <= 28 &&
-            isGranted(Manifest.permission.WRITE_EXTERNAL_STORAGE)
 
     private fun isGranted(permission: String): Boolean =
         // Context.checkSelfPermission is API 23+; minSdk is 24.

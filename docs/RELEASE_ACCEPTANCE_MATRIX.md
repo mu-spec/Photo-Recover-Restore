@@ -42,15 +42,19 @@ reference preserved actual run evidence; otherwise leave status unchanged.
 
 | ID | Gate | Evidence now | Status / decision |
 |---|---|---|---|
-| RA-24 | Journal backup/device-transfer exclusion | XML rules added for `restore_journal.jsonl` | Source only; runtime backup verification outstanding |
+| RA-24 | Journal and all sensitive app-private backup/device-transfer exclusion | Backup disabled plus root/files/database/shared-preference/external exclusions in legacy and Android 12+ rules | Source only; runtime backup verification outstanding |
 | RA-25 | Installed package version in Settings | PackageManager channel + Settings source | Not compiled/runtime verified |
-| RA-26 | Assistant continuation accessibility | Explicit child semantics source change | TalkBack/keyboard/large text untested |
-| RA-27 | Legacy API 24–28 safe publication on unsupported hard-link filesystems | Hard-link-only fail-closed behavior remains | **BLOCKED: no safe destination alternative** |
-| RA-28 | SAF restore destination lifecycle | Existing SAF covers read tree grants only | **BLOCKED: no destination lifecycle/collision/reconcile implementation** |
-| RA-29 | ZIP64 evidence | Parser source contains ZIP64 paths | Dedicated fixtures and test evidence absent; behavior unverified |
+| RA-26 | Assistant continuation reachability/accessibility | Separate continuation action below higher-priority guidance when a genuine checkpoint exists; explicit child semantics source | Widget, TalkBack/keyboard/large text untested |
+| RA-27 | API 24–28 explicit restore authorization and no legacy write prompt | No `WRITE_EXTERNAL_STORAGE` declaration/request/check; restore-only local SAF tree route in source | **NOT EXECUTED; Android authorization/provider tests required** |
+| RA-28 | SAF restore destination lifecycle and batch use | Picker, persisted grant, streaming create/write/readback, provider name/URI and journal reconciliation source; only local system provider accepted | **PARTIAL SOURCE; provider atomic collision guarantee/create-return crash gap are blockers** |
+| RA-29 | ZIP64 evidence | Valid ZIP64 fixture plus malformed locator-count/EOCD disk and classic multi-disk rejection cases prepared | **NOT EXECUTED; behavior unverified** |
 | RA-30 | Dependency/merged-manifest/security audit | Direct source dependencies known; transitive graph absent | **BLOCKED: resolve/audit later** |
 | RA-31 | 16 KB ABI artifact verification | Gradle packaging source setting only | **NOT EXECUTED; artifact-level gate** |
-| RA-32 | Production signing | Release config uses debug signing | **BLOCKED** |
+| RA-32 | Production signing | Debug signing assignment removed; no dedicated owner release signing configuration provided | **BLOCKED; unsigned/debug-signed release must not ship** |
 | RA-33 | Data Safety/privacy/permission declaration | Draft docs only | Owner and release-evidence review required; not submitted |
 | RA-34 | Play approval/release readiness | No forms/build/device evidence | Not approved; not release-ready |
-| RA-35 | Legacy WRITE permission behavior | Manifest declares WRITE_EXTERNAL_STORAGE through API 28; no category request/call site found in inspected PermissionManager | Runtime grant/write behavior unverified; API 24–28 gate |
+| RA-35 | Legacy WRITE permission behavior | Manifest declaration and PermissionManager check removed; no direct legacy-write restoration operation remains | **Source path absent by design; no permission prompt; SAF route still needs API 24–28 verification** |
+| RA-36 | Secure restored-file Open/Share | Exact completed URI authorization, concrete MIME, temporary read grants and ClipData source | **NOT EXECUTED; intent/provider grant testing required** |
+| RA-37 | PUBLISHING and post-publication journal ownership | Durable intent before provider call; uncertain/published records preserved instead of deletion | **Source + unit cases prepared; no execution** |
+| RA-38 | Provider collision and unresolved-output customer experience | Local provider restriction, no rename, actual-name persistence; no unsafe filename cleanup | **BLOCKED pending provider guarantee and user-facing unresolved-transaction handling** |
+| RA-39 | Correction commit/source integration | Separate local Phase 14 correction commit planned; no remote sync | **Pending final diff review** |

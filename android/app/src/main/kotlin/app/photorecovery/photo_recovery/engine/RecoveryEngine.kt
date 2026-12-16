@@ -17,6 +17,7 @@ import app.photorecovery.photo_recovery.engine.restore.AndroidSourceFreshnessPro
 import app.photorecovery.photo_recovery.engine.restore.MediaStoreRestoreDestinationWriter
 import app.photorecovery.photo_recovery.engine.restore.MediaStoreTrashRestorationService
 import app.photorecovery.photo_recovery.engine.restore.RestoreTransactionJournal
+import app.photorecovery.photo_recovery.engine.restore.RestoreSafDestinationPicker
 import app.photorecovery.photo_recovery.engine.restore.TransactionReconciler
 import app.photorecovery.photo_recovery.engine.restore.UniversalRestorationCoordinator
 import app.photorecovery.photo_recovery.engine.restore.RestoreOutcomeCounters
@@ -52,6 +53,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 /**
  * Composition root for the native recovery engine (manual dependency
@@ -316,13 +318,22 @@ class RecoveryEngine(
     val restoreTransactionJournal = RestoreTransactionJournal.fileBacked(
         java.io.File(appContext.filesDir, "restore_journal.jsonl"),
     )
+    val restoreSafDestinationPicker = RestoreSafDestinationPicker(
+        context = appContext,
+        journal = restoreTransactionJournal,
+        activityProvider = activityProvider,
+    )
 
     val restorationService = UniversalRestorationCoordinator(
         candidateStore = candidateStore,
         trashService = trashRestorationService,
         sourceOpener = mediaStreamOpener,
         destinationOpener = mediaStreamOpener,
-        destinationWriter = MediaStoreRestoreDestinationWriter(appContext),
+        destinationWriter = MediaStoreRestoreDestinationWriter(
+            context = appContext,
+            safPicker = restoreSafDestinationPicker,
+            journal = restoreTransactionJournal,
+        ),
         contentValidators = { category ->
             validatorRegistry.validatorFor(category)
         },
@@ -380,6 +391,8 @@ class RecoveryEngine(
     /** Cancels any active scan and tears down engine-scoped coroutines. */
     fun shutdown() {
         coordinator.shutdown()
+        cancelRestoration()
+        restoreScope.cancel()
         coordinator.eventListener = null
     }
 

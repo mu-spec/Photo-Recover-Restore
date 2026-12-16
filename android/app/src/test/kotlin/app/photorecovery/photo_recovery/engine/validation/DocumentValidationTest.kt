@@ -507,6 +507,42 @@ class DocumentValidationTest {
     }
 
     @Test
+    fun zip64LocatorRejectsMultiDiskAndInvalidDiskCount() {
+        val bytes = zip64Bytes("notes.txt", byteArrayOf(1, 2, 3))
+        // ZIP64 locator is 20 bytes immediately before the classic EOCD;
+        // its final u32 is the number of disks. A split archive is out of scope.
+        bytes[bytes.size - 42 + 16] = 2
+        assertThrows(ZipFormatException::class.java) {
+            ZipPackageReader(ContentOpener { java.io.ByteArrayInputStream(bytes) })
+                .inspect(locator, bytes.size.toLong())
+        }
+
+        val invalidCount = zip64Bytes("notes.txt", byteArrayOf(1, 2, 3))
+        val locator = invalidCount.size - 42
+        for (i in 16..19) invalidCount[locator + i] = 0
+        assertThrows(ZipFormatException::class.java) {
+            ZipPackageReader(ContentOpener { java.io.ByteArrayInputStream(invalidCount) })
+                .inspect(locator, invalidCount.size.toLong())
+        }
+    }
+
+    @Test
+    fun zip64EndRecordRejectsNonzeroDiskNumbers() {
+        val bytes = zip64Bytes("notes.txt", byteArrayOf(1, 2, 3))
+        val signature = byteArrayOf(0x50, 0x4b, 0x06, 0x06)
+        val eocd64 = (0..bytes.size - signature.size).first { offset ->
+            signature.indices.all { i -> bytes[offset + i] == signature[i] }
+        }
+        // Disk number field in ZIP64 EOCD follows signature, record-size,
+        // made-by and needed-version fields.
+        bytes[eocd64 + 16] = 1
+        assertThrows(ZipFormatException::class.java) {
+            ZipPackageReader(ContentOpener { java.io.ByteArrayInputStream(bytes) })
+                .inspect(locator, bytes.size.toLong())
+        }
+    }
+
+    @Test
     fun rarAnd7zSignaturesAreUnsupportedHonestly() {
         val rar = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00) + ByteArray(64)
         val arch = ArchiveContentValidator(

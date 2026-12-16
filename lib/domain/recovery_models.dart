@@ -1282,6 +1282,7 @@ class RestoreItemResult {
     required this.status,
     required this.failureReason,
     this.destinationUri,
+    this.savedFileName,
     this.hashVerificationState = HashVerificationState.unverified,
     this.restorationMethod = RestorationMethod.none,
     this.stage = '',
@@ -1293,6 +1294,7 @@ class RestoreItemResult {
         status: dto.status.toDomain(),
         failureReason: dto.failureReason.toDomain(),
         destinationUri: dto.destinationUri,
+        savedFileName: dto.savedFileName,
         hashVerificationState: dto.hashVerificationState.toDomain(),
         restorationMethod: restorationMethodFromWire(dto.restorationMethod),
         stage: dto.stage,
@@ -1303,6 +1305,8 @@ class RestoreItemResult {
   final RestorationStatus status;
   final FailureReason failureReason;
   final String? destinationUri;
+  /// Provider-confirmed filename actually created by restoration.
+  final String? savedFileName;
   /// Hash state for this item; RESTORED is always verified (Phase 4A:
   /// deferred media is fully hashed at restore time before reporting).
   final HashVerificationState hashVerificationState;

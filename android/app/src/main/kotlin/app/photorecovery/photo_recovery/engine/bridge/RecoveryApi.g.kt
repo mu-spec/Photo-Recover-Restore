@@ -24,7 +24,7 @@ import kotlin.coroutines.resumeWithException
  * Regeneration (from the project root, after `flutter pub get`):
  *   dart run pigeon --input pigeons/recovery_api.dart
  */
-const val recoveryContractVersion: Long = 12L
+const val recoveryContractVersion: Long = 13L
 private object RecoveryApiPigeonUtils {
 
   fun createConnectionError(channelName: String): FlutterError {
@@ -2517,6 +2517,7 @@ data class RestoreItemResultDto (
   val status: RestorationStatus,
   val failureReason: FailureReason,
   val destinationUri: String? = null,
+  val savedFileName: String? = null,
   /**
    * Hash state for this item. RESTORED always VERIFIED (deferred-hash
    * media is fully hashed + re-verified at restore time, Phase 4A).
@@ -2539,11 +2540,12 @@ data class RestoreItemResultDto (
       val status = pigeonVar_list[1] as RestorationStatus
       val failureReason = pigeonVar_list[2] as FailureReason
       val destinationUri = pigeonVar_list[3] as String?
-      val hashVerificationState = pigeonVar_list[4] as HashVerificationState
-      val restorationMethod = pigeonVar_list[5] as String
-      val stage = pigeonVar_list[6] as String
-      val bytesTransferred = pigeonVar_list[7] as Long
-      return RestoreItemResultDto(candidateId, status, failureReason, destinationUri, hashVerificationState, restorationMethod, stage, bytesTransferred)
+      val savedFileName = pigeonVar_list[4] as String?
+      val hashVerificationState = pigeonVar_list[5] as HashVerificationState
+      val restorationMethod = pigeonVar_list[6] as String
+      val stage = pigeonVar_list[7] as String
+      val bytesTransferred = pigeonVar_list[8] as Long
+      return RestoreItemResultDto(candidateId, status, failureReason, destinationUri, savedFileName, hashVerificationState, restorationMethod, stage, bytesTransferred)
     }
   }
   fun toList(): List<Any?> {
@@ -2552,6 +2554,7 @@ data class RestoreItemResultDto (
       status,
       failureReason,
       destinationUri,
+      savedFileName,
       hashVerificationState,
       restorationMethod,
       stage,
@@ -2566,7 +2569,7 @@ data class RestoreItemResultDto (
       return true
     }
     val other = other as RestoreItemResultDto
-    return RecoveryApiPigeonUtils.deepEquals(this.candidateId, other.candidateId) && RecoveryApiPigeonUtils.deepEquals(this.status, other.status) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.destinationUri, other.destinationUri) && RecoveryApiPigeonUtils.deepEquals(this.hashVerificationState, other.hashVerificationState) && RecoveryApiPigeonUtils.deepEquals(this.restorationMethod, other.restorationMethod) && RecoveryApiPigeonUtils.deepEquals(this.stage, other.stage) && RecoveryApiPigeonUtils.deepEquals(this.bytesTransferred, other.bytesTransferred)
+    return RecoveryApiPigeonUtils.deepEquals(this.candidateId, other.candidateId) && RecoveryApiPigeonUtils.deepEquals(this.status, other.status) && RecoveryApiPigeonUtils.deepEquals(this.failureReason, other.failureReason) && RecoveryApiPigeonUtils.deepEquals(this.destinationUri, other.destinationUri) && RecoveryApiPigeonUtils.deepEquals(this.savedFileName, other.savedFileName) && RecoveryApiPigeonUtils.deepEquals(this.hashVerificationState, other.hashVerificationState) && RecoveryApiPigeonUtils.deepEquals(this.restorationMethod, other.restorationMethod) && RecoveryApiPigeonUtils.deepEquals(this.stage, other.stage) && RecoveryApiPigeonUtils.deepEquals(this.bytesTransferred, other.bytesTransferred)
   }
 
   override fun hashCode(): Int {
@@ -2575,6 +2578,7 @@ data class RestoreItemResultDto (
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.status)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.failureReason)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.destinationUri)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.savedFileName)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.hashVerificationState)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.restorationMethod)
     result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.stage)
@@ -2582,7 +2586,7 @@ data class RestoreItemResultDto (
     return result
   }
   override fun toString(): String {
-    return "RestoreItemResultDto(candidateId=$candidateId, status=$status, failureReason=$failureReason, destinationUri=$destinationUri, hashVerificationState=$hashVerificationState, restorationMethod=$restorationMethod, stage=$stage, bytesTransferred=$bytesTransferred)"
+    return "RestoreItemResultDto(candidateId=$candidateId, status=$status, failureReason=$failureReason, destinationUri=$destinationUri, savedFileName=$savedFileName, hashVerificationState=$hashVerificationState, restorationMethod=$restorationMethod, stage=$stage, bytesTransferred=$bytesTransferred)"
   }
 }
 

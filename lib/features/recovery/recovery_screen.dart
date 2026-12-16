@@ -387,6 +387,21 @@ class RecoveryScreen extends StatelessWidget {
             recommendation: guidance,
             onAction: (action) => _handleGuidanceAction(context, c, action),
           ),
+          // Guidance shows the highest-priority recommendation. Keep a real
+          // checkpoint continuation reachable even when an unrelated access
+          // recommendation currently occupies that single-card slot.
+          if (c.canContinueIncomplete &&
+              guidance.ruleId != 'incomplete_scan_continuable')
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: scanning
+                    ? null
+                    : () => c.startScan(continueIncomplete: true),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Continue incomplete scan'),
+              ),
+            ),
         ],
         const SizedBox(height: AppSpacing.x1),
         const Center(
@@ -1770,7 +1785,8 @@ class RecoveryScreen extends StatelessWidget {
             state: outcome.hashVerificationState,
           )
         : (label: text, color: color, icon: icon);
-    final destination = _destinationLabel(outcome.destinationUri);
+    final destination = outcome.savedFileName ??
+        _destinationLabel(outcome.destinationUri);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,

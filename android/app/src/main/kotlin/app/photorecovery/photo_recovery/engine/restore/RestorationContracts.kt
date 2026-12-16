@@ -41,6 +41,8 @@ data class RestoreItemResult(
     val status: RestorationStatus,
     val failureReason: FailureReason = FailureReason.NONE,
     val destinationUri: String? = null,
+    /** Provider-confirmed filename actually saved by restoration. */
+    val savedFileName: String? = null,
     /**
      * Hash verification state for this item (Phase 4A). RESTORED items
      * always carry VERIFIED — including T-34 deferred-hash media, whose

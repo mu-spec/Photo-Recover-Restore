@@ -42,7 +42,7 @@ class UniversalRestorationCoordinatorCorrectionsTest {
 
         override fun freeBytesFor(category: FileCategory): Long? = null
 
-        override fun create(spec: DestinationSpec): DestinationHandle? {
+        override suspend fun create(spec: DestinationSpec): DestinationHandle? {
             createCalls++
             val uri = "dest://$createCalls/${spec.displayName}"
             return object : DestinationHandle {

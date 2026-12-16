@@ -48,9 +48,13 @@ class RestoreTransactionJournalTest {
     ) : OwnedDestinationInspector {
         val deleted = mutableListOf<String>()
         val published = mutableListOf<String>()
+        val findStagingCalls = mutableListOf<String>()
         var stagingHit: String? = null
 
-        override fun findStaging(stagingName: String): String? = stagingHit
+        override fun findStaging(stagingName: String): String? {
+            findStagingCalls += stagingName
+            return stagingHit
+        }
 
         override fun exists(locator: String): Boolean = locator in present
 
@@ -117,6 +121,26 @@ class RestoreTransactionJournalTest {
         assertEquals(1, report.abandoned)
         assertTrue(inspector.deleted.isEmpty())
         assertEquals(TxnState.ABANDONED, journal.record("t1")!!.state)
+    }
+
+    @Test
+    fun interruptedPickerIsCancelledButUnknownCreatedDocumentIsNeverSearchedOrDeleted() {
+        val storage = InMemoryRestoreJournalStorage()
+        val journal = RestoreTransactionJournal(storage, clock = { 10L })
+        assertTrue(journal.prepared(record("picker", TxnState.PREPARED)))
+        assertTrue(journal.awaitingDestination("picker"))
+        assertTrue(journal.prepared(record("creating", TxnState.PREPARED)))
+        assertTrue(journal.destinationTreeSelected("creating", "content://tree/selected"))
+        assertTrue(journal.destinationCreationStarted("creating", "content://tree/selected"))
+        val inspector = FakeInspector()
+
+        val report = TransactionReconciler.reconcile(journal, inspector, nowMs = 20L)
+
+        assertEquals(TxnState.CANCELLED, journal.record("picker")!!.state)
+        assertEquals(TxnState.CREATING_DESTINATION, journal.record("creating")!!.state)
+        assertEquals(1, report.retainedForRetry)
+        assertTrue(inspector.deleted.isEmpty())
+        assertTrue(inspector.findStagingCalls.isEmpty())
     }
 
     @Test
@@ -198,6 +222,61 @@ class RestoreTransactionJournalTest {
         assertEquals(1, report.completedAfterInterruption)
         assertTrue(inspector.deleted.isEmpty())
         assertEquals(TxnState.COMPLETED, journal.record("t1")!!.state)
+    }
+
+    @Test
+    fun matchingPublicationIntentIsReconciledWithoutDeletingOwnedBytes() {
+        val bytes = "verified-before-provider-call".toByteArray()
+        val uri = "content://media/external/downloads/800"
+        val journal = journalOf(
+            record(
+                "t-publishing", TxnState.PUBLISHING,
+                destination = uri,
+                sha = shaOf(bytes),
+                length = bytes.size.toLong(),
+            ),
+        )
+        val inspector = FakeInspector()
+        inspector.present[uri] = bytes
+
+        val report = TransactionReconciler.reconcile(journal, inspector, nowMs = 200L)
+
+        assertEquals(1, report.completedAfterInterruption)
+        assertEquals(listOf(uri), inspector.published)
+        assertTrue(inspector.deleted.isEmpty())
+        assertEquals(TxnState.COMPLETED, journal.record("t-publishing")!!.state)
+    }
+
+    @Test
+    fun publicationIntentAndPublishedOutputsAreNeverDeletedOnMismatch() {
+        val storage = InMemoryRestoreJournalStorage()
+        val journal = RestoreTransactionJournal(storage, clock = { 10L })
+        val bytes = "expected-complete-output".toByteArray()
+        val expectedHash = shaOf(bytes)
+        val publishingUri = "content://media/external/downloads/801"
+        val publishedUri = "content://media/external/downloads/802"
+        assertTrue(journal.prepared(record("publishing", TxnState.PREPARED)))
+        assertTrue(journal.allocated("publishing", publishingUri, "photo.jpg"))
+        assertTrue(journal.verified("publishing", expectedHash, bytes.size.toLong()))
+        assertTrue(journal.publishing("publishing", publishingUri, "photo.jpg"))
+        assertTrue(journal.prepared(record("published", TxnState.PREPARED)))
+        assertTrue(journal.allocated("published", publishedUri, "photo.jpg"))
+        assertTrue(journal.verified("published", expectedHash, bytes.size.toLong()))
+        assertTrue(journal.publishing("published", publishedUri, "photo.jpg"))
+        assertTrue(journal.published("published", publishedUri, "photo.jpg"))
+        val inspector = FakeInspector(
+            present = mutableMapOf(
+                publishingUri to "modified".toByteArray(),
+                publishedUri to "modified".toByteArray(),
+            ),
+        )
+
+        val report = TransactionReconciler.reconcile(journal, inspector, nowMs = 20L)
+
+        assertEquals(TxnState.PUBLISHING, journal.record("publishing")!!.state)
+        assertEquals(TxnState.PUBLISHED, journal.record("published")!!.state)
+        assertEquals(2, report.retainedForRetry)
+        assertTrue(inspector.deleted.isEmpty())
     }
 
     @Test
@@ -286,12 +365,36 @@ class RestoreTransactionJournalTest {
                 listOf(completed.copy(destinationLocator = "/storage/emulated/0/Pictures/photo.jpg")),
             ),
         )
-        // Ledger hit authorizes with its MIME.
+        // Ledger hits remain restricted to the two app-supported provider authorities.
+        val mediaLocator = "content://media/external/images/media/123"
         assertEquals(
             "image/png",
             RestoredAccessResolver.resolve(
-                "content://x/1",
-                mapOf("content://x/1" to "image/png"),
+                mediaLocator,
+                mapOf(mediaLocator to "image/png"),
+                emptyList(),
+            )?.mimeType,
+        )
+        assertNull(
+            RestoredAccessResolver.resolve(
+                "content://attacker.example/1",
+                mapOf("content://attacker.example/1" to "image/png"),
+                emptyList(),
+            ),
+        )
+        assertNull(
+            RestoredAccessResolver.resolve(
+                "$mediaLocator?redirect=content://attacker.example/1",
+                mapOf("$mediaLocator?redirect=content://attacker.example/1" to "image/png"),
+                emptyList(),
+            ),
+        )
+        val safLocator = "content://${RestoreSafDestinationPicker.EXTERNAL_STORAGE_AUTHORITY}/tree/primary%3ADownload/document/primary%3ADownload%2Fphoto.jpg"
+        assertEquals(
+            "image/jpeg",
+            RestoredAccessResolver.resolve(
+                safLocator,
+                mapOf(safLocator to "image/jpeg"),
                 emptyList(),
             )?.mimeType,
         )

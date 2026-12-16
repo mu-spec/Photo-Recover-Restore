@@ -1,5 +1,6 @@
 package app.photorecovery.photo_recovery.engine.bridge
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 
@@ -36,6 +37,14 @@ import kotlinx.coroutines.withTimeout
  * outcomes. No image bytes and no complete collections cross this bridge:
  * candidates are pulled in pages, pushed only as bounded batches.
  */
+private fun validOpaqueId(value: String): Boolean =
+    value.isNotBlank() && value.length <= 512 && value.none { it.isISOControl() }
+
+private fun safeConcreteMimeType(value: String): Boolean =
+    value.length <= 127 && value.matches(
+        Regex("[A-Za-z0-9.+_-]+/[A-Za-z0-9.+_-]+"),
+    ) && !value.contains('*')
+
 class RecoveryHostApiImpl(
     private val engine: RecoveryEngine,
 ) : RecoveryHostApi {
@@ -57,6 +66,9 @@ class RecoveryHostApiImpl(
         // independently; DOCUMENT/OTHER scopes need no runtime permission
         // and contribute none. ALL asks for every media plane in one
         // in-context dialog.
+        if (scopes.size > ScanScope.values().size) {
+            throw FlutterError(CODE_INVALID_REQUEST, "Too many scan scopes", null)
+        }
         val categories = scopes.flatMap { scope ->
             when (scope) {
                 ScanScope.ALL -> listOf(
@@ -78,6 +90,7 @@ class RecoveryHostApiImpl(
         sessionId: String,
         candidateId: String,
     ): Boolean {
+        if (!validOpaqueId(sessionId) || !validOpaqueId(candidateId)) return false
         val candidate = engine.candidateStore.find(sessionId, candidateId)
             ?: return false
         if (candidate.category != FileCategory.AUDIO) return false
@@ -102,23 +115,30 @@ class RecoveryHostApiImpl(
         // merely similar locators are rejected. Content URIs only,
         // validated MIME, single-intent temporary read grant, never
         // automatic execution.
-        val access = engine.restorationService.accessRecord(locator)
-            ?: return false
+        if (locator.length > 4096) return false
+        val access = try {
+            engine.restorationService.accessRecord(locator)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        val activity = engine.activityProvider() ?: return false
         val uri = try {
-            Uri.parse(locator)
+            Uri.parse(locator).takeIf { it.scheme == "content" } ?: return false
         } catch (e: Exception) {
             return false
         }
         val mime = access.mimeType
-            ?: try {
-                activityContentResolver().getType(uri)
-            } catch (e: Exception) {
-                null
+            ?: try { activity.contentResolver.getType(uri) } catch (_: Exception) { null }
+            ?: return false
+        if (!safeConcreteMimeType(mime)) return false
+        val intent = try {
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                clipData = ClipData.newUri(activity.contentResolver, "Recovered file", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            ?: "*/*"
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+            return false
         }
         return launchIntent(intent)
     }
@@ -126,33 +146,39 @@ class RecoveryHostApiImpl(
     override suspend fun shareRestoredFile(locator: String): Boolean {
         // Same authorization as open (§6), ACTION_SEND with a temporary
         // per-intent read grant and a user-chosen target via chooser.
-        val access = engine.restorationService.accessRecord(locator)
-            ?: return false
+        if (locator.length > 4096) return false
+        val access = try {
+            engine.restorationService.accessRecord(locator)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        val activity = engine.activityProvider() ?: return false
         val uri = try {
-            Uri.parse(locator)
+            Uri.parse(locator).takeIf { it.scheme == "content" } ?: return false
         } catch (e: Exception) {
             return false
         }
         val mime = access.mimeType
-            ?: try {
-                activityContentResolver().getType(uri)
-            } catch (e: Exception) {
-                null
+            ?: try { activity.contentResolver.getType(uri) } catch (_: Exception) { null }
+            ?: return false
+        if (!safeConcreteMimeType(mime)) return false
+        val intent = try {
+            Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newUri(activity.contentResolver, "Recovered file", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            ?: "*/*"
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = mime
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+            return false
         }
-        return launchIntent(
-            Intent.createChooser(intent, "Share recovered file"),
-        )
+        val chooser = try {
+            Intent.createChooser(intent, "Share recovered file")
+        } catch (_: Exception) {
+            return false
+        }
+        return launchIntent(chooser)
     }
-
-    private fun activityContentResolver() =
-        engine.activityProvider()?.contentResolver
-            ?: throw IllegalStateException("no_activity")
 
     private suspend fun launchIntent(intent: Intent): Boolean {
         val activity = engine.activityProvider() ?: return false
@@ -197,6 +223,13 @@ class RecoveryHostApiImpl(
                 request.contractVersion,
             )
         }
+        if ((request.sourceIds?.size ?: 0) > 128 ||
+            request.sourceIds.orEmpty().any { !validOpaqueId(it) } ||
+            request.batchSize !in 1L..500L ||
+            request.maxConcurrency !in 0L..8L
+        ) {
+            throw FlutterError(CODE_INVALID_REQUEST, "Invalid scan request bounds", null)
+        }
         return when (val result = engine.coordinator.start(request.toNative())) {
             is StartScanResult.Started -> result.sessionId
             is StartScanResult.AlreadyRunning -> throw FlutterError(
@@ -208,9 +241,12 @@ class RecoveryHostApiImpl(
     }
 
     override fun cancelScan(sessionId: String): Boolean =
-        engine.coordinator.cancel(sessionId)
+        validOpaqueId(sessionId) && engine.coordinator.cancel(sessionId)
 
     override fun getDiagnostics(sessionId: String): DiagnosticsDto {
+        if (!validOpaqueId(sessionId)) {
+            throw FlutterError(CODE_SESSION_NOT_FOUND, "Unknown or expired scan session", null)
+        }
         val diagnostics = engine.coordinator.diagnostics(sessionId)
             ?: throw FlutterError(
                 CODE_SESSION_NOT_FOUND,
@@ -226,6 +262,15 @@ class RecoveryHostApiImpl(
         offset: Long,
         limit: Long,
     ): CandidatePageDto {
+        if (!validOpaqueId(sessionId)) {
+            return CandidatePageDto(
+                sessionId = sessionId.take(256),
+                totalMatching = 0L,
+                offset = offset.coerceAtLeast(0L),
+                candidates = emptyList(),
+                hasMore = false,
+            )
+        }
         val page = engine.coordinator.candidatesPage(
             sessionId = sessionId,
             domainFilter = domainFilter?.let { dtoDomain ->
@@ -244,16 +289,30 @@ class RecoveryHostApiImpl(
         candidateId: String,
         maxWidthPx: Long,
     ): CandidatePreviewDto {
+        if (!validOpaqueId(sessionId) || !validOpaqueId(candidateId)) {
+            return CandidatePreviewDto(
+                candidateId = candidateId.take(256),
+                available = false,
+                reasonCode = "candidate_not_found",
+            )
+        }
         val candidate = engine.candidateStore.find(sessionId, candidateId)
             ?: return CandidatePreviewDto(
                 candidateId = candidateId,
                 available = false,
                 reasonCode = "candidate_not_found",
             )
-        return engine.previewGenerator.generate(candidate, maxWidthPx.toInt()).toDto()
+        return engine.previewGenerator.generate(
+            candidate,
+            maxWidthPx.coerceIn(1L, 4096L).toInt(),
+        ).toDto()
     }
 
     override suspend fun restoreCandidates(request: RestoreRequestDto): RestoreReportDto {
+        if (!validOpaqueId(request.sessionId) || request.candidateIds.size > 500 ||
+            request.candidateIds.any { !validOpaqueId(it) }) {
+            throw FlutterError(CODE_INVALID_REQUEST, "Invalid restoration request", null)
+        }
         // Launched in the engine scope so cancelRestoration() can cancel
         // coordinator work mid-flight (§7). The coordinator converts
         // cancellation into per-item CANCELLED outcomes and returns a
@@ -292,6 +351,7 @@ class RecoveryHostApiImpl(
 
     companion object {
         const val CODE_INVALID_CONTRACT = "invalid_contract"
+        const val CODE_INVALID_REQUEST = "invalid_request"
         const val CODE_SCAN_ALREADY_RUNNING = "scan_already_running"
         const val CODE_SESSION_NOT_FOUND = "session_not_found"
 

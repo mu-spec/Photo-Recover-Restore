@@ -43,9 +43,10 @@
 |---|---|---|
 | Application ID / min API / target API / ABI filters | Gradle source says ID fixed, min 24, target/compile 36, arm64-v8a and x86_64 | Source only |
 | Production INTERNET permission | Not in inspected main manifest; debug/profile declare it | Merged manifest uninspected |
-| Release signing | Release block currently uses debug signing | **Release blocker** |
+| Release signing | Debug signing assignment removed; no owner-managed release signing config supplied | **Release blocker** |
 | Photo/video permission review | Broad media permissions declared in source | Play declaration not submitted/reviewed |
-| Backup rules | Explicit journal exclusion added | Runtime behavior unverified |
+| Backup rules | Backup disabled; root/files/database/shared-preference/external domains excluded in legacy and Android 12+ cloud/device-transfer rules | Runtime behavior unverified |
 | Privacy/Data Safety | Drafts only | Owner + dependency audit required |
 | 16 KB / artifact / ABI | No AAB/APK built | Not verified |
+| API 24–28 restore | Local system external-storage SAF picker source; no WRITE_EXTERNAL_STORAGE prompt or direct-write restoration path | Provider/lifecycle verification outstanding; no compatibility claim |
 | Play approval | No forms submitted | Not approved |

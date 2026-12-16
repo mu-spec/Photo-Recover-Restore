@@ -142,14 +142,33 @@ Ledger rules: (1) corrections never clear rows — only owner re-runs with prese
 
 This addendum preserves the historical owner-reported ledger above. It does not clear any item or supersede its status. Phase 14 adds `docs/FINAL_CONSOLIDATED_VERIFICATION_PLAN.md` and `docs/RELEASE_ACCEPTANCE_MATRIX.md` for security, privacy, backup, Play and artifact requirements.
 
-- Verify explicit backup exclusions for `files/restore_journal.jsonl` on applicable cloud backup and device-transfer paths.
+- Verify explicit backup exclusions for all app-private domains and AtomicFile companions on applicable cloud backup and device-transfer paths.
 - Verify the Settings package version against installed PackageManager version name/code.
-- Verify recommendation text and continuation action are separately reachable through TalkBack, keyboard/switch access and large text.
+- Verify recommendation text and continuation action are separately reachable through TalkBack, keyboard/switch access and large text, including when a higher-priority recommendation is present.
 - Audit merged release manifest, permission usage, resolved/transitive dependencies, SDK network/data behavior and native libraries.
-- Prepare API 24–36 permission and restoration matrix, with special tests for legacy hard-link-unsupported filesystems and any future SAF destination route.
-- Reconcile ZIP64 documentation with parser source; dedicated ZIP64 fixtures and executed tests remain outstanding.
-- Complete journal durability/failure-injection, transaction ownership, collision, cancellation and power-loss verification.
-- Verify release artifact ABI content, signing, target API and native ELF 16 KB alignment.
+- Prepare API 24–36 permission and restoration matrix. API 24–28 uses a restricted local SAF tree path in source; test absence of legacy write permission, picker lifecycle, persisted grants, collisions, interruption and provider behavior. No direct legacy-write path is currently supported.
+- Reconcile ZIP64 documentation with parser source; valid/malformed ZIP64 and multi-disk fixtures are prepared but remain unexecuted.
+- Complete journal durability/failure-injection, readback, transaction ownership, collision, cancellation and power-loss verification.
+- Verify release artifact ABI content, owner-managed signing, target API and native ELF 16 KB alignment.
 - Review Play Photo/Video permission declaration, Data Safety, privacy policy, App Content/listing and licensing only after evidence and owner input.
 
 No Phase 14 item is marked passed merely because source or documentation was added. No prohibited analysis, tests, compilation, build, device, CI, benchmark or Play submission was run in Phase 14.
+
+### Phase 14 correction ledger additions (source-prepared; no execution)
+
+These rows are additive. They preserve every historical ledger result above and do not clear a prior release blocker. Scenario inventory is maintained in `docs/FINAL_CONSOLIDATED_VERIFICATION_PLAN.md`.
+
+| ID | Gate | Source / prepared evidence | Status |
+|---|---|---|---|
+| L-28 | API 24–28 explicit SAF restore authorization and permission separation | Restricted local external-storage tree picker, durable grant selection/reuse, streaming writer source; legacy write permission absent | **NOT EXECUTED; provider and lifecycle blocker** |
+| L-29 | SAF collisions, actual names/URIs, complete output verification and transaction interruption | Provider create/no-rename strategy, independent destination rehash and journal ownership source; unknown create-return crash window retained without filename cleanup | **PARTIAL SOURCE; atomic collision and interruption blocker** |
+| L-30 | Journal readback, AtomicFile companions, corruption/failure, recovery and concurrent mutation | Sync/readback/strict decode source and prepared failure/reconciliation tests | **NOT EXECUTED; durability release blocker** |
+| L-31 | Backup privacy across sensitive app-private domains and AtomicFile companions | `allowBackup=false`, legacy backup exclusions, cloud/device-transfer exclusions | **SOURCE ONLY; OS behavior not verified** |
+| L-32 | Continuation reachability below higher-priority guidance | Separate UI continuation action when genuine checkpoint exists; pre-existing guidance/controller cases retained | **NOT EXECUTED; widget/accessibility verification outstanding** |
+| L-33 | Every exposed recovery bridge operation and request authorization | Bounded opaque IDs/restore counts/page/preview sizes, resolver authority restriction, user-grant Open/Share source | **SOURCE ONLY; bridge/runtime grant tests outstanding** |
+| L-34 | Secure Open/Share authorization and temporary URI grants | Exact successful-ledger/completed-journal check, supported content authorities, MIME requirement, ClipData + read grant source | **NOT EXECUTED; platform intent/grant tests outstanding** |
+| L-35 | Valid and malformed ZIP64, ZIP64 multi-disk and classic multi-disk | Valid ZIP64 fixture retained; malformed locator-count, ZIP64 EOCD disk and classic multi-disk cases prepared in source | **NOT EXECUTED; ZIP64 remains unverified** |
+| L-36 | Release signing, merged manifest, dependency graph, ABI and 16 KB native support | Release no longer points at debug signing; configured API/ABI/native packaging settings are source only | **RELEASE BLOCKER; owner signing and artifact evidence absent** |
+| L-37 | Asset provenance/legal clearance and privacy/Play owner input | Repository source notes inventoried; no independent rights or policy verification | **OWNER/LEGAL INPUT REQUIRED; not cleared** |
+
+No row above may be marked PASS from source inspection or test preparation. No Phase 15 work is included or authorized by this addendum.

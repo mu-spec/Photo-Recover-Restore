@@ -14,7 +14,9 @@ The source note records Unsplash License and commercial use permission as the ra
 
 ## Other assets and dependencies
 
-No other custom bundled hero files are declared in the inspected pubspec excerpt; Flutter Material icons and transitive package assets still require inventory. No resolved dependency graph, package license report, font inventory, screenshot rights review, trademarks clearance, store listing asset audit, or native library license audit was completed.
+The repository also contains `assets/brand/app_recovery_mark.svg`, its Android adaptive-icon vector counterpart `android/app/src/main/res/drawable/ic_launcher_foreground.xml`, and density launcher PNGs under `android/app/src/main/res/mipmap-*`. `assets/brand/SOURCES.md` describes the mark as hand-authored/original; this is a project provenance statement, not independent authorship or trademark clearance. The mark SVG is not listed in the current `pubspec.yaml` Flutter asset bundle, while the launcher resources are Android app resources.
+
+No other custom bundled hero files are declared in the inspected pubspec excerpt; Flutter Material icons and transitive package assets still require inventory. No resolved dependency graph, package license report, font inventory, screenshot rights review, trademark clearance, store listing asset audit, or native library license audit was completed.
 
 ## Before distribution
 

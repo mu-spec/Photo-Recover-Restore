@@ -35,6 +35,16 @@ class MainActivity : FlutterFragmentActivity() {
             createdEngine.safGrantManager.onTreePicked(result.data?.data)
         }
         createdEngine.safGrantManager.attachLauncher(safLauncher)
+        val restoreDestinationLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult(),
+        ) { result ->
+            val data = result.data
+            createdEngine.restoreSafDestinationPicker.onTreePicked(
+                resultUri = if (result.resultCode == RESULT_OK) data?.data else null,
+                resultFlags = data?.flags ?: 0,
+            )
+        }
+        createdEngine.restoreSafDestinationPicker.attachLauncher(restoreDestinationLauncher)
         super.onCreate(savedInstanceState)
     }
 

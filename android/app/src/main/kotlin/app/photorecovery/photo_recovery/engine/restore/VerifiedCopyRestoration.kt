@@ -31,13 +31,13 @@ import kotlinx.coroutines.withContext
  * copies, Files-trash copy-recovery and embedded byte-range extraction:
  *
  *  PREPARING -> VERIFYING_SOURCE -> COPYING -> VERIFYING_DESTINATION ->
- *  PUBLISHING -> COMPLETED (or FAILED / CANCELLED).
+ *  VERIFIED -> PUBLISHING intent -> PUBLISHED -> COMPLETED (or FAILED / CANCELLED).
  *
  * Transaction safety: a journal record is written BEFORE the destination
- * is created, under a deterministic staging name derived from the
- * transaction id. Startup reconciliation can therefore always tell an
- * owned incomplete output (delete) from a verified/committed one
- * (publish/preserve). Legacy destinations stage under `.staging/` and
+ * is created, and a durable PUBLISHING intent precedes the provider call.
+ * Startup reconciliation may delete only an exact owned destination that
+ * has not entered publication; uncertain or published outputs are preserved.
+ * Legacy destinations stage under `.staging/` and
  * are published by claim + atomic move — partial files never appear
  * under final recovered names.
  *
@@ -103,6 +103,49 @@ class VerifiedCopyRestorer(
             return failed(candidate, method, FailureReason.STALE_CANDIDATE)
         }
 
+        val prior = try {
+            journal.records().lastOrNull {
+                it.sessionId == candidate.sessionId &&
+                    it.candidateId == candidate.candidateId
+            }
+        } catch (_: Exception) {
+            return failed(candidate, method, FailureReason.DESTINATION_UNAVAILABLE)
+        }
+        if (prior != null && prior.state == TxnState.COMPLETED) {
+            val locator = prior.destinationLocator
+            val expectedSha = prior.verifiedSha256
+            val expectedLength = prior.verifiedLength
+            val priorBytes = if (locator != null && expectedSha != null && expectedLength != null) {
+                try {
+                    hashStream(destinationOpener.open(locator))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            if (priorBytes != null && priorBytes.sha256Hex == expectedSha &&
+                priorBytes.total == expectedLength
+            ) {
+                return RestoreItemResult(
+                    candidateId = candidate.candidateId,
+                    status = RestorationStatus.RESTORED,
+                    destinationUri = locator,
+                    savedFileName = prior.savedDisplayName,
+                    hashVerificationState = HashVerificationState.VERIFIED,
+                    restorationMethod = method,
+                    stage = RestorationStage.COMPLETED,
+                    bytesTransferred = priorBytes.total,
+                )
+            }
+            return failed(candidate, method, FailureReason.INTEGRITY_VERIFICATION_FAILED)
+        }
+        if (prior != null && !prior.isTerminal) {
+            // Do not create a duplicate output while a previous transaction
+            // still owns an unresolved picker/provider destination.
+            return failed(candidate, method, FailureReason.DESTINATION_UNAVAILABLE)
+        }
+
         val txnId = UUID.randomUUID().toString()
         val extension = RestoreFileNaming.extensionFor(candidate)
         val finalName = RestoreFileNaming.displayNameFor(candidate, extension)
@@ -111,6 +154,7 @@ class VerifiedCopyRestorer(
         // covered because reconciliation can find this exact name.
         val stagingName = "frtxn-" + txnId.take(13) + "-" + finalName
         val spec = DestinationSpec(
+            transactionId = txnId,
             displayName = finalName,
             stagingName = stagingName,
             mimeType = candidate.mimeType,
@@ -144,6 +188,7 @@ class VerifiedCopyRestorer(
         }
 
         var handle: DestinationHandle? = null
+        var publicationIntentRecorded = false
         try {
             // ---- PREPARING: space pre-check (advisory; write errors are
             // authoritative). ----
@@ -228,6 +273,15 @@ class VerifiedCopyRestorer(
             onStage(candidate.candidateId, RestorationStage.COPYING)
             handle = try {
                 destinationWriter.create(spec)
+            } catch (e: DestinationPickerCancelledException) {
+                journal.cancelled(txnId)
+                onStage(candidate.candidateId, RestorationStage.CANCELLED)
+                return RestoreItemResult(
+                    candidateId = candidate.candidateId,
+                    status = RestorationStatus.CANCELLED,
+                    failureReason = FailureReason.USER_CANCELLED,
+                    stage = RestorationStage.CANCELLED,
+                )
             } catch (e: SecurityException) {
                 return failJournaled(txnId, candidate, method, FailureReason.PERMISSION_DENIED)
             } catch (e: IOException) {
@@ -237,7 +291,7 @@ class VerifiedCopyRestorer(
             } ?: return failJournaled(
                 txnId, candidate, method, FailureReason.DESTINATION_UNAVAILABLE,
             )
-            if (!journal.allocated(txnId, handle.uri)) {
+            if (!journal.allocated(txnId, handle.uri, handle.savedDisplayName)) {
                 // Ownership record not durable: untracked output must not
                 // survive — clean it up and fail honestly (§25).
                 return failWithCleanup(
@@ -344,17 +398,36 @@ class VerifiedCopyRestorer(
 
             // ---- PUBLISHING: confirmation required before COMPLETED. ----
             onStage(candidate.candidateId, RestorationStage.PUBLISHING)
-            val finalUri = handle.publish()
-            if (finalUri == null) {
+            val publishedHandle = requireNotNull(handle)
+            if (!journal.publishing(
+                    txnId,
+                    publishedHandle.uri,
+                    publishedHandle.savedDisplayName,
+                )
+            ) {
                 return failWithCleanup(
-                    txnId, handle, candidate, method,
+                    txnId, publishedHandle, candidate, method,
                     FailureReason.DESTINATION_UNAVAILABLE,
                     HashVerificationState.VERIFIED, written.total,
                 ).also { handle = null }
             }
+            // From this durable point onward a provider call could have made
+            // the URI visible even if it throws or the process dies. Never
+            // delete/terminalize it speculatively; reconciliation must inspect
+            // this exact URI and preserve unreadable/mismatched outputs.
+            publicationIntentRecorded = true
+            val finalUri = publishedHandle.publish()
+            if (finalUri == null) {
+                handle = null
+                return failed(
+                    candidate, method, FailureReason.DESTINATION_UNAVAILABLE,
+                    HashVerificationState.VERIFIED, written.total,
+                )
+            }
             // Publication is now outside the staging handle's cleanup
             // ownership. Never delete this path after publication: on
             // shared storage another actor could replace it in a race.
+            val savedFileName = publishedHandle.savedDisplayName
             handle = null
             // Re-read the final locator, not just the staging object, to
             // verify bytes survived the publication boundary unchanged.
@@ -372,9 +445,12 @@ class VerifiedCopyRestorer(
                 publishedHash.total != written.total ||
                 publishedHash.sha256Hex != written.sha256Hex
             ) {
-                journal.published(txnId, finalUri)
-                return failWithCleanup(
-                    txnId, null, candidate, method,
+                // Keep the exact journal-owned published locator nonterminal;
+                // reconciliation may re-hash it but never deletes it.
+                journal.published(txnId, finalUri, savedFileName)
+                return failed(
+                    candidate,
+                    method,
                     if (publishedHash == null) FailureReason.DESTINATION_UNAVAILABLE
                     else FailureReason.INTEGRITY_VERIFICATION_FAILED,
                     if (publishedHash == null) HashVerificationState.NOT_AVAILABLE
@@ -382,10 +458,22 @@ class VerifiedCopyRestorer(
                     written.total,
                 )
             }
-            // If this journal update is not durable the record remains
-            // verified; the valid published file is preserved (§26).
-            journal.published(txnId, finalUri)
-            journal.completed(txnId) // best-effort; reconciler completes lagging records
+            // A published output is not reported successful until its exact
+            // locator/name and terminal completion can be read back from the
+            // durable journal. On failure, retain the valid output and leave
+            // the last nonterminal ownership record for reconciliation.
+            if (!journal.published(txnId, finalUri, savedFileName)) {
+                return failed(
+                    candidate, method, FailureReason.DESTINATION_UNAVAILABLE,
+                    HashVerificationState.VERIFIED, written.total,
+                )
+            }
+            if (!journal.completed(txnId)) {
+                return failed(
+                    candidate, method, FailureReason.DESTINATION_UNAVAILABLE,
+                    HashVerificationState.VERIFIED, written.total,
+                )
+            }
 
             onStage(candidate.candidateId, RestorationStage.COMPLETED)
             return RestoreItemResult(
@@ -393,21 +481,37 @@ class VerifiedCopyRestorer(
                 status = RestorationStatus.RESTORED,
                 failureReason = FailureReason.NONE,
                 destinationUri = finalUri,
+                savedFileName = savedFileName,
                 hashVerificationState = HashVerificationState.VERIFIED,
                 restorationMethod = method,
                 stage = RestorationStage.COMPLETED,
                 bytesTransferred = written.total,
             )
         } catch (e: CancellationException) {
-            val cleanupFailed = handle?.let { !cleanup(it) } ?: false
-            journal.cancelled(txnId, cleanupFailed = cleanupFailed)
+            if (publicationIntentRecorded) {
+                // Keep the exact PUBLISHING/PUBLISHED journal ownership; a
+                // cancellation cannot establish that provider publication
+                // failed, so deleting would risk removing a visible file.
+                handle = null
+            } else {
+                val cleanupFailed = handle?.let { !cleanup(it) } ?: false
+                journal.cancelled(txnId, cleanupFailed = cleanupFailed)
+            }
             onStage(candidate.candidateId, RestorationStage.CANCELLED)
             throw e
         } catch (e: SecurityException) {
+            if (publicationIntentRecorded) {
+                handle = null
+                return failed(candidate, method, FailureReason.PERMISSION_DENIED)
+            }
             val cleanupFailed = handle?.let { !cleanup(it) } ?: false
             journal.failed(txnId, cleanupFailed = cleanupFailed)
             return failed(candidate, method, FailureReason.PERMISSION_DENIED)
         } catch (e: IOException) {
+            if (publicationIntentRecorded) {
+                handle = null
+                return failed(candidate, method, FailureReason.IO_ERROR)
+            }
             val cleanupFailed = handle?.let { !cleanup(it) } ?: false
             journal.failed(txnId, cleanupFailed = cleanupFailed)
             return failed(candidate, method, FailureReason.IO_ERROR)
@@ -592,8 +696,13 @@ class VerifiedCopyRestorer(
     }
 }
 
+/** User cancelled a destination picker; this is not a generic storage failure. */
+class DestinationPickerCancelledException : IOException("destination_picker_cancelled")
+
 /** Where verified copies are written (Phase 8 + corrections §1/§4). */
 data class DestinationSpec(
+    /** Durable journal transaction that owns this selection/write. */
+    val transactionId: String,
     /** Final collision-safe display name (applied at publication). */
     val displayName: String,
     /** Deterministic per-transaction staging name (journaled first). */
@@ -607,6 +716,8 @@ data class DestinationSpec(
 interface DestinationHandle {
     /** Locator the destination opener can re-read (staging locator). */
     val uri: String
+    /** Actual provider-confirmed name after publication; null before. */
+    val savedDisplayName: String? get() = null
     fun openOutput(): OutputStream
     /**
      * Publishes under the final name and confirms success with the
@@ -629,7 +740,7 @@ interface RestoreDestinationWriter {
 
     /** Creates a pending/staged destination, or null when unavailable. */
     @Throws(IOException::class, SecurityException::class)
-    fun create(spec: DestinationSpec): DestinationHandle?
+    suspend fun create(spec: DestinationSpec): DestinationHandle?
 }
 
 /**

@@ -11,7 +11,7 @@ import 'package:meta/meta.dart' show immutable, protected, visibleForTesting;
 
 /// Regeneration (from the project root, after `flutter pub get`):
 ///   dart run pigeon --input pigeons/recovery_api.dart
-const int recoveryContractVersion = 12;
+const int recoveryContractVersion = 13;
 
 Object? _extractReplyValueOrThrow(
     List<Object?>? replyList,
@@ -2574,6 +2574,7 @@ class RestoreItemResultDto {
     required this.status,
     required this.failureReason,
     this.destinationUri,
+    this.savedFileName,
     required this.hashVerificationState,
     required this.restorationMethod,
     required this.stage,
@@ -2587,6 +2588,8 @@ class RestoreItemResultDto {
   FailureReason failureReason;
 
   String? destinationUri;
+
+  String? savedFileName;
 
   /// Hash state for this item. RESTORED always VERIFIED (deferred-hash
   /// media is fully hashed + re-verified at restore time, Phase 4A).
@@ -2608,6 +2611,7 @@ class RestoreItemResultDto {
       status,
       failureReason,
       destinationUri,
+      savedFileName,
       hashVerificationState,
       restorationMethod,
       stage,
@@ -2625,10 +2629,11 @@ class RestoreItemResultDto {
       status: result[1]! as RestorationStatus,
       failureReason: result[2]! as FailureReason,
       destinationUri: result[3] as String?,
-      hashVerificationState: result[4]! as HashVerificationState,
-      restorationMethod: result[5]! as String,
-      stage: result[6]! as String,
-      bytesTransferred: result[7]! as int,
+      savedFileName: result[4] as String?,
+      hashVerificationState: result[5]! as HashVerificationState,
+      restorationMethod: result[6]! as String,
+      stage: result[7]! as String,
+      bytesTransferred: result[8]! as int,
     );
   }
 
@@ -2641,7 +2646,7 @@ class RestoreItemResultDto {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(candidateId, other.candidateId) && _deepEquals(status, other.status) && _deepEquals(failureReason, other.failureReason) && _deepEquals(destinationUri, other.destinationUri) && _deepEquals(hashVerificationState, other.hashVerificationState) && _deepEquals(restorationMethod, other.restorationMethod) && _deepEquals(stage, other.stage) && _deepEquals(bytesTransferred, other.bytesTransferred);
+    return _deepEquals(candidateId, other.candidateId) && _deepEquals(status, other.status) && _deepEquals(failureReason, other.failureReason) && _deepEquals(destinationUri, other.destinationUri) && _deepEquals(savedFileName, other.savedFileName) && _deepEquals(hashVerificationState, other.hashVerificationState) && _deepEquals(restorationMethod, other.restorationMethod) && _deepEquals(stage, other.stage) && _deepEquals(bytesTransferred, other.bytesTransferred);
   }
 
   @override
@@ -2650,7 +2655,7 @@ class RestoreItemResultDto {
 
   @override
   String toString() {
-    return 'RestoreItemResultDto(candidateId: $candidateId, status: $status, failureReason: $failureReason, destinationUri: $destinationUri, hashVerificationState: $hashVerificationState, restorationMethod: $restorationMethod, stage: $stage, bytesTransferred: $bytesTransferred)';
+    return 'RestoreItemResultDto(candidateId: $candidateId, status: $status, failureReason: $failureReason, destinationUri: $destinationUri, savedFileName: $savedFileName, hashVerificationState: $hashVerificationState, restorationMethod: $restorationMethod, stage: $stage, bytesTransferred: $bytesTransferred)';
   }
 }
 

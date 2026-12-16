@@ -582,6 +582,7 @@ internal fun RestoreItemResult.toDto(): RestoreItemResultDto = RestoreItemResult
     status = status.toDto(),
     failureReason = failureReason.toDto(),
     destinationUri = destinationUri,
+    savedFileName = savedFileName,
     hashVerificationState = hashVerificationState.toDto(),
     restorationMethod = when (restorationMethod) {
         app.photorecovery.photo_recovery.engine.model.RestorationMethod.NONE ->
