@@ -33,13 +33,13 @@ class ImageHeaderParserTest {
     private fun webpVp8x(width: Int, height: Int): ByteArray {
         val out = mutableListOf<Byte>()
         out += "RIFF".toByteArray(Charsets.US_ASCII).toList()
-        out += byteArrayOf(22, 0, 0, 0)
+        out += byteArrayOf(22, 0, 0, 0).toList()
         out += "WEBPVP8X".toByteArray(Charsets.US_ASCII).toList()
-        out += byteArrayOf(10, 0, 0, 0, 0, 0, 0, 0)
+        out += byteArrayOf(10, 0, 0, 0, 0, 0, 0, 0).toList()
         val w = width - 1
         val h = height - 1
-        out += byteArrayOf(w.toByte(), (w shr 8).toByte(), (w shr 16).toByte())
-        out += byteArrayOf(h.toByte(), (h shr 8).toByte(), (h shr 16).toByte())
+        out += byteArrayOf(w.toByte(), (w shr 8).toByte(), (w shr 16).toByte()).toList()
+        out += byteArrayOf(h.toByte(), (h shr 8).toByte(), (h shr 16).toByte()).toList()
         return out.toByteArray()
     }
 
@@ -47,21 +47,21 @@ class ImageHeaderParserTest {
         val packed = (width - 1) or ((height - 1) shl 14)
         val out = mutableListOf<Byte>()
         out += "RIFF".toByteArray(Charsets.US_ASCII).toList()
-        out += byteArrayOf(0, 0, 0, 0)
+        out += byteArrayOf(0, 0, 0, 0).toList()
         out += "WEBPVP8L".toByteArray(Charsets.US_ASCII).toList()
-        out += byteArrayOf(0x2F)
+        out += byteArrayOf(0x2F).toList()
         out += byteArrayOf(
             packed.toByte(), (packed shr 8).toByte(),
             (packed shr 16).toByte(), (packed shr 24).toByte(),
-        )
+        ).toList()
         return out.toByteArray()
     }
 
     private fun gif(width: Int, height: Int): ByteArray {
         val out = mutableListOf<Byte>()
         out += "GIF89a".toByteArray(Charsets.US_ASCII).toList()
-        out += byteArrayOf(width.toByte(), (width shr 8).toByte())
-        out += byteArrayOf(height.toByte(), (height shr 8).toByte())
+        out += byteArrayOf(width.toByte(), (width shr 8).toByte()).toList()
+        out += byteArrayOf(height.toByte(), (height shr 8).toByte()).toList()
         return out.toByteArray()
     }
 
@@ -69,7 +69,7 @@ class ImageHeaderParserTest {
         val out = mutableListOf<Byte>(0, 0, 0, 24)
         out += "ftyp".toByteArray(Charsets.US_ASCII).toList()
         out += brand.toByteArray(Charsets.US_ASCII).toList()
-        out += byteArrayOf(0, 0, 0, 0)
+        out += byteArrayOf(0, 0, 0, 0).toList()
         return out.toByteArray()
     }
 

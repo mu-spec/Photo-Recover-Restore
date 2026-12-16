@@ -338,8 +338,10 @@ class BinaryCarvingEngineTest {
         assertEquals(127L, expectedJpeg)
 
         val result = SignatureScanner.scan(
-            ByteArrayInputStream(padded), budgets,
-        ) {}
+            input = ByteArrayInputStream(padded),
+            budgets = budgets,
+            checkActive = {},
+        )
         val offsets = result.matches.map { it.offset }
         assertEquals(listOf(60L, expectedJpeg), offsets)
         assertEquals(1, offsets.count { it == 60L })
@@ -351,8 +353,10 @@ class BinaryCarvingEngineTest {
     fun scannerLocatesMultipleImagesInOneContainerInOrder() {
         val container = junk(10) + jpeg() + junk(20) + png() + junk(4) + gif()
         val result = SignatureScanner.scan(
-            ByteArrayInputStream(container), CarvingBudgets(),
-        ) {}
+            input = ByteArrayInputStream(container),
+            budgets = CarvingBudgets(),
+            checkActive = {},
+        )
         val expected = listOf(
             10L,
             10L + jpeg().size + 20,
@@ -415,7 +419,11 @@ class BinaryCarvingEngineTest {
             maxContainerScanBytes = container.size.toLong(),
             chunkBytes = 1024,
         )
-        val first = SignatureScanner.scan(ByteArrayInputStream(container), budgets) {}
+        val first = SignatureScanner.scan(
+            input = ByteArrayInputStream(container),
+            budgets = budgets,
+            checkActive = {},
+        )
         assertEquals(listOf(9L), first.matches.map { it.offset })
         assertTrue(first.budgetLimited)
         // The cursor is the first unreturned match, not the scanner's
@@ -501,7 +509,11 @@ class BinaryCarvingEngineTest {
     fun scannerReportsBudgetLimitInsteadOfSilentlyTruncating() {
         val container = junk(500) + jpeg()
         val budgets = CarvingBudgets(maxContainerScanBytes = 100)
-        val result = SignatureScanner.scan(ByteArrayInputStream(container), budgets) {}
+        val result = SignatureScanner.scan(
+            input = ByteArrayInputStream(container),
+            budgets = budgets,
+            checkActive = {},
+        )
         assertTrue(result.budgetLimited)
         assertEquals(100L, result.bytesScanned)
     }

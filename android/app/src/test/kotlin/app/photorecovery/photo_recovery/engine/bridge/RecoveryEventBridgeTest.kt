@@ -79,12 +79,13 @@ class RecoveryEventBridgeTest {
         }
 
         private fun successAck(): ByteBuffer =
-            RecoveryEventApi.codec.encodeMessage(emptyList<Any?>())
+            requireNotNull(RecoveryEventApi.codec.encodeMessage(emptyList<Any?>()))
 
-        private fun errorAck(): ByteBuffer =
+        private fun errorAck(): ByteBuffer = requireNotNull(
             RecoveryEventApi.codec.encodeMessage(
                 listOf<Any?>("bridge_error", "engine gone", null),
-            )
+            ),
+        )
     }
 
     /** Dispatcher that counts dispatches while delegating to unconfined. */

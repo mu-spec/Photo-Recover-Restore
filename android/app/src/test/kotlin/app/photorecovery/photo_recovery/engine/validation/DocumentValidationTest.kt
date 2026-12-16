@@ -518,8 +518,8 @@ class DocumentValidationTest {
         }
 
         val invalidCount = zip64Bytes("notes.txt", byteArrayOf(1, 2, 3))
-        val locator = invalidCount.size - 42
-        for (i in 16..19) invalidCount[locator + i] = 0
+        val locatorOffset = invalidCount.size - 42
+        for (i in 16..19) invalidCount[locatorOffset + i] = 0
         assertThrows(ZipFormatException::class.java) {
             ZipPackageReader(ContentOpener { java.io.ByteArrayInputStream(invalidCount) })
                 .inspect(locator, invalidCount.size.toLong())
@@ -550,7 +550,9 @@ class DocumentValidationTest {
             sizeProvider = MediaSizeProvider { rar.size.toLong() },
         )
         assertEquals(ValidationStatus.UNSUPPORTED_FORMAT, arch.validate(locator).status)
-        val sevenZip = byteArrayOf(0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) + ByteArray(64)
+        val sevenZip = byteArrayOf(
+            0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte(), 0x27, 0x1C,
+        ) + ByteArray(64)
         val arch2 = ArchiveContentValidator(
             opener = ContentOpener { java.io.ByteArrayInputStream(sevenZip) },
             sizeProvider = MediaSizeProvider { sevenZip.size.toLong() },

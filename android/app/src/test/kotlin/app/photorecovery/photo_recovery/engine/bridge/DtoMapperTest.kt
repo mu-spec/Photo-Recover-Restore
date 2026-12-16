@@ -24,13 +24,13 @@ import org.junit.Test
 class DtoMapperTest {
 
     @Test
-    fun contractVersionIsSix() {
-        assertEquals(9, RECOVERY_CONTRACT_VERSION)
-        // The bridge start-scan guard follows the generated schema
-        // constant and must never drift from it again (Phase 3).
+    fun contractVersionMatchesPigeonSchema() {
+        assertEquals(14, RECOVERY_CONTRACT_VERSION)
+        // The host start-scan guard follows the generated schema constant.
+        assertEquals(RECOVERY_CONTRACT_VERSION.toLong(), recoveryContractVersion)
         assertEquals(
             recoveryContractVersion,
-            RecoveryBridge.RECOVERY_CONTRACT_VERSION_DTO,
+            RecoveryHostApiImpl.RECOVERY_CONTRACT_VERSION_DTO,
         )
     }
 
@@ -110,8 +110,7 @@ class DtoMapperTest {
             hashVerificationState =
                 app.photorecovery.photo_recovery.engine.model.HashVerificationState.NOT_AVAILABLE,
             previewAvailable = false,
-            encrypted = true,
-        )
+        ).copy(encrypted = true)
         val dto = native.toDto()
         assertEquals(FileCategory.VIDEO, dto.category)
         assertEquals(FileFormat.MP4, dto.fileFormat)
@@ -214,10 +213,10 @@ class DtoMapperTest {
     @Test
     fun scanRequestDtoMapsToNativeRequest() {
         val dto = ScanRequestDto(
-            contractVersion = RECOVERY_CONTRACT_VERSION,
+            contractVersion = RECOVERY_CONTRACT_VERSION.toLong(),
             sourceIds = listOf("src-a", "src-b"),
-            batchSize = 25,
-            maxConcurrency = 2,
+            batchSize = 25L,
+            maxConcurrency = 2L,
             scope = ScanScope.VIDEO,
             continueIncomplete = true,
         )
@@ -236,10 +235,10 @@ class DtoMapperTest {
     @Test
     fun scanRequestDtoNullSourcesMapToNull() {
         val dto = ScanRequestDto(
-            contractVersion = RECOVERY_CONTRACT_VERSION,
+            contractVersion = RECOVERY_CONTRACT_VERSION.toLong(),
             sourceIds = null,
-            batchSize = 50,
-            maxConcurrency = 0,
+            batchSize = 50L,
+            maxConcurrency = 0L,
             scope = ScanScope.ALL,
             continueIncomplete = false,
         )
@@ -273,6 +272,7 @@ class DtoMapperTest {
         val dto = RecoveryDiagnostics(
             sessionId = "session-1",
             state = ScanTerminalState.COMPLETED,
+            startedAtEpochMs = 1_000L,
             publicationGateRejections = 4,
             insufficientProvenanceRejections = 1,
             staleCandidateRejections = 1,
@@ -289,6 +289,7 @@ class DtoMapperTest {
         val dto = RecoveryDiagnostics(
             sessionId = "session-1",
             state = ScanTerminalState.COMPLETED,
+            startedAtEpochMs = 1_000L,
             rawDiscoveries = 40,
             validatedDiscoveries = 31,
             uniquePublishedCandidates = 28,

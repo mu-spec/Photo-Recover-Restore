@@ -247,11 +247,14 @@ class MediaStoreTrashLogicTest {
     }
 
     @Test
-    fun candidateIdIsStableVolumePlusMediaId() {
-        assertEquals("e1:primary:42", MediaStoreTrashLogic.candidateId("primary", 42L))
+    fun candidateIdIncludesCollectionVolumeAndMediaId() {
         assertEquals(
-            MediaStoreTrashLogic.candidateId("AB12-CD34", 7L),
-            MediaStoreTrashLogic.candidateId("AB12-CD34", 7L),
+            "e1:images:primary:42",
+            MediaStoreTrashLogic.candidateId("images", "primary", 42L),
+        )
+        assertEquals(
+            MediaStoreTrashLogic.candidateId("images", "AB12-CD34", 7L),
+            MediaStoreTrashLogic.candidateId("images", "AB12-CD34", 7L),
         )
     }
 

@@ -160,14 +160,14 @@ class BinaryCarvingProcessorTest {
 
     // -- fakes ------------------------------------------------------------------
 
-    private class FakeUriValidator(
+    private inner class FakeUriValidator(
         private val results: Map<String, ContentValidation>,
     ) : CandidateContentValidator {
         override fun validate(locatorUri: String): ContentValidation =
             results[locatorUri] ?: invalid()
     }
 
-    private class FakeSegmentFactory(
+    private inner class FakeSegmentFactory(
         private val results: Map<Pair<Long, Long>, ContentValidation>,
     ) {
         val calls = mutableListOf<Pair<Long, Long>>()
@@ -205,7 +205,7 @@ class BinaryCarvingProcessorTest {
         val registry: WalkIdentityRegistry = WalkIdentityRegistry().apply {
             beginSession("session-1")
         },
-        val published = mutableListOf<RecoveryCandidate>(),
+        val published: MutableList<RecoveryCandidate> = mutableListOf(),
     ) {
         fun processor(
             factory: FakeSegmentFactory,

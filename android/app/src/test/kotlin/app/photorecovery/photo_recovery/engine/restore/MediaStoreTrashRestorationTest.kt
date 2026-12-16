@@ -20,9 +20,8 @@ import org.junit.Test
 
 class MediaStoreTrashRestorationTest {
 
-    private val locator = "content://media/external/images/media/1"
-
     private class Fixture {
+        val locator = "content://media/external/images/media/1"
         val store = CandidateStore()
         val counters = RestoreOutcomeCounters()
         val trashedState = mutableMapOf<String, Int>()

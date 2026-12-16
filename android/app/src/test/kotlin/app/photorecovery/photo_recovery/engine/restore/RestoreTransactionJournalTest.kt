@@ -9,15 +9,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private fun shaOf(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it) }
+
 /**
  * Phase 8 corrections (§1/§6/§9) journal + reconciliation regression
  * tests (prepared, not executed under workflow v1.4).
  */
 class RestoreTransactionJournalTest {
-
-    private fun shaOf(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { "%02x".format(it) }
 
     private fun record(
         txnId: String,
@@ -46,11 +46,11 @@ class RestoreTransactionJournalTest {
         val present: MutableMap<String, ByteArray> = mutableMapOf(),
         var deleteFailsFor: Set<String> = emptySet(),
         var publishFailsFor: Set<String> = emptySet(),
+        var stagingHit: String? = null,
     ) : OwnedDestinationInspector {
         val deleted = mutableListOf<String>()
         val published = mutableListOf<String>()
         val findStagingCalls = mutableListOf<String>()
-        var stagingHit: String? = null
 
         override fun findStaging(stagingName: String): String? {
             findStagingCalls += stagingName

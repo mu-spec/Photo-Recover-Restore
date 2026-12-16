@@ -62,12 +62,23 @@ Recovery category cards now fall back to one column at narrow widths or larger t
 - `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/sources/ActiveMediaIndex.kt`
 - `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/sources/FileWalkEngine.kt`
 - `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/volumes/StorageVolumeProvider.kt`
+- `android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/model/CapabilitySnapshot.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/bridge/DtoMapperTest.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/bridge/RecoveryEventBridgeTest.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/restore/MediaStoreTrashRestorationTest.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/restore/RestoreTransactionJournalTest.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/sources/BinaryCarvingEngineTest.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/sources/BinaryCarvingProcessorTest.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/sources/MediaStoreTrashLogicTest.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/sources/WalkFileProcessorTest.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/validation/DocumentValidationTest.kt`
+- `android/app/src/test/kotlin/app/photorecovery/photo_recovery/engine/validation/ImageHeaderParserTest.kt`
 
 ## Finalization audit update
 
 ### Native Fix Round 2 status
 
-Native Fix Round 2 has **not** been implemented. The checked-in history contains the production/native-compilation correction at Round 1 (`67398d5c7ee2cc12bbd510143e3286ef30ee64fa`) but no subsequent commit fixing the separately mentioned native unit-test compilation errors across ten files. The available `uploads/` directory contains a Flutter test output file and a screenshot, not the native compiler output or the ten-file error list. I did not invent fixes. The Round 2 test compile errors therefore remain unresolved/unverified and require the owner to provide the exact compiler output or apply/run the relevant compilation on the PC; Arena execution remains prohibited.
+Round 2 source corrections have now been applied to the ten affected Kotlin test files, based on the attached Windows compiler output. Fixes cover Pigeon/native contract version and constructor fields, nullable encoded messenger replies, nested fixture scope and state, restore journal fixture signatures, required scanner callbacks, candidate-ID parameters, typed fixture collections, ZIP fixture locator/byte types, and mutable byte-list fixture construction. The native model contract constant was also brought from v13 to v14 to match the pinned Pigeon schema and generated bindings; this is required because capability/diagnostic DTOs default to that model constant and the Dart service checks v14. Assertions and restoration safeguards were retained; assertions were updated only where the tested API contract had changed (for example the collection-qualified candidate ID). These are source corrections only: the test compiler was not run in Arena, so successful compilation remains unconfirmed until owner-PC verification.
 
 ### Pigeon source/generated-code audit
 

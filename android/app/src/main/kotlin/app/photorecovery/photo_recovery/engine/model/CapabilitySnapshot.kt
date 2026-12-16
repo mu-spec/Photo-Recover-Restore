@@ -1,9 +1,9 @@
 package app.photorecovery.photo_recovery.engine.model
 
-/** Bridge/model contract version (v9 in Phase 6: centralized
- * publication-gate counters on source outcomes/diagnostics/termination).
- * Bump only with a schema change (see pigeons/recovery_api.dart). */
-const val RECOVERY_CONTRACT_VERSION: Int = 13
+/** Bridge/model contract version aligned with Pigeon schema v14 (Phase 15A
+ * unresolved-output review and explicit retry authorization). Bump only with
+ * a schema change (see pigeons/recovery_api.dart). */
+const val RECOVERY_CONTRACT_VERSION: Int = 14
 
 /**
  * Immutable snapshot of *authorised* access at a moment in time.

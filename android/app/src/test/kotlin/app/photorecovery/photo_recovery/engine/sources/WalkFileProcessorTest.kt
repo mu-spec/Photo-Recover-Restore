@@ -103,7 +103,7 @@ class WalkFileProcessorTest {
         val registry: WalkIdentityRegistry = WalkIdentityRegistry().apply {
             beginSession("session-1")
         },
-        val published = mutableListOf<RecoveryCandidate>(),
+        val published: MutableList<RecoveryCandidate> = mutableListOf(),
     ) {
         fun processor(
             kind: WalkSourceKind,
