@@ -65,6 +65,8 @@ abstract interface class RecoveryHost {
     String sessionId,
     List<String> candidateIds,
   );
+  Future<List<UnresolvedRestore>> getUnresolvedRestores();
+  Future<bool> authorizeRestoreRetryAfterReview(String transactionId);
 
   /// Genuine bounded preview for one candidate (app-private cache JPEG
   /// path), or an honest unavailable result. Never a substitute image.
@@ -435,6 +437,22 @@ class RecoveryService implements RecoveryHost {
             ),
           ),
         ),
+      );
+
+  @override
+  Future<List<UnresolvedRestore>> getUnresolvedRestores() =>
+      _guard(
+        'getUnresolvedRestores',
+        () async => (await _hostApi.getUnresolvedRestores())
+            .map(UnresolvedRestore.fromDto)
+            .toList(growable: false),
+      );
+
+  @override
+  Future<bool> authorizeRestoreRetryAfterReview(String transactionId) =>
+      _guard(
+        'authorizeRestoreRetryAfterReview',
+        () => _hostApi.authorizeRestoreRetryAfterReview(transactionId),
       );
 
   @override

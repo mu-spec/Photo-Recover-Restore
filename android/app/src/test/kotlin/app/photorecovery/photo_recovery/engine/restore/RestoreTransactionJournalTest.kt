@@ -4,6 +4,7 @@ import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -137,10 +138,84 @@ class RestoreTransactionJournalTest {
         val report = TransactionReconciler.reconcile(journal, inspector, nowMs = 20L)
 
         assertEquals(TxnState.CANCELLED, journal.record("picker")!!.state)
-        assertEquals(TxnState.CREATING_DESTINATION, journal.record("creating")!!.state)
+        assertEquals(TxnState.REVIEW_REQUIRED, journal.record("creating")!!.state)
         assertEquals(1, report.retainedForRetry)
         assertTrue(inspector.deleted.isEmpty())
         assertTrue(inspector.findStagingCalls.isEmpty())
+    }
+
+    @Test
+    fun createFailureOrCancellationCannotHideUnknownProviderOutputAsTerminal() {
+        val journal = RestoreTransactionJournal.inMemory()
+        assertTrue(journal.prepared(record("uncertain", TxnState.PREPARED)))
+        assertTrue(journal.destinationTreeSelected("uncertain", "content://tree/selected"))
+        assertTrue(journal.destinationCreationStarted("uncertain", "content://tree/selected"))
+
+        assertTrue(journal.failed("uncertain"))
+        assertEquals(TxnState.REVIEW_REQUIRED, journal.record("uncertain")!!.state)
+        assertFalse(journal.record("uncertain")!!.cleanupFailed)
+        assertTrue(journal.cancelled("uncertain"))
+        assertEquals(TxnState.REVIEW_REQUIRED, journal.record("uncertain")!!.state)
+    }
+
+    @Test
+    fun explicitReviewAuthorizationReleasesRetryGateWithoutResolvingUnknownOutput() {
+        val journal = RestoreTransactionJournal.inMemory()
+        val original = record("creating", TxnState.CREATING_DESTINATION)
+            .copy(destinationParentUri = "content://tree/selected")
+        assertTrue(journal.prepared(original))
+        assertTrue(journal.destinationTreeSelected("creating", "content://tree/selected"))
+        assertTrue(journal.destinationCreationStarted("creating", "content://tree/selected"))
+        assertTrue(journal.failed("creating"))
+        assertEquals(TxnState.REVIEW_REQUIRED, journal.record("creating")!!.state)
+
+        assertTrue(journal.authorizeRetryAfterReview("creating"))
+        val reviewed = journal.record("creating")!!
+        assertEquals(TxnState.RETRY_AUTHORIZED, reviewed.state)
+        assertNull(reviewed.destinationLocator)
+        assertEquals("content://tree/selected", reviewed.destinationParentUri)
+        assertTrue(reviewed.isTerminal)
+        assertFalse(journal.authorizeRetryAfterReview("creating"))
+
+        val inspector = FakeInspector(stagingHit = "content://unrelated/matching-name")
+        TransactionReconciler.reconcile(journal, inspector, nowMs = 30L)
+        assertTrue(inspector.findStagingCalls.isEmpty())
+        assertTrue(inspector.deleted.isEmpty())
+    }
+
+    @Test
+    fun preparedBlocksUnresolvedStableCandidateAcrossSessionsUntilExplicitReview() {
+        val journal = RestoreTransactionJournal.inMemory()
+        assertTrue(
+            journal.prepared(
+                record("old", TxnState.PREPARED).copy(candidateId = "stable-candidate"),
+            ),
+        )
+        assertTrue(journal.destinationTreeSelected("old", "content://tree/selected"))
+        assertTrue(journal.destinationCreationStarted("old", "content://tree/selected"))
+        assertTrue(journal.failed("old"))
+
+        val laterSessionAttempt = record("new", TxnState.PREPARED).copy(
+            sessionId = "different-session",
+            candidateId = "stable-candidate",
+        )
+        assertFalse(journal.prepared(laterSessionAttempt))
+        assertTrue(journal.authorizeRetryAfterReview("old"))
+        assertTrue(journal.prepared(laterSessionAttempt))
+    }
+
+    @Test
+    fun retryAuthorizationIsRejectedBeforeAnyPossibleOutputAndWhileCreateIsActive() {
+        val journal = RestoreTransactionJournal.inMemory()
+        assertTrue(journal.prepared(record("prepared", TxnState.PREPARED)))
+        assertFalse(journal.authorizeRetryAfterReview("prepared"))
+        assertEquals(TxnState.PREPARED, journal.record("prepared")!!.state)
+
+        assertTrue(journal.prepared(record("active", TxnState.PREPARED)))
+        assertTrue(journal.destinationTreeSelected("active", "content://tree/selected"))
+        assertTrue(journal.destinationCreationStarted("active", "content://tree/selected"))
+        assertFalse(journal.authorizeRetryAfterReview("active"))
+        assertEquals(TxnState.CREATING_DESTINATION, journal.record("active")!!.state)
     }
 
     @Test

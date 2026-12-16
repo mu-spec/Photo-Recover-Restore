@@ -11,7 +11,7 @@ import 'package:meta/meta.dart' show immutable, protected, visibleForTesting;
 
 /// Regeneration (from the project root, after `flutter pub get`):
 ///   dart run pigeon --input pigeons/recovery_api.dart
-const int recoveryContractVersion = 13;
+const int recoveryContractVersion = 14;
 
 Object? _extractReplyValueOrThrow(
     List<Object?>? replyList,
@@ -2719,6 +2719,82 @@ class RestoreReportDto {
   }
 }
 
+/// Review-only summary; never exposes the raw SAF URI or a guessed output URI.
+class UnresolvedRestoreDto {
+  UnresolvedRestoreDto({
+    required this.transactionId,
+    required this.requestedFileName,
+    required this.state,
+    required this.updatedAtEpochMs,
+    required this.mayHaveOutput,
+    this.selectedFolderLabel,
+    required this.retryAvailable,
+  });
+
+  String transactionId;
+
+  String requestedFileName;
+
+  String state;
+
+  int updatedAtEpochMs;
+
+  bool mayHaveOutput;
+
+  String? selectedFolderLabel;
+
+  bool retryAvailable;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      transactionId,
+      requestedFileName,
+      state,
+      updatedAtEpochMs,
+      mayHaveOutput,
+      selectedFolderLabel,
+      retryAvailable,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static UnresolvedRestoreDto decode(Object result) {
+    result as List<Object?>;
+    return UnresolvedRestoreDto(
+      transactionId: result[0]! as String,
+      requestedFileName: result[1]! as String,
+      state: result[2]! as String,
+      updatedAtEpochMs: result[3]! as int,
+      mayHaveOutput: result[4]! as bool,
+      selectedFolderLabel: result[5] as String?,
+      retryAvailable: result[6]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! UnresolvedRestoreDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(transactionId, other.transactionId) && _deepEquals(requestedFileName, other.requestedFileName) && _deepEquals(state, other.state) && _deepEquals(updatedAtEpochMs, other.updatedAtEpochMs) && _deepEquals(mayHaveOutput, other.mayHaveOutput) && _deepEquals(selectedFolderLabel, other.selectedFolderLabel) && _deepEquals(retryAvailable, other.retryAvailable);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'UnresolvedRestoreDto(transactionId: $transactionId, requestedFileName: $requestedFileName, state: $state, updatedAtEpochMs: $updatedAtEpochMs, mayHaveOutput: $mayHaveOutput, selectedFolderLabel: $selectedFolderLabel, retryAvailable: $retryAvailable)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -2859,6 +2935,9 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is RestoreReportDto) {
       buffer.putUint8(172);
       writeValue(buffer, value.encode());
+    }    else if (value is UnresolvedRestoreDto) {
+      buffer.putUint8(173);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -2978,6 +3057,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return RestoreItemResultDto.decode(readValue(buffer)!);
       case 172:
         return RestoreReportDto.decode(readValue(buffer)!);
+      case 173:
+        return UnresolvedRestoreDto.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -3318,6 +3399,47 @@ class RecoveryHostApi {
     )
     ;
     return pigeonVar_replyValue! as RestoreReportDto;
+  }
+
+  /// Lists durable transactions that may have created an output but cannot
+  /// be safely reconciled. Returns summaries only, without raw URIs/paths.
+  Future<List<UnresolvedRestoreDto>> getUnresolvedRestores() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photo_recovery.RecoveryHostApi.getUnresolvedRestores$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return (pigeonVar_replyValue! as List<Object?>).cast<UnresolvedRestoreDto>();
+  }
+
+  /// Records the user's explicit acknowledgment that a prior output may
+  /// already exist. This never removes or searches for files; it only permits
+  /// a separately initiated retry for this transaction's candidate.
+  Future<bool> authorizeRestoreRetryAfterReview(String transactionId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.photo_recovery.RecoveryHostApi.authorizeRestoreRetryAfterReview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[transactionId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
   }
 
   /// Genuine preview for one validated candidate: loads the actual image

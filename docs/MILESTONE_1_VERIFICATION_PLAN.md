@@ -172,3 +172,20 @@ These rows are additive. They preserve every historical ledger result above and 
 | L-37 | Asset provenance/legal clearance and privacy/Play owner input | Repository source notes inventoried; no independent rights or policy verification | **OWNER/LEGAL INPUT REQUIRED; not cleared** |
 
 No row above may be marked PASS from source inspection or test preparation. No Phase 15 work is included or authorized by this addendum.
+
+## Phase 15A additive source-preparation ledger (not executed)
+
+This addendum is additive. Historical rows L-01–L-37, including owner-reported results, remain unchanged and are not cleared. Phase 15A prepared the durable unresolved-restore review/resolution source path, Pigeon v14 bindings, audit/report, and test sources. Source inspection/code generation is not build, analysis, test, device, visual, or release evidence.
+
+| ID | Gate | Source / prepared evidence | Status |
+|---|---|---|---|
+| L-38 | Interrupted SAF provider-create/URI-journal window, durable REVIEW_REQUIRED state, no name search/delete | Journal preserves uncertainty through failure/cancellation and startup reconciliation; explicit review summary excludes raw URI and IDs; prepared regression tests | **SOURCE PREPARED; Kotlin tests/device interruption not executed** |
+| L-39 | Customer review and explicit retry authorization; no silent retry/cleanup or duplicate claim | Settings review panel, two-step confirmation, journal-guarded `RETRY_AUTHORIZED`; journal atomically blocks another nonterminal transaction for the same stable candidate ID across scan sessions until explicit review; authorization alone does not restore. May leave duplicate by explicit warning | **SOURCE PREPARED; widget/accessibility/runtime verification outstanding** |
+| L-40 | Startup reconciliation ordering and journal-failure fail-closed behavior | Restore calls and review query await reconciliation; failed report/persistence prevents restore and does not show a false empty review list | **SOURCE ONLY; concurrency/restart/failure injection not executed** |
+| L-41 | Pigeon v14 DTO/host methods and generated Dart/Kotlin bridge | Schema and both generated bindings updated; two `RecoveryHost` fake implementations updated | **GENERATED SOURCE ONLY; no analyze, tests, native compile, or runtime round-trip** |
+| L-42 | SAF and MediaStore provider collision/name/URI semantics, exact output integrity, preservation of originals/unrelated files | Source inspection confirms scoped authorities, preflight limitations, exact journal locator policy, provider names, and retained unknown outputs; AOSP context is non-runtime evidence | **NOT EXECUTED; physical-device collision check remains a release gate** |
+| L-43 | Visual design, layout, large text, TalkBack/focus, customer-facing wording | Organized owner checklist in `docs/PHASE_15A_FINAL_REPORT.md`; no screenshot or owner visual review was made | **OWNER VISUAL REVIEW REQUIRED; not performed** |
+| L-44 | API/manifest/signing/dependencies/ABI/16 KB/artifact/Play audit | Source inspected: API 24–36 config, 64-bit filters, permissions and no debug signing fallback; owner PowerShell procedures prepared | **SOURCE ONLY; release config/artifact/owner evidence outstanding** |
+| L-45 | Full-history synchronization to `mu-spec/Photo-Recover-Restore` | Local refs inspected: `origin/main` ancestor, 31 local commits ahead, no upstream; no fetch/push | **NOT AUTHORIZED; no remote synchronization performed** |
+
+Phase 15A commands/checklist are in `docs/PHASE_15A_FINAL_REPORT.md`. No row above is a PASS. Continue to preserve complete local history; do not force-push, reset, rebase-away, or overwrite. The phase stops here until owner authorization; prohibited Arena verification and remote synchronization remain prohibited.

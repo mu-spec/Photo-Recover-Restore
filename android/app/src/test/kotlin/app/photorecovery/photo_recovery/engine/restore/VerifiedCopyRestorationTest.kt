@@ -118,10 +118,12 @@ class VerifiedCopyRestorationTest {
 
     private fun survivingCopy(
         bytes: ByteArray,
+        sessionId: String = "session-1",
         sha: String? = shaOf(bytes),
         size: Long? = bytes.size.toLong(),
     ): RecoveryCandidate = TestFixtures.candidate(
         candidateId = "copy-1",
+        sessionId = sessionId,
         locatorKind = LocatorKind.FILE_PATH,
         locatorUri = "/dcim/photo.jpg",
         evidenceTier = EvidenceTier.E3_SURVIVING_COPY,
@@ -149,6 +151,37 @@ class VerifiedCopyRestorationTest {
         assertEquals(1, writer.publishedCount)
         val saved = writer.stored.values.single()
         assertTrue(bytes.contentEquals(saved))
+    }
+
+    @Test
+    fun unresolvedCandidateFromPriorSessionBlocksSilentDuplicateRestore() = runTest {
+        val bytes = "stable-candidate".toByteArray()
+        val journal = RestoreTransactionJournal.inMemory()
+        assertTrue(journal.prepared(
+            JournalRecord(
+                txnId = "old-transaction",
+                sessionId = "old-session",
+                candidateId = "copy-1",
+                method = "RECOVERED_COPY",
+                state = TxnState.PREPARED,
+                stagingName = "frtxn-old-photo.jpg",
+                finalDisplayName = "photo.jpg",
+            ),
+        ))
+        assertTrue(journal.destinationTreeSelected("old-transaction", "content://tree/selected"))
+        assertTrue(journal.destinationCreationStarted("old-transaction", "content://tree/selected"))
+        assertTrue(journal.failed("old-transaction"))
+
+        val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
+        val writer = FakeWriter()
+        val result = restorer(opener, writer, journal = journal).restore(
+            survivingCopy(bytes, sessionId = "new-session"),
+            RestorationHandlerKind.SURVIVING_COPY,
+        )
+
+        assertEquals(RestorationStatus.FAILED, result.status)
+        assertEquals(FailureReason.DESTINATION_UNAVAILABLE, result.failureReason)
+        assertEquals(0, writer.createCalls)
     }
 
     @Test

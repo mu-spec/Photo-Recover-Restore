@@ -8,7 +8,7 @@ import java.io.File
  * §1). One record per restoration transaction is written BEFORE any
  * destination content is created, then advanced through PREPARED, an
  * optional destination-picker flow, WRITING, VERIFIED, PUBLISHING,
- * PUBLISHED and COMPLETED (or a terminal failure state). Reconciliation
+ * PUBLISHED and COMPLETED (or a failure/review state). Reconciliation
  * may delete only exact app-private/MediaStore pre-publication outputs whose
  * ownership is known. SAF documents use their final visible name from
  * creation, so interrupted SAF documents are conservatively retained.
@@ -18,8 +18,10 @@ import java.io.File
  *  - deterministic staging names for MediaStore/legacy staging paths; and
  *  - the exact provider URI only after it is returned and durably allocated.
  * A crash in the provider-create/URI-journal window has no safe child URI;
- * that CREATING_DESTINATION record is retained without filename search or
- * deletion. No directory sweeps or broad pending-item cleanup.
+ * reconciliation moves CREATING_DESTINATION to REVIEW_REQUIRED without
+ * filename search or deletion. The review API may release its retry gate only after an explicit
+ * user acknowledgment that an output may remain; it never changes/deletes the
+ * unknown output. No directory sweeps or broad pending-item cleanup.
  *
  * Storage is a bounded append/rewrite JSON-lines file in app-private
  * storage. Terminal records are evicted beyond a retention bound;
@@ -31,6 +33,8 @@ enum class TxnState {
     AWAITING_DESTINATION,
     DESTINATION_SELECTED,
     CREATING_DESTINATION,
+    /** Exact provider output is unknown; customer must review before retry. */
+    REVIEW_REQUIRED,
     WRITING,
     VERIFIED,
     PUBLISHING,
@@ -40,6 +44,8 @@ enum class TxnState {
     CANCELLED,
     CLEANED,
     ABANDONED,
+    /** User explicitly reviewed the possible-output warning and authorized a new attempt. */
+    RETRY_AUTHORIZED,
 }
 
 data class JournalRecord(
@@ -63,7 +69,7 @@ data class JournalRecord(
     val verifiedSha256: String? = null,
     val createdAtMs: Long = 0L,
     val updatedAtMs: Long = 0L,
-    /** A previous cleanup attempt failed; reconciliation must retry. */
+    /** A previous cleanup attempt failed; non-terminal records remain for review/reconciliation. */
     val cleanupFailed: Boolean = false,
 ) {
     val isTerminal: Boolean get() = state in TERMINAL_STATES
@@ -78,6 +84,7 @@ data class JournalRecord(
             TxnState.CANCELLED,
             TxnState.CLEANED,
             TxnState.ABANDONED,
+            TxnState.RETRY_AUTHORIZED,
         )
     }
 }
@@ -221,6 +228,13 @@ class RestoreTransactionJournal(
         synchronized(lock) {
             if (!refreshFromStorageLocked()) return false
             if (record.txnId in records) return false
+            // Stable candidate identities span scan sessions. Serialize them
+            // against every unresolved transaction, not only the current
+            // session, so parallel/new scans cannot bypass the retry gate.
+            if (records.values.any {
+                    it.candidateId == record.candidateId && !it.isTerminal
+                }
+            ) return false
             val nonTerminal = records.values.count { !it.isTerminal }
             if (nonTerminal >= maxRecords) return false
             val now = clock()
@@ -312,19 +326,68 @@ class RestoreTransactionJournal(
 
     fun failed(txnId: String, cleanupFailed: Boolean = false): Boolean =
         transition(txnId) {
+            val unknownCreate = it.state in setOf(
+                TxnState.CREATING_DESTINATION,
+                TxnState.REVIEW_REQUIRED,
+            )
             it.copy(
-                state = if (cleanupFailed) TxnState.WRITING else TxnState.FAILED,
+                // createDocument may have succeeded before throwing or losing
+                // its response. Keep a distinct nonterminal state for review;
+                // do not convert the uncertainty into ordinary FAILED.
+                state = when {
+                    unknownCreate -> TxnState.REVIEW_REQUIRED
+                    cleanupFailed -> TxnState.WRITING
+                    else -> TxnState.FAILED
+                },
                 cleanupFailed = cleanupFailed,
             )
         }
 
     fun cancelled(txnId: String, cleanupFailed: Boolean = false): Boolean =
         transition(txnId) {
+            val unknownCreate = it.state in setOf(
+                TxnState.CREATING_DESTINATION,
+                TxnState.REVIEW_REQUIRED,
+            )
             it.copy(
-                state = if (cleanupFailed) TxnState.WRITING else TxnState.CANCELLED,
+                // Cancellation cannot prove whether a provider-side create
+                // completed; preserve the review gate in that state too.
+                state = when {
+                    unknownCreate -> TxnState.REVIEW_REQUIRED
+                    cleanupFailed -> TxnState.WRITING
+                    else -> TxnState.CANCELLED
+                },
                 cleanupFailed = cleanupFailed,
             )
         }
+
+    /**
+     * Explicit customer acknowledgment for a possible provider output whose
+     * exact URI is unavailable or whose cleanup cannot be proven. This does
+     * not inspect, delete, rename, or claim ownership of any file. It only
+     * releases the candidate's retry gate after the UI has explained that a
+     * second attempt can leave a duplicate.
+     */
+    fun authorizeRetryAfterReview(txnId: String): Boolean = synchronized(lock) {
+        if (!refreshFromStorageLocked()) return@synchronized false
+        val current = records[txnId] ?: return@synchronized false
+        val safelyReviewable = current.state == TxnState.REVIEW_REQUIRED ||
+            (current.cleanupFailed && current.state in setOf(
+                TxnState.CREATING_DESTINATION,
+                TxnState.WRITING,
+                TxnState.VERIFIED,
+                TxnState.PUBLISHING,
+                TxnState.PUBLISHED,
+            ))
+        if (current.isTerminal || !safelyReviewable) return@synchronized false
+        val next = LinkedHashMap(records)
+        next[txnId] = current.copy(
+            state = TxnState.RETRY_AUTHORIZED,
+            cleanupFailed = false,
+            updatedAtMs = clock(),
+        )
+        persistCandidateLocked(next)
+    }
 
     /** Reconciler persistence hook. Failed persistence keeps the last in-memory and durable state. */
     fun replaceAll(updated: List<JournalRecord>): Boolean = synchronized(lock) {
@@ -463,11 +526,15 @@ data class ReconcileReport(
  *    Not found ⇒ ABANDONED (nothing was created, or already gone).
  *  - WRITING: allocated destination (or staging) exists ⇒ delete owned
  *    incomplete output. Missing ⇒ ABANDONED.
+ *  - CREATING_DESTINATION: provider creation may have succeeded before its
+ *    URI was journaled ⇒ REVIEW_REQUIRED; no name lookup or cleanup.
+ *  - REVIEW_REQUIRED: preserve without probing until explicit customer review.
  *  - VERIFIED: destination re-hashed; match with journaled hash/length
- *    ⇒ publish + COMPLETED (a valid recovered file is NEVER deleted).
- *    Mismatch/unreadable ⇒ delete owned output.
- *  - PUBLISHED: exists (and hash matches when recorded) ⇒ COMPLETED
- *    (preserve). Hash mismatch ⇒ delete. Missing ⇒ ABANDONED.
+ *    ⇒ publish + COMPLETED. Mismatch/unreadable ⇒ delete only the exact,
+ *    still-owned pre-publication destination.
+ *  - PUBLISHED: complete only on hash confirmation. Missing, changed or
+ *    unreadable output stays non-terminal for review; never delete a
+ *    provider-visible published file.
  *  - Deletion/publication failure (revoked permission, unmounted
  *    volume) ⇒ record retained non-terminal with cleanupFailed set for
  *    a later reconciliation pass — never crash, never guess.
@@ -515,9 +582,17 @@ object TransactionReconciler {
                     TxnState.CREATING_DESTINATION -> {
                         // createDocument may have succeeded before process death,
                         // but the returned URI was never durably recorded. Never
-                        // guess by name or delete anything; retain for review.
+                        // guess by name or delete anything; transition to the
+                        // explicit customer-review state.
                         retained++
-                        record.copy(cleanupFailed = true, updatedAtMs = nowMs)
+                        record.copy(state = TxnState.REVIEW_REQUIRED, updatedAtMs = nowMs)
+                    }
+                    TxnState.REVIEW_REQUIRED -> {
+                        // No exact child URI exists in the journal. Leave this
+                        // record untouched until the customer explicitly accepts
+                        // the duplicate risk and authorizes a later retry.
+                        retained++
+                        record
                     }
                     TxnState.PREPARED, TxnState.WRITING -> when {
                         destination == null ->

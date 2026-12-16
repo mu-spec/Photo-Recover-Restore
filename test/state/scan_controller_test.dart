@@ -46,6 +46,10 @@ class _FakeHost implements RecoveryHost {
   String? lastRestoreSessionId;
   List<String>? lastRestoreIds;
   int restoreCalls = 0;
+  List<domain.UnresolvedRestore> unresolvedRestoreResults =
+      const <domain.UnresolvedRestore>[];
+  bool retryAuthorizationResult = false;
+  final List<String> authorizedRetryTransactionIds = <String>[];
 
   @override
   Future<domain.CapabilitySnapshot> getCapabilities() async {
@@ -166,6 +170,16 @@ class _FakeHost implements RecoveryHost {
     lastRestoreSessionId = sessionId;
     lastRestoreIds = candidateIds;
     return restoreResult;
+  }
+
+  @override
+  Future<List<domain.UnresolvedRestore>> getUnresolvedRestores() async =>
+      unresolvedRestoreResults;
+
+  @override
+  Future<bool> authorizeRestoreRetryAfterReview(String transactionId) async {
+    authorizedRetryTransactionIds.add(transactionId);
+    return retryAuthorizationResult;
   }
 
   domain.CandidatePreview Function(String candidateId)? previewBuilder;
@@ -926,6 +940,33 @@ void main() {
       // A verified-restored item must never be requested again.
       await controller.restoreCandidateIds(['cand-1']);
       expect(host.restoreCalls, 1);
+      controller.dispose();
+    });
+
+    test('restore review is read-only and retry requires explicit authorization', () async {
+      const review = domain.UnresolvedRestore(
+        transactionId: 'txn-1',
+        requestedFileName: 'photo.jpg',
+        state: 'creating_destination',
+        updatedAtEpochMs: 1000,
+        mayHaveOutput: true,
+        selectedFolderLabel: 'Pictures',
+        retryAvailable: true,
+      );
+      final host = _FakeHost()
+        ..unresolvedRestoreResults = const [review]
+        ..retryAuthorizationResult = true;
+      final controller = ScanController(host: host);
+
+      await controller.loadUnresolvedRestoreReviews();
+      expect(controller.restoreReviewsLoaded, isTrue);
+      expect(controller.unresolvedRestores, [review]);
+      expect(host.restoreCalls, 0);
+
+      final authorized = await controller.authorizeRestoreRetryAfterReview('txn-1');
+      expect(authorized, isTrue);
+      expect(host.authorizedRetryTransactionIds, ['txn-1']);
+      expect(host.restoreCalls, 0, reason: 'authorization must not start a retry');
       controller.dispose();
     });
 

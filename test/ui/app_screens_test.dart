@@ -135,6 +135,13 @@ class _FakeHost implements RecoveryHost {
     List<String> candidateIds,
   ) async => restoreReportResult;
 
+  @override
+  Future<List<domain.UnresolvedRestore>> getUnresolvedRestores() async =>
+      const <domain.UnresolvedRestore>[];
+
+  @override
+  Future<bool> authorizeRestoreRetryAfterReview(String transactionId) async => false;
+
   domain.CandidatePreview Function(String candidateId)? previewBuilder;
 
   @override

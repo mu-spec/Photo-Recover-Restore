@@ -405,6 +405,14 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
 
   RestoreReport? _lastRestoreReport;
   RestoreReport? get lastRestoreReport => _lastRestoreReport;
+  List<UnresolvedRestore> _unresolvedRestores = const <UnresolvedRestore>[];
+  List<UnresolvedRestore> get unresolvedRestores => _unresolvedRestores;
+  bool _restoreReviewsLoading = false;
+  bool get restoreReviewsLoading => _restoreReviewsLoading;
+  bool _restoreReviewsLoaded = false;
+  bool get restoreReviewsLoaded => _restoreReviewsLoaded;
+  String? _restoreReviewError;
+  String? get restoreReviewError => _restoreReviewError;
   GuidanceRestoreSummary? _guidanceRestoreSummary;
   String? _restoreReportSessionId;
 
@@ -1150,6 +1158,39 @@ class ScanController extends ChangeNotifier implements RecoveryEventSink {
     } finally {
       _restoreInFlight = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Loads durable possible-output records for customer review. This is a
+  /// read-only operation; no destination is searched, modified, or removed.
+  Future<void> loadUnresolvedRestoreReviews() async {
+    if (_restoreReviewsLoading || _disposed) return;
+    _restoreReviewsLoading = true;
+    _restoreReviewError = null;
+    notifyListeners();
+    try {
+      _unresolvedRestores = await _host.getUnresolvedRestores();
+      _restoreReviewsLoaded = true;
+    } catch (e) {
+      _restoreReviewError = 'Could not load interrupted restore records. Try again.';
+    } finally {
+      _restoreReviewsLoading = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Explicitly releases one transaction's retry gate after the user has
+  /// reviewed the possible-output warning. Never retries restoration itself.
+  Future<bool> authorizeRestoreRetryAfterReview(String transactionId) async {
+    if (_disposed) return false;
+    try {
+      final authorized = await _host.authorizeRestoreRetryAfterReview(transactionId);
+      if (authorized) await loadUnresolvedRestoreReviews();
+      return authorized;
+    } catch (_) {
+      _restoreReviewError = 'Could not save the review decision. No retry was started.';
+      if (!_disposed) notifyListeners();
+      return false;
     }
   }
 

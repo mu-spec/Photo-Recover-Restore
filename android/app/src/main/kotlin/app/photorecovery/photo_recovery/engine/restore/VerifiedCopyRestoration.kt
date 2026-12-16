@@ -105,13 +105,21 @@ class VerifiedCopyRestorer(
             return failed(candidate, method, FailureReason.STALE_CANDIDATE)
         }
 
-        val prior = try {
-            journal.records().lastOrNull {
-                it.sessionId == candidate.sessionId &&
-                    it.candidateId == candidate.candidateId
-            }
+        val priorRecords = try {
+            journal.records()
         } catch (_: Exception) {
             return failed(candidate, method, FailureReason.DESTINATION_UNAVAILABLE)
+        }
+        // Candidate IDs are stable source identities, not session-local row
+        // numbers. An unresolved possible-output record must block another
+        // session's restore too; otherwise a new scan could silently duplicate
+        // a file whose provider URI was never journaled.
+        if (priorRecords.any { it.candidateId == candidate.candidateId && !it.isTerminal }) {
+            return failed(candidate, method, FailureReason.DESTINATION_UNAVAILABLE)
+        }
+        val prior = priorRecords.lastOrNull {
+            it.sessionId == candidate.sessionId &&
+                it.candidateId == candidate.candidateId
         }
         if (prior != null && prior.state == TxnState.COMPLETED) {
             val locator = prior.destinationLocator

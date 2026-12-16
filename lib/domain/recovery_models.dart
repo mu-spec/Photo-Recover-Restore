@@ -1344,6 +1344,40 @@ class RestoreReport {
       .length;
 }
 
+/// Durable transaction requiring user review because an output may exist but
+/// the app cannot safely identify or clean it. The bridge deliberately omits
+/// raw provider URIs and filesystem paths.
+class UnresolvedRestore {
+  const UnresolvedRestore({
+    required this.transactionId,
+    required this.requestedFileName,
+    required this.state,
+    required this.updatedAtEpochMs,
+    required this.mayHaveOutput,
+    this.selectedFolderLabel,
+    required this.retryAvailable,
+  });
+
+  factory UnresolvedRestore.fromDto(bridge.UnresolvedRestoreDto dto) =>
+      UnresolvedRestore(
+        transactionId: dto.transactionId,
+        requestedFileName: dto.requestedFileName,
+        state: dto.state,
+        updatedAtEpochMs: dto.updatedAtEpochMs,
+        mayHaveOutput: dto.mayHaveOutput,
+        selectedFolderLabel: dto.selectedFolderLabel,
+        retryAvailable: dto.retryAvailable,
+      );
+
+  final String transactionId;
+  final String requestedFileName;
+  final String state;
+  final int updatedAtEpochMs;
+  final bool mayHaveOutput;
+  final String? selectedFolderLabel;
+  final bool retryAvailable;
+}
+
 /// Genuine preview of one candidate: a bounded JPEG of the candidate's own
 /// bytes in app-private cache, or an honest unavailable reason. Never a
 /// stock/decorative substitute.

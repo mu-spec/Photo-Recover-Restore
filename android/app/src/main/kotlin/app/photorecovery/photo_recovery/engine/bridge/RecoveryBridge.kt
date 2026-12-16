@@ -345,6 +345,78 @@ class RecoveryHostApiImpl(
         }
     }
 
+    override suspend fun getUnresolvedRestores(): List<UnresolvedRestoreDto> =
+        withContext(Dispatchers.IO) {
+        val reconciliation = engine.awaitStartupReconciliation()
+        if (reconciliation == null || reconciliation.journalPersistenceFailed) {
+            throw FlutterError(
+                CODE_RESTORE_JOURNAL_UNAVAILABLE,
+                "Restore review is temporarily unavailable",
+                null,
+            )
+        }
+        val records = try {
+            engine.restoreTransactionJournal.records()
+        } catch (_: Exception) {
+            throw FlutterError(
+                CODE_RESTORE_JOURNAL_UNAVAILABLE,
+                "Restore review is temporarily unavailable",
+                null,
+            )
+        }
+        records.asSequence()
+            .filter { record ->
+                !record.isTerminal && (
+                    record.state == app.photorecovery.photo_recovery.engine.restore.TxnState.REVIEW_REQUIRED ||
+                        (record.cleanupFailed && record.state in setOf(
+                            app.photorecovery.photo_recovery.engine.restore.TxnState.CREATING_DESTINATION,
+                            app.photorecovery.photo_recovery.engine.restore.TxnState.WRITING,
+                            app.photorecovery.photo_recovery.engine.restore.TxnState.VERIFIED,
+                            app.photorecovery.photo_recovery.engine.restore.TxnState.PUBLISHING,
+                            app.photorecovery.photo_recovery.engine.restore.TxnState.PUBLISHED,
+                        ))
+                    )
+            }
+            .sortedByDescending { it.updatedAtMs }
+            .take(MAX_RESTORE_REVIEWS)
+            .map { record ->
+                UnresolvedRestoreDto(
+                    transactionId = record.txnId,
+                    requestedFileName = record.finalDisplayName
+                        .filterNot { it.isISOControl() }
+                        .take(255)
+                        .ifBlank { "Name unavailable" },
+                    state = record.state.name.lowercase(),
+                    updatedAtEpochMs = record.updatedAtMs,
+                    mayHaveOutput = true,
+                    selectedFolderLabel = safeSelectedFolderLabel(record.destinationParentUri),
+                    retryAvailable = record.state in setOf(
+                        app.photorecovery.photo_recovery.engine.restore.TxnState.REVIEW_REQUIRED,
+                        app.photorecovery.photo_recovery.engine.restore.TxnState.CREATING_DESTINATION,
+                        app.photorecovery.photo_recovery.engine.restore.TxnState.WRITING,
+                        app.photorecovery.photo_recovery.engine.restore.TxnState.VERIFIED,
+                        app.photorecovery.photo_recovery.engine.restore.TxnState.PUBLISHING,
+                        app.photorecovery.photo_recovery.engine.restore.TxnState.PUBLISHED,
+                    ),
+                )
+            }
+            .toList()
+    }
+
+    override suspend fun authorizeRestoreRetryAfterReview(transactionId: String): Boolean {
+        if (!validOpaqueId(transactionId)) return false
+        return withContext(Dispatchers.IO) {
+            try {
+                engine.restoreTransactionJournal.authorizeRetryAfterReview(transactionId)
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    private fun safeSelectedFolderLabel(parentUri: String?): String? =
+        engine.selectedRestoreFolderLabel(parentUri)
+
     override fun cancelRestoration() {
         engine.cancelRestoration()
     }
@@ -354,6 +426,9 @@ class RecoveryHostApiImpl(
         const val CODE_INVALID_REQUEST = "invalid_request"
         const val CODE_SCAN_ALREADY_RUNNING = "scan_already_running"
         const val CODE_SESSION_NOT_FOUND = "session_not_found"
+        const val CODE_RESTORE_JOURNAL_UNAVAILABLE = "restore_journal_unavailable"
+        // RestoreTransactionJournal itself is bounded to 1000 records.
+        private const val MAX_RESTORE_REVIEWS = 1000
 
         // Follows the generated schema constant (v4 in Phase 3). The
         // previously hard-coded 1L value had drifted from the schema and

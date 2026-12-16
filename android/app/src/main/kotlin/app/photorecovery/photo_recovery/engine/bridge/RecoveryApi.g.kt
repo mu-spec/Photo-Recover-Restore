@@ -24,7 +24,7 @@ import kotlin.coroutines.resumeWithException
  * Regeneration (from the project root, after `flutter pub get`):
  *   dart run pigeon --input pigeons/recovery_api.dart
  */
-const val recoveryContractVersion: Long = 13L
+const val recoveryContractVersion: Long = 14L
 private object RecoveryApiPigeonUtils {
 
   fun createConnectionError(channelName: String): FlutterError {
@@ -2638,6 +2638,71 @@ data class RestoreReportDto (
     return "RestoreReportDto(restoredCount=$restoredCount, failedCount=$failedCount, skippedCount=$skippedCount, items=$items)"
   }
 }
+
+/**
+ * Review-only summary; never exposes the raw SAF URI or a guessed output URI.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class UnresolvedRestoreDto (
+  val transactionId: String,
+  val requestedFileName: String,
+  val state: String,
+  val updatedAtEpochMs: Long,
+  val mayHaveOutput: Boolean,
+  val selectedFolderLabel: String? = null,
+  val retryAvailable: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): UnresolvedRestoreDto {
+      val transactionId = pigeonVar_list[0] as String
+      val requestedFileName = pigeonVar_list[1] as String
+      val state = pigeonVar_list[2] as String
+      val updatedAtEpochMs = pigeonVar_list[3] as Long
+      val mayHaveOutput = pigeonVar_list[4] as Boolean
+      val selectedFolderLabel = pigeonVar_list[5] as String?
+      val retryAvailable = pigeonVar_list[6] as Boolean
+      return UnresolvedRestoreDto(transactionId, requestedFileName, state, updatedAtEpochMs, mayHaveOutput, selectedFolderLabel, retryAvailable)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      transactionId,
+      requestedFileName,
+      state,
+      updatedAtEpochMs,
+      mayHaveOutput,
+      selectedFolderLabel,
+      retryAvailable,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as UnresolvedRestoreDto
+    return RecoveryApiPigeonUtils.deepEquals(this.transactionId, other.transactionId) && RecoveryApiPigeonUtils.deepEquals(this.requestedFileName, other.requestedFileName) && RecoveryApiPigeonUtils.deepEquals(this.state, other.state) && RecoveryApiPigeonUtils.deepEquals(this.updatedAtEpochMs, other.updatedAtEpochMs) && RecoveryApiPigeonUtils.deepEquals(this.mayHaveOutput, other.mayHaveOutput) && RecoveryApiPigeonUtils.deepEquals(this.selectedFolderLabel, other.selectedFolderLabel) && RecoveryApiPigeonUtils.deepEquals(this.retryAvailable, other.retryAvailable)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.transactionId)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.requestedFileName)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.state)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.updatedAtEpochMs)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.mayHaveOutput)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.selectedFolderLabel)
+    result = 31 * result + RecoveryApiPigeonUtils.deepHash(this.retryAvailable)
+    return result
+  }
+  override fun toString(): String {
+    return "UnresolvedRestoreDto(transactionId=$transactionId, requestedFileName=$requestedFileName, state=$state, updatedAtEpochMs=$updatedAtEpochMs, mayHaveOutput=$mayHaveOutput, selectedFolderLabel=$selectedFolderLabel, retryAvailable=$retryAvailable)"
+  }
+}
 private open class RecoveryApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -2861,6 +2926,11 @@ private open class RecoveryApiPigeonCodec : StandardMessageCodec() {
           RestoreReportDto.fromList(it)
         }
       }
+      173.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          UnresolvedRestoreDto.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -3042,6 +3112,10 @@ private open class RecoveryApiPigeonCodec : StandardMessageCodec() {
         stream.write(172)
         writeValue(stream, value.toList())
       }
+      is UnresolvedRestoreDto -> {
+        stream.write(173)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -3120,6 +3194,17 @@ interface RecoveryHostApi {
    * store; byte-copying/un-trash mechanics land in Phases 2 and 8).
    */
   suspend fun restoreCandidates(request: RestoreRequestDto): RestoreReportDto
+  /**
+   * Lists durable transactions that may have created an output but cannot
+   * be safely reconciled. Returns summaries only, without raw URIs/paths.
+   */
+  suspend fun getUnresolvedRestores(): List<UnresolvedRestoreDto>
+  /**
+   * Records the user's explicit acknowledgment that a prior output may
+   * already exist. This never removes or searches for files; it only permits
+   * a separately initiated retry for this transaction's candidate.
+   */
+  suspend fun authorizeRestoreRetryAfterReview(transactionId: String): Boolean
   /**
    * Genuine preview for one validated candidate: loads the actual image
    * through authorised native access, generates a bounded correctly
@@ -3406,6 +3491,42 @@ interface RecoveryHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.restoreCandidates(requestArg))
+              } catch (exception: Throwable) {
+                RecoveryApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.photo_recovery.RecoveryHostApi.getUnresolvedRestores$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.getUnresolvedRestores())
+              } catch (exception: Throwable) {
+                RecoveryApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.photo_recovery.RecoveryHostApi.authorizeRestoreRetryAfterReview$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val transactionIdArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.authorizeRestoreRetryAfterReview(transactionIdArg))
               } catch (exception: Throwable) {
                 RecoveryApiPigeonUtils.wrapError(exception)
               }

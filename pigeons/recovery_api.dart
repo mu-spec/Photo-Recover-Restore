@@ -1,4 +1,6 @@
-// Pigeon schema for All File Recovery & Restore — Phase 14 corrections (contract v13).
+// Pigeon schema for All File Recovery & Restore — Phase 15A (contract v14).
+// v14 changes (additive): exposes unresolved possible-output transactions for
+// user review and a narrowly guarded explicit retry authorization action.
 // v13 changes (additive): RestoreItemResultDto gains savedFileName from the
 // destination provider's confirmed final display name; SAF legacy destinations
 // remain content URIs and are still gated by exact restoration authorization.
@@ -61,13 +63,15 @@
 // It contains declarations only (no method bodies). Generated code:
 //   Dart:   lib/bridge/recovery_api.g.dart
 //   Kotlin: android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/bridge/RecoveryApi.g.kt
-// Both sides MUST be generated with the same Pigeon version (30.0.4, pinned in
-// pubspec dev_dependencies). Regenerate after any edit here; never hand-edit
+// Both sides MUST be generated with the same resolved Pigeon version. The
+// pubspec dependency is a ^30.0.4 range, not an exact pin; record the resolved
+// version with verification. Regenerate after any edit here; never hand-edit
 // the generated files.
 //
 // Design rules:
-//  * No image bytes and no complete result collections cross the bridge.
-//    Candidates move in bounded batches; the Dart side pulls pages on demand.
+//  * No image bytes or unbounded candidate collections cross the bridge.
+//    Candidates move in bounded batches and pages; unresolved-restore summaries
+//    are capped by the durable journal's 1000-record capacity.
 //  * Every versioned DTO carries contractVersion (see recoveryContractVersion).
 //  * Sensitive filesystem paths are never sent for logging; locator URIs are
 //    opaque authorised references used only for preview/restore in later phases.
@@ -86,7 +90,7 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 
-const int recoveryContractVersion = 13;
+const int recoveryContractVersion = 14;
 
 // ---------------------------------------------------------------------------
 // Enums (wire representation is owned by Pigeon; Dart mirrors these exactly)
@@ -823,6 +827,26 @@ class RestoreReportDto {
   List<RestoreItemResultDto> items;
 }
 
+/// Review-only summary; never exposes the raw SAF URI or a guessed output URI.
+class UnresolvedRestoreDto {
+  UnresolvedRestoreDto({
+    required this.transactionId,
+    required this.requestedFileName,
+    required this.state,
+    required this.updatedAtEpochMs,
+    required this.mayHaveOutput,
+    this.selectedFolderLabel,
+    required this.retryAvailable,
+  });
+  String transactionId;
+  String requestedFileName;
+  String state;
+  int updatedAtEpochMs;
+  bool mayHaveOutput;
+  String? selectedFolderLabel;
+  bool retryAvailable;
+}
+
 // ---------------------------------------------------------------------------
 // APIs
 // ---------------------------------------------------------------------------
@@ -905,6 +929,17 @@ abstract class RecoveryHostApi {
   /// store; byte-copying/un-trash mechanics land in Phases 2 and 8).
   @async
   RestoreReportDto restoreCandidates(RestoreRequestDto request);
+
+  /// Lists durable transactions that may have created an output but cannot
+  /// be safely reconciled. Returns summaries only, without raw URIs/paths.
+  @async
+  List<UnresolvedRestoreDto> getUnresolvedRestores();
+
+  /// Records the user's explicit acknowledgment that a prior output may
+  /// already exist. This never removes or searches for files; it only permits
+  /// a separately initiated retry for this transaction's candidate.
+  @async
+  bool authorizeRestoreRetryAfterReview(String transactionId);
 
   /// Genuine preview for one validated candidate: loads the actual image
   /// through authorised native access, generates a bounded correctly

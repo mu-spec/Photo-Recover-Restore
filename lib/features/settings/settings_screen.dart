@@ -157,6 +157,10 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.sectionGap),
+          const SectionHeader('Interrupted restore review'),
+          const SizedBox(height: AppSpacing.tightGap),
+          _unresolvedRestorePanel(context, c),
+          const SizedBox(height: AppSpacing.sectionGap),
           const SectionHeader('Recovery limits & privacy'),
           const SizedBox(height: AppSpacing.tightGap),
           SurfacePanel(
@@ -234,6 +238,149 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _unresolvedRestorePanel(BuildContext context, ScanController c) {
+    return SurfacePanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Review restore attempts that may have created a file but whose exact output cannot be confirmed safely. The app will not search for a matching name or remove anything.',
+            style: AppText.secondary,
+          ),
+          const SizedBox(height: AppSpacing.x2),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SecondaryButton(
+              label: c.restoreReviewsLoading ? 'Checking…' : 'Check interrupted restores',
+              icon: Icons.manage_search_outlined,
+              busy: c.restoreReviewsLoading,
+              busyLabel: 'Checking…',
+              onPressed: c.restoreReviewsLoading ? null : c.loadUnresolvedRestoreReviews,
+            ),
+          ),
+          if (c.restoreReviewError != null) ...[
+            const SizedBox(height: AppSpacing.x2),
+            ErrorBanner(
+              title: 'Couldn’t load restore review',
+              message: c.restoreReviewError!,
+              onRetry: c.loadUnresolvedRestoreReviews,
+            ),
+          ],
+          if (c.restoreReviewsLoaded &&
+              !c.restoreReviewsLoading &&
+              c.restoreReviewError == null &&
+              c.unresolvedRestores.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.x2),
+            for (var index = 0; index < c.unresolvedRestores.length; index++) ...[
+              if (index > 0) ...[
+                const SizedBox(height: AppSpacing.x2),
+                hairlineDivider,
+                const SizedBox(height: AppSpacing.x2),
+              ],
+              _unresolvedRestoreRow(context, c, c.unresolvedRestores[index]),
+            ],
+          ] else if (c.restoreReviewsLoaded &&
+              !c.restoreReviewsLoading &&
+              c.restoreReviewError == null &&
+              c.unresolvedRestores.isEmpty) ...[
+            const SizedBox(height: AppSpacing.x2),
+            const Text(
+              'No unresolved restore outputs currently require review.',
+              style: AppText.bodySmall,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _unresolvedRestoreRow(
+    BuildContext context,
+    ScanController c,
+    UnresolvedRestore review,
+  ) {
+    final folder = review.selectedFolderLabel;
+    final timestamp = review.updatedAtEpochMs > 0
+        ? DateTime.fromMillisecondsSinceEpoch(review.updatedAtEpochMs).toLocal()
+        : null;
+    final updatedText = timestamp == null
+        ? null
+        : 'Last recorded ${MaterialLocalizations.of(context).formatShortDate(timestamp)}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          review.requestedFileName,
+          style: AppText.body,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: AppSpacing.x1),
+        Text(
+          folder == null
+              ? 'Selected folder name is unavailable. The requested filename is only a hint; the provider may have changed it.'
+              : 'Selected folder: $folder. The requested filename is only a hint; the provider may have changed it.',
+          style: AppText.secondary,
+        ),
+        if (updatedText != null) ...[
+          const SizedBox(height: AppSpacing.x1),
+          Text(updatedText, style: AppText.caption),
+        ],
+        const SizedBox(height: AppSpacing.x1),
+        const Text(
+          'A file may already exist here. Nothing has been confirmed, searched for, or removed.',
+          style: AppText.secondary,
+        ),
+        if (review.retryAvailable) ...[
+          const SizedBox(height: AppSpacing.x2),
+          SecondaryButton(
+            label: 'Review and allow another attempt',
+            icon: Icons.warning_amber_outlined,
+            onPressed: () => _confirmRestoreRetry(context, c, review),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _confirmRestoreRetry(
+    BuildContext context,
+    ScanController c,
+    UnresolvedRestore review,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Allow another restore attempt?'),
+        content: Text(
+          'The earlier attempt may already have created an output in the selected folder. Its actual name may differ from "${review.requestedFileName}". The app cannot safely identify or remove it. Inspect the folder yourself first. If you continue, a new attempt may leave a duplicate; no existing file will be changed or deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Not now'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('I understand — allow retry'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final authorized = await c.authorizeRestoreRetryAfterReview(review.transactionId);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          authorized
+              ? 'A retry is now permitted. No restore was started; choose Restore separately.'
+              : 'Could not save that review decision. No retry was started.',
+        ),
       ),
     );
   }

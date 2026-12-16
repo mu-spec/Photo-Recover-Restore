@@ -231,9 +231,11 @@ class MediaStoreRestoreDestinationWriter(
         if (!txnJournal.destinationCreationStarted(spec.transactionId, treeUri.toString())) {
             throw IOException("journal_destination_creation_not_durable")
         }
-        // Preflight collision check is useful UX only. The trusted Android
-        // external-storage provider must still atomically create a distinct
-        // document; returned identity/name are validated below.
+        // Preflight collision check is UX only. Provider naming and race
+        // behavior are authoritative and may differ from the requested name;
+        // this code makes no cross-provider atomic no-replace claim. Validate
+        // the returned identity/name below and journal its exact URI before
+        // writing any bytes.
         val treeFile = DocumentFile.fromTreeUri(appContext, treeUri)
             ?: throw SecurityException("restore_tree_unavailable")
         val requestedName = (0 until MAX_ATTEMPTS).asSequence()

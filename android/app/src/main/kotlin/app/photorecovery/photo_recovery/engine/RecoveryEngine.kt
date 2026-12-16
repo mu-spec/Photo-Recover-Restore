@@ -2,6 +2,9 @@ package app.photorecovery.photo_recovery.engine
 
 import android.app.Activity
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import app.photorecovery.photo_recovery.engine.capability.AndroidPermissionManager
 import app.photorecovery.photo_recovery.engine.capability.AndroidSafGrantManager
 import app.photorecovery.photo_recovery.engine.capability.AndroidStorageCapabilityResolver
@@ -18,6 +21,7 @@ import app.photorecovery.photo_recovery.engine.restore.MediaStoreRestoreDestinat
 import app.photorecovery.photo_recovery.engine.restore.MediaStoreTrashRestorationService
 import app.photorecovery.photo_recovery.engine.restore.RestoreTransactionJournal
 import app.photorecovery.photo_recovery.engine.restore.RestoreSafDestinationPicker
+import app.photorecovery.photo_recovery.engine.restore.ReconcileReport
 import app.photorecovery.photo_recovery.engine.restore.TransactionReconciler
 import app.photorecovery.photo_recovery.engine.restore.UniversalRestorationCoordinator
 import app.photorecovery.photo_recovery.engine.restore.RestoreOutcomeCounters
@@ -47,6 +51,7 @@ import app.photorecovery.photo_recovery.engine.validation.androidArchiveContentV
 import app.photorecovery.photo_recovery.engine.validation.hashFully
 import app.photorecovery.photo_recovery.engine.validation.mediaContentOpener
 import app.photorecovery.photo_recovery.engine.volumes.AndroidStorageVolumeProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -83,6 +88,41 @@ class RecoveryEngine(
 ) {
 
     private val appContext: Context = context.applicationContext
+
+    /** Best-effort user-selected SAF folder label for a local review screen.
+     * Never returns the URI/path and never infers which child output exists. */
+    fun selectedRestoreFolderLabel(treeUriString: String?): String? {
+        if (treeUriString.isNullOrBlank() || treeUriString.length > 4096) return null
+        return try {
+            val treeUri = Uri.parse(treeUriString)
+            if (treeUri.scheme != "content" ||
+                treeUri.authority != RestoreSafDestinationPicker.EXTERNAL_STORAGE_AUTHORITY ||
+                treeUri.query != null || treeUri.fragment != null
+            ) return null
+            val documentUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getTreeDocumentId(treeUri),
+            )
+            appContext.contentResolver.query(
+                documentUri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (column < 0) return@use null
+                cursor.getString(column)
+                    ?.filterNot { it.isISOControl() }
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.take(128)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     val permissionManager = AndroidPermissionManager(appContext, activityProvider)
 
@@ -346,6 +386,11 @@ class RecoveryEngine(
 
     /** Engine-owned scope for cancellable restoration work (§7). */
     private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Restore/review calls wait until startup reconciliation has made durable decisions. */
+    private val startupReconciliation = CompletableDeferred<ReconcileReport?>()
+
+    suspend fun awaitStartupReconciliation(): ReconcileReport? =
+        startupReconciliation.await()
 
     @Volatile
     private var restorationDeferred: Deferred<app.photorecovery.photo_recovery.engine.restore.RestoreReport>? =
@@ -355,7 +400,13 @@ class RecoveryEngine(
     fun launchRestore(
         block: suspend () -> app.photorecovery.photo_recovery.engine.restore.RestoreReport,
     ): Deferred<app.photorecovery.photo_recovery.engine.restore.RestoreReport> {
-        val deferred = restoreScope.async { block() }
+        val deferred = restoreScope.async {
+            val reconciled = startupReconciliation.await()
+            check(reconciled != null && !reconciled.journalPersistenceFailed) {
+                "restore_reconciliation_unavailable"
+            }
+            block()
+        }
         restorationDeferred = deferred
         return deferred
     }
@@ -370,14 +421,17 @@ class RecoveryEngine(
         // Startup reconciliation (§1): bounded, fail-retaining, never
         // crashes engine creation; runs off the main thread.
         restoreScope.launch {
-            try {
+            val report = try {
                 TransactionReconciler.reconcile(
                     restoreTransactionJournal,
                     AndroidOwnedDestinationInspector(appContext, mediaStreamOpener),
                 )
             } catch (e: Exception) {
-                // Records remain journaled non-terminal for the next pass.
+                // Records remain journaled non-terminal for the next pass;
+                // restore/review remains unavailable rather than racing them.
+                null
             }
+            startupReconciliation.complete(report)
         }
     }
 
