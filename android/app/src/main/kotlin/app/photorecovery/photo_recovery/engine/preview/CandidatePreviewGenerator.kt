@@ -95,11 +95,11 @@ class AndroidCandidatePreviewGenerator(
         // Phase 4: embedded candidates carry no locator of their own —
         // the host locator plus the validated byte range is the locator.
         val embedded = candidate.locatorKind == LocatorKind.EMBEDDED_IN_CONTAINER
-        val locator = if (embedded) {
+        val locator = (if (embedded) {
             candidate.hostLocatorUri
         } else {
             candidate.locatorUri
-        } ?: return@withContext PreviewOutcome(
+        }) ?: return@withContext PreviewOutcome(
             candidateId = candidate.candidateId,
             available = false,
             reasonCode = REASON_NO_LOCATOR,
@@ -116,7 +116,8 @@ class AndroidCandidatePreviewGenerator(
         PerformanceMetrics.increment("preview_requests")
         val startedNs = System.nanoTime()
         var coalesceRetries = 0
-        while (true) {
+        var finalOutcome: PreviewOutcome? = null
+        while (finalOutcome == null) {
             val mine = CompletableDeferred<PreviewOutcome>()
             val existing = inFlight.putIfAbsent(key, mine)
             if (existing != null) {
@@ -126,7 +127,7 @@ class AndroidCandidatePreviewGenerator(
                 } catch (e: CancellationException) {
                     if (!currentCoroutineContext().isActive) throw e
                     if (++coalesceRetries > MAX_COALESCE_RETRIES) {
-                        return@withContext unavailable(
+                        finalOutcome = unavailable(
                             candidate.candidateId, REASON_IO_ERROR,
                         )
                     }
@@ -134,43 +135,44 @@ class AndroidCandidatePreviewGenerator(
                 }
             }
             try {
-                val outcome = generationSemaphore.withPermit {
+                val generated = generationSemaphore.withPermit {
                     app.photorecovery.photo_recovery.engine.RecoveryResourceBudget.withPermit {
-                    // Phase 5A: documents/archives preview from their own
-                    // bytes through the document preview lane (PDF page
-                    // render, text excerpt, package text, archive
-                    // listing) — never through the bitmap cache checks.
-                    if (!embedded && (candidate.category == FileCategory.DOCUMENT ||
-                            candidate.category == FileCategory.ARCHIVE)
-                    ) {
-                        produceDocumentPreview(candidate, locator, target, dir)
-                    } else if (embedded) {
-                        // Embedded candidates always revalidate segment
-                        // integrity below; a cached file from an earlier
-                        // byte state of the container is never served.
-                        producePreview(candidate, locator, target, file, dir)
-                    } else {
-                        existingPreview(candidate.candidateId, file)
-                            ?: producePreview(candidate, locator, target, file, dir)
-                    }
+                        // Phase 5A: documents/archives preview from their own
+                        // bytes through the document preview lane (PDF page
+                        // render, text excerpt, package text, archive
+                        // listing) — never through the bitmap cache checks.
+                        if (!embedded && (candidate.category == FileCategory.DOCUMENT ||
+                                candidate.category == FileCategory.ARCHIVE)
+                        ) {
+                            produceDocumentPreview(candidate, locator, target, dir)
+                        } else if (embedded) {
+                            // Embedded candidates always revalidate segment
+                            // integrity below; a cached file from an earlier
+                            // byte state of the container is never served.
+                            producePreview(candidate, locator, target, file, dir)
+                        } else {
+                            existingPreview(candidate.candidateId, file)
+                                ?: producePreview(candidate, locator, target, file, dir)
+                        }
                     }
                 }
-                mine.complete(outcome)
+                mine.complete(generated)
                 PerformanceMetrics.recordDurationMs(
                     "preview_ms", System.nanoTime() - startedNs,
                 )
-                return@withContext outcome
+                finalOutcome = generated
             } catch (e: CancellationException) {
                 mine.cancel(e)
                 throw e
             } catch (e: Exception) {
-                val outcome = unavailable(candidate.candidateId, REASON_IO_ERROR)
-                mine.complete(outcome)
-                return@withContext outcome
+                val failure = unavailable(candidate.candidateId, REASON_IO_ERROR)
+                mine.complete(failure)
+                finalOutcome = failure
             } finally {
                 inFlight.remove(key, mine)
             }
         }
+        finalOutcome ?: unavailable(candidate.candidateId, REASON_IO_ERROR)
     }
 
     private fun existingPreview(candidateId: String, file: File): PreviewOutcome? {

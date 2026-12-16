@@ -47,7 +47,7 @@ class UniversalRestorationCoordinator(
     sourceOpener: ContentOpener,
     destinationOpener: ContentOpener,
     destinationWriter: RestoreDestinationWriter,
-    contentValidators: (FileCategory) -> ContentValidator?,
+    private val contentValidators: (FileCategory) -> ContentValidator?,
     private val counters: RestoreOutcomeCounters,
     private val revalidator: CandidateRevalidator = DefaultCandidateRevalidator(),
     private val sdkInt: () -> Int = { android.os.Build.VERSION.SDK_INT },

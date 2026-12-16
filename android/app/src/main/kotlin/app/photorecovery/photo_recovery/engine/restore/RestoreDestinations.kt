@@ -317,7 +317,7 @@ class MediaStoreRestoreDestinationWriter(
         name.isNotBlank() && name != "." && name != ".." &&
             '/' !in name && '\\' !in name && name.none { it.code < 0x20 }
 
-    private class SafDocumentDestinationHandle(
+    private inner class SafDocumentDestinationHandle(
         private val resolver: ContentResolver,
         private val parentUri: Uri,
         documentUri: Uri,

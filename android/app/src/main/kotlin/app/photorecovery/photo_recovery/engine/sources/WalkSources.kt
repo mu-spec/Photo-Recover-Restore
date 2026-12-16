@@ -1,6 +1,6 @@
 package app.photorecovery.photo_recovery.engine.sources
 
-import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import app.photorecovery.photo_recovery.engine.capability.SafGrantManager
@@ -507,7 +507,7 @@ class CacheSurvivorWalkSource(
     fileValidator: CandidateContentValidator,
     volumeRootsProvider: (List<StorageVolumeInfo>) -> List<VolumeRoot>,
     checkpointStore: WalkCheckpointStore,
-    private val contentResolver: ContentResolver,
+    context: Context,
     private val safGrantManager: SafGrantManager,
     videoValidator: ContentValidator? = null,
     audioValidator: ContentValidator? = null,
@@ -518,6 +518,9 @@ class CacheSurvivorWalkSource(
     volumeRootsProvider, checkpointStore, videoValidator, audioValidator,
     documentValidator, archiveValidator,
 ) {
+
+    private val appContext: Context = context.applicationContext
+    private val contentResolver = appContext.contentResolver
 
     override val kind: WalkSourceKind = WalkSourceKind.CACHE_SURVIVORS
     override val budgets: WalkBudgets = WalkBudgets(maxDepth = 6)
@@ -551,7 +554,7 @@ class CacheSurvivorWalkSource(
             context.checkActive()
             attempted++
             val tree = try {
-                DocumentFile.fromTreeUri(contentResolver, Uri.parse(grant.treeUri))
+                DocumentFile.fromTreeUri(appContext, Uri.parse(grant.treeUri))
             } catch (e: Exception) {
                 null
             }

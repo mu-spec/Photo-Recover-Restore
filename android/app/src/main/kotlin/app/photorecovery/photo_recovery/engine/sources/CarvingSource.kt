@@ -1,6 +1,6 @@
 package app.photorecovery.photo_recovery.engine.sources
 
-import android.content.ContentResolver
+import android.content.Context
 import android.content.ContentUris
 import android.net.Uri
 import android.os.Build
@@ -53,7 +53,7 @@ class BinaryArtifactCarvingSource(
     fileValidator: CandidateContentValidator,
     volumeRootsProvider: (List<StorageVolumeInfo>) -> List<VolumeRoot>,
     checkpointStore: WalkCheckpointStore,
-    private val contentResolver: ContentResolver,
+    context: Context,
     private val safGrantManager: SafGrantManager,
     private val segmentValidatorFactory:
         (ContainerByteSource, Long, Long) -> CandidateContentValidator =
@@ -64,6 +64,9 @@ class BinaryArtifactCarvingSource(
     sharedActiveIndex, identityRegistry, uriValidator, fileValidator,
     volumeRootsProvider, checkpointStore,
 ) {
+
+    private val appContext: Context = context.applicationContext
+    private val contentResolver = appContext.contentResolver
 
     // The default factory above is replaced in createFileHandler with
     // per-segment validators; the constructor parameter exists so tests
@@ -182,7 +185,7 @@ class BinaryArtifactCarvingSource(
             context.checkActive()
             attempted++
             val tree = try {
-                DocumentFile.fromTreeUri(contentResolver, Uri.parse(grant.treeUri))
+                DocumentFile.fromTreeUri(appContext, Uri.parse(grant.treeUri))
             } catch (e: Exception) {
                 null
             }
@@ -418,7 +421,7 @@ class CarvingContinuationStore {
     }
 
     fun save(hostKey: String, state: State): Boolean {
-        if (hostKey !in states && states.size >= MAX_CONTAINER_CHECKPOINTS) return false
+        if (!states.containsKey(hostKey) && states.size >= MAX_CONTAINER_CHECKPOINTS) return false
         states[hostKey] = state
         return true
     }

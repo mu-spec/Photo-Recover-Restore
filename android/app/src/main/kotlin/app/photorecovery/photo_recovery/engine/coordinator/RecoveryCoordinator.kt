@@ -376,6 +376,7 @@ class RecoveryCoordinator(
                                         droppedProgress = droppedProgress,
                                         droppedBatches = droppedBatches,
                                         continueIncomplete = request.continueIncomplete,
+                                        scanScope = request.scope,
                                         permittedCategories =
                                             FileCategory.values()
                                                 .filter { request.scope.includes(it) }
@@ -449,6 +450,7 @@ class RecoveryCoordinator(
         droppedProgress: AtomicLong,
         droppedBatches: AtomicLong,
         continueIncomplete: Boolean = false,
+        scanScope: app.photorecovery.photo_recovery.engine.model.ScanScope,
         permittedCategories: Set<FileCategory>,
     ): SourceOutcome {
         val sourceId = source.descriptor.sourceId
@@ -512,7 +514,7 @@ class RecoveryCoordinator(
                 if (!delivered) droppedProgress.incrementAndGet()
             },
             continueIncomplete = continueIncomplete,
-            scanScope = request.scope,
+            scanScope = scanScope,
         )
 
         // Phase 6 integrity corrections (§1): publication decisions are

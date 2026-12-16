@@ -109,16 +109,15 @@ class RestoreSafDestinationPicker(
             try {
                 // Activity Result launchers must be invoked on the main thread.
                 CoroutineScope(continuation.context).launch(Dispatchers.Main.immediate) {
-                        try {
-                            currentLauncher.launch(intent)
-                        } catch (error: Exception) {
-                            pending.remove(txnId, continuation)
-                            journal.cancelled(txnId)
-                            if (continuation.isActive) {
-                                continuation.resumeWithException(
-                                    IOException("destination_picker_launch_failed", error),
-                                )
-                            }
+                    try {
+                        currentLauncher.launch(intent)
+                    } catch (error: Exception) {
+                        pending.remove(txnId, continuation)
+                        journal.cancelled(txnId)
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                IOException("destination_picker_launch_failed", error),
+                            )
                         }
                     }
                 }
@@ -126,7 +125,9 @@ class RestoreSafDestinationPicker(
                 pending.remove(txnId, continuation)
                 journal.cancelled(txnId)
                 if (continuation.isActive) {
-                    continuation.resumeWithException(IOException("destination_picker_launch_failed", error))
+                    continuation.resumeWithException(
+                        IOException("destination_picker_launch_failed", error),
+                    )
                 }
             }
         }

@@ -274,7 +274,7 @@ class RecoveryEngine(
                 fileValidator = fileContentValidator,
                 volumeRootsProvider = volumeRoots,
                 checkpointStore = walkCheckpointStore,
-                contentResolver = appContext.contentResolver,
+                context = appContext,
                 safGrantManager = safGrantManager,
                 videoValidator = videoContentValidator,
                 audioValidator = audioContentValidator,
@@ -295,7 +295,7 @@ class RecoveryEngine(
                 fileValidator = fileContentValidator,
                 volumeRootsProvider = volumeRoots,
                 checkpointStore = walkCheckpointStore,
-                contentResolver = appContext.contentResolver,
+                context = appContext,
                 safGrantManager = safGrantManager,
             ),
         )
