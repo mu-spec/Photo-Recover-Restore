@@ -127,11 +127,61 @@ void main() {
           ),
         ),
       ));
-      final data = tester.getSemantics(find.byType(CandidateSelectionControl));
-      expect(data.hasCheckedState, isTrue);
-      expect(data.isChecked, isTrue);
-      expect(data.hasTapAction, isTrue);
+      final data = tester
+          .getSemantics(find.byType(CandidateSelectionControl))
+          .getSemanticsData();
+      expect(data.hasFlag(SemanticsFlag.hasCheckedState), isTrue);
+      expect(data.hasFlag(SemanticsFlag.isChecked), isTrue);
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
       expect(data.label, 'Deselect sample.jpg');
+    });
+
+    testWidgets('action styles expose a visible keyboard-focus overlay', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              SecondaryButton(label: 'Secondary', onPressed: () {}),
+              DestructiveButton(label: 'Delete', onPressed: () {}),
+              TextActionButton(label: 'Details', onPressed: () {}),
+              IconActionButton(
+                icon: Icons.settings_outlined,
+                label: 'Settings',
+                onPressed: () {},
+              ),
+            ],
+          ),
+        ),
+      ));
+      final expectedFocusOverlay =
+          AppColors.focus.withValues(alpha: AppOpacity.focusFill);
+      final outlineButtons = tester.widgetList<OutlinedButton>(
+        find.byType(OutlinedButton),
+      );
+      expect(outlineButtons, hasLength(2));
+      for (final button in outlineButtons) {
+        expect(
+          button.style?.overlayColor?.resolve({WidgetState.focused}),
+          expectedFocusOverlay,
+        );
+      }
+      expect(
+        tester
+            .widget<TextButton>(find.byType(TextButton))
+            .style
+            ?.overlayColor
+            ?.resolve({WidgetState.focused}),
+        expectedFocusOverlay,
+      );
+      expect(
+        tester
+            .widget<IconButton>(find.byType(IconButton))
+            .style
+            ?.overlayColor
+            ?.resolve({WidgetState.focused}),
+        expectedFocusOverlay,
+      );
     });
 
     testWidgets('disabled primary action remains disabled and labelled', (tester) async {

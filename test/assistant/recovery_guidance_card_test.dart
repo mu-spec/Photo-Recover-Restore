@@ -52,8 +52,10 @@ void main() {
 
   testWidgets('card semantics expose the complete guidance without icon noise',
       (tester) async {
-    final semantics = SemanticsTester(tester);
+    final semantics = tester.ensureSemantics();
     addTearDown(semantics.dispose);
+    const completeGuidanceLabel =
+        'No validated candidates were found. Only completed accessible sources are described.';
 
     await tester.pumpWidget(
       const MaterialApp(
@@ -72,9 +74,13 @@ void main() {
       ),
     );
 
+    final cardSemantics = find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.label == completeGuidanceLabel,
+    );
+    expect(cardSemantics, findsOneWidget);
     expect(
-      semantics,
-      includesNodeWith(label: 'No validated candidates were found. Only completed accessible sources are described.'),
+      tester.getSemantics(cardSemantics),
+      matchesSemantics(label: completeGuidanceLabel, isLiveRegion: true),
     );
   });
 }

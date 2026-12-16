@@ -9,6 +9,18 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/recovery_models.dart';
 import '../theme/design_tokens.dart';
 
+WidgetStateProperty<Color?> _controlInteractionOverlay() =>
+    WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.focused)) {
+        return AppColors.focus.withValues(alpha: AppOpacity.focusFill);
+      }
+      if (states.contains(WidgetState.pressed)) return AppColors.pressedOverlay;
+      if (states.contains(WidgetState.hovered)) {
+        return AppColors.textPrimary.withValues(alpha: AppOpacity.subtle);
+      }
+      return Colors.transparent;
+    });
+
 /// One Material outlined icon family, centralized for recovery semantics.
 abstract final class RecoveryIcons {
   static const photo = Icons.photo_library_outlined;
@@ -746,13 +758,11 @@ class SecondaryButton extends StatelessWidget {
         backgroundColor: Colors.transparent,
         side: BorderSide(color: color?.withValues(alpha: AppOpacity.outlineStrong) ?? AppColors.borderStrong),
         disabledForegroundColor: AppColors.disabledForeground,
-        overlayColor: AppColors.pressedOverlay,
-        focusColor: AppColors.focus,
         minimumSize: const Size(0, AppSpacing.buttonHeightCompact),
         shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x4, vertical: AppSpacing.x3),
         textStyle: AppText.buttonSecondary,
-      ),
+      ).copyWith(overlayColor: _controlInteractionOverlay()),
       child: busy
           ? Wrap(
               alignment: WrapAlignment.center,
@@ -878,8 +888,6 @@ class IconActionButton extends StatelessWidget {
         style: IconButton.styleFrom(
           foregroundColor: selected ? AppColors.primary : AppColors.textSecondary,
           disabledForegroundColor: AppColors.disabledForeground,
-          overlayColor: AppColors.pressedOverlay,
-          focusColor: AppColors.focus,
           backgroundColor: selected
               ? AppColors.primary.withValues(alpha: AppOpacity.tint)
               : AppColors.surfaceRaised,
@@ -891,7 +899,7 @@ class IconActionButton extends StatelessWidget {
             AppSpacing.minTouchTarget,
           ),
           shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
-        ),
+        ).copyWith(overlayColor: _controlInteractionOverlay()),
       );
 }
 
@@ -910,7 +918,6 @@ class CandidateSelectionControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-        checkbox: true,
         checked: selected,
         label: label,
         onTap: onChanged,
@@ -965,14 +972,12 @@ class DestructiveButton extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.error,
           disabledForegroundColor: AppColors.disabledForeground,
-          overlayColor: AppColors.pressedOverlay,
-          focusColor: AppColors.focus,
           side: BorderSide(
             color: AppColors.error.withValues(alpha: AppOpacity.outlineStrong),
           ),
           minimumSize: const Size(0, AppSpacing.buttonHeightCompact),
           shape: RoundedRectangleBorder(borderRadius: AppRadius.mediumBorder),
-        ),
+        ).copyWith(overlayColor: _controlInteractionOverlay()),
         child: _ButtonLabel(
           label: label,
           icon: icon,
@@ -1010,12 +1015,10 @@ class TextActionButton extends StatelessWidget {
       style: TextButton.styleFrom(
         foregroundColor: color,
         disabledForegroundColor: AppColors.disabledForeground,
-        overlayColor: AppColors.pressedOverlay,
-        focusColor: AppColors.focus,
         minimumSize: const Size(0, AppSpacing.minTouchTarget),
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x2, vertical: AppSpacing.x2),
         textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-      ),
+      ).copyWith(overlayColor: _controlInteractionOverlay()),
       child: _ButtonLabel(
         label: label,
         icon: icon,

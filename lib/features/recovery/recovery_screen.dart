@@ -1050,7 +1050,7 @@ class RecoveryScreen extends StatelessWidget {
                     ? 'Restoring…'
                     : selectedCount > 0
                         ? 'Restore $selectedCount selected'
-                        : 'Restore ${visibleRestorableCount} '
+                        : 'Restore $visibleRestorableCount '
                             '${_fileWord(visibleRestorableCount)}',
                 icon: Icons.restore_outlined,
                 onPressed: c.restoreInFlight
@@ -2039,12 +2039,6 @@ class RecoveryScreen extends StatelessWidget {
   ) {
     final restoreOutcome = c.restoreResultFor(candidate.candidateId);
     final isRestored = restoreOutcome?.status == RestorationStatus.restored;
-    final restoredPresentation = isRestored
-        ? restorationIntegrityPresentation(
-            actionLabel: 'Restored',
-            state: restoreOutcome!.hashVerificationState,
-          )
-        : null;
     final restorable = c.canRestoreCandidate(candidate);
     final displayTitle = candidate.displayName ?? candidate.candidateId;
     final isAudio = candidate.category == FileCategory.audio;

@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../components/app_components.dart';
-import '../theme/app_theme.dart';
 import '../theme/design_tokens.dart';
 import 'recovery_guidance_models.dart';
 

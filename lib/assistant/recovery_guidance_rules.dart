@@ -221,7 +221,9 @@ class RecoveryGuidanceRules {
         context.capabilitiesLoading ||
         context.hasCapabilityError ||
         !context.capabilitiesKnown ||
-        capability.noSourcesRegistered) return null;
+        capability.noSourcesRegistered) {
+      return null;
+    }
     final skippedForAccess =
         context.scanDetailCode == 'no_sources_authorised' ||
             context.scanFailureReason == FailureReason.permissionDenied ||
@@ -507,7 +509,9 @@ class RecoveryGuidanceRules {
   ) {
     if (!context.hasScanResult ||
         context.restoreInProgress ||
-        context.restorableCandidateCount <= 0) return null;
+        context.restorableCandidateCount <= 0) {
+      return null;
+    }
     final count = context.restorableCandidateCount;
     return RecoveryRecommendation(
       ruleId: 'eligible_candidates_available',
@@ -523,7 +527,7 @@ class RecoveryGuidanceRules {
   static RecoveryRecommendation? _candidateGuidance(RecoveryGuidanceContext context) {
     if (!context.hasScanResult || context.candidates.candidateCount == 0) return null;
     final facts = context.candidates;
-    if (facts.identicalContentGroupCount > 0) {
+    if (facts.exactContentGroupCount > 0) {
       return RecoveryRecommendation(
         ruleId: 'identical_content_explanation',
         priority: GuidancePriority.resultExplanation,

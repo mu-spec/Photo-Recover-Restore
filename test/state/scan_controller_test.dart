@@ -84,7 +84,6 @@ class _FakeHost implements RecoveryHost {
   String? lastPlayCandidateId;
   int stopAudioCalls = 0;
 
-  @override
   bool openExternalFileResult = true;
   final openedLocators = <String>[];
 
@@ -104,6 +103,7 @@ class _FakeHost implements RecoveryHost {
     cancelRestorationCalls++;
   }
 
+  @override
   Future<bool> playAudio(String sessionId, String candidateId) async {
     lastPlaySessionId = sessionId;
     lastPlayCandidateId = candidateId;
