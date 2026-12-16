@@ -2,7 +2,7 @@
 
 **Status: source corrections prepared; release readiness is BLOCKED.**
 **Phase 14 baseline implementation commit:** `97b10510f68c63dc25c9355b4ed84c6abc6268a0`.
-**Separate local correction commit:** `88b68bc` (`Complete Phase 14 SAF restore corrections`). The commit is local on `main`; no remote sync was attempted. It has not been compiled or tested. This report describes source inspection only and is not execution evidence.
+**Separate local correction commits:** `88b68bc` (`Complete Phase 14 SAF restore corrections`) and follow-up `e2aa3d9` (`Preserve interrupted SAF restore documents`); ledger/report synchronization is in `08df207`. All are local on `main`; no remote sync was attempted. The correction commits have not been compiled or tested. This report describes source inspection only and is not execution evidence.
 
 ## Scope and preserved constraints
 
