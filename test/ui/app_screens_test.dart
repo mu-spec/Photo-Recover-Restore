@@ -45,6 +45,11 @@ class _FakeHost implements RecoveryHost {
     skippedCount: 0,
     items: [],
   );
+  int restoreCalls = 0;
+  List<domain.UnresolvedRestore> unresolvedRestoresResult = const [];
+  bool failUnresolvedRestoreLoad = false;
+  bool retryAuthorizationResult = true;
+  final List<String> authorizedRetryTransactionIds = [];
 
   @override
   Future<domain.CapabilitySnapshot> getCapabilities() {
@@ -133,14 +138,22 @@ class _FakeHost implements RecoveryHost {
   Future<domain.RestoreReport> restoreCandidates(
     String sessionId,
     List<String> candidateIds,
-  ) async => restoreReportResult;
+  ) async {
+    restoreCalls++;
+    return restoreReportResult;
+  }
 
   @override
-  Future<List<domain.UnresolvedRestore>> getUnresolvedRestores() async =>
-      const <domain.UnresolvedRestore>[];
+  Future<List<domain.UnresolvedRestore>> getUnresolvedRestores() async {
+    if (failUnresolvedRestoreLoad) throw StateError('journal unavailable');
+    return unresolvedRestoresResult;
+  }
 
   @override
-  Future<bool> authorizeRestoreRetryAfterReview(String transactionId) async => false;
+  Future<bool> authorizeRestoreRetryAfterReview(String transactionId) async {
+    authorizedRetryTransactionIds.add(transactionId);
+    return retryAuthorizationResult;
+  }
 
   domain.CandidatePreview Function(String candidateId)? previewBuilder;
 
@@ -977,6 +990,167 @@ void main() {
     await tester.tap(find.text('Engineering diagnostics'));
     await tester.pump();
     expect(diagnosticsOpened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  domain.UnresolvedRestore interruptedReview({
+    String transactionId = 'txn-ui-1',
+    bool retryAvailable = true,
+  }) =>
+      domain.UnresolvedRestore(
+        transactionId: transactionId,
+        requestedFileName: 'photo-from-restore.jpg',
+        state: 'review_required',
+        updatedAtEpochMs: 0,
+        mayHaveOutput: true,
+        selectedFolderLabel: 'Pictures',
+        retryAvailable: retryAvailable,
+      );
+
+  testWidgets('restore review empty state appears only after successful check', (
+    tester,
+  ) async {
+    _setView(tester, const Size(320, 760));
+    final host = _FakeHost();
+    final controller = await _loadedController(host);
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: 1.0,
+        home: SettingsScreen(controller: controller, onOpenDiagnostics: () {}),
+      ),
+    );
+    await _scrollToText(tester, 'Check interrupted restores');
+    expect(find.text('No unresolved restore outputs currently require review.'), findsNothing);
+    await tester.tap(find.text('Check interrupted restores'));
+    await tester.pumpAndSettle();
+    expect(find.text('No unresolved restore outputs currently require review.'), findsOneWidget);
+    expect(host.restoreCalls, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('journal failure reports error and retry can load reviews', (
+    tester,
+  ) async {
+    _setView(tester, const Size(390, 844));
+    final host = _FakeHost()
+      ..failUnresolvedRestoreLoad = true;
+    final controller = await _loadedController(host);
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: 1.0,
+        home: SettingsScreen(controller: controller, onOpenDiagnostics: () {}),
+      ),
+    );
+    await _scrollToText(tester, 'Check interrupted restores');
+    await tester.tap(find.text('Check interrupted restores'));
+    await tester.pumpAndSettle();
+    expect(find.text('Couldn’t load restore review'), findsOneWidget);
+    expect(find.text('No unresolved restore outputs currently require review.'), findsNothing);
+
+    host
+      ..failUnresolvedRestoreLoad = false
+      ..unresolvedRestoresResult = [interruptedReview()];
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('photo-from-restore.jpg'), findsOneWidget);
+    expect(host.restoreCalls, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('review card is honest and retry requires confirmation; authorization does not restore', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    addTearDown(semantics.dispose);
+    _setView(tester, const Size(390, 844));
+    final host = _FakeHost()
+      ..unresolvedRestoresResult = [interruptedReview()];
+    final controller = await _loadedController(host);
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: 1.0,
+        home: SettingsScreen(controller: controller, onOpenDiagnostics: () {}),
+      ),
+    );
+    await _scrollToText(tester, 'Check interrupted restores');
+    await tester.tap(find.text('Check interrupted restores'));
+    await tester.pumpAndSettle();
+    await _scrollToText(tester, 'Review and allow another attempt');
+    expect(find.textContaining('requested filename is only a hint'), findsOneWidget);
+    expect(find.textContaining('A file may already exist here.'), findsOneWidget);
+    expect(tester.getSemantics(find.text('Review and allow another attempt')), isNotNull);
+
+    await tester.tap(find.text('Review and allow another attempt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Allow another restore attempt?'), findsOneWidget);
+    expect(find.textContaining('may leave a duplicate'), findsOneWidget);
+    expect(find.textContaining('cannot safely identify or remove it'), findsOneWidget);
+    expect(host.authorizedRetryTransactionIds, isEmpty);
+
+    await tester.tap(find.text('I understand — allow retry'));
+    await tester.pumpAndSettle();
+    expect(host.authorizedRetryTransactionIds, ['txn-ui-1']);
+    expect(host.restoreCalls, 0, reason: 'authorization is not a restore action');
+    expect(find.textContaining('No restore was started; choose Restore separately.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cancelled or stale retry confirmation never authorizes', (
+    tester,
+  ) async {
+    _setView(tester, const Size(390, 844));
+    final host = _FakeHost()
+      ..unresolvedRestoresResult = [interruptedReview()]
+      ..retryAuthorizationResult = false;
+    final controller = await _loadedController(host);
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: 1.0,
+        home: SettingsScreen(controller: controller, onOpenDiagnostics: () {}),
+      ),
+    );
+    await _scrollToText(tester, 'Check interrupted restores');
+    await tester.tap(find.text('Check interrupted restores'));
+    await tester.pumpAndSettle();
+    await _scrollToText(tester, 'Review and allow another attempt');
+    await tester.tap(find.text('Review and allow another attempt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(host.authorizedRetryTransactionIds, isEmpty);
+    expect(host.restoreCalls, 0);
+
+    await tester.tap(find.text('Review and allow another attempt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I understand — allow retry'));
+    await tester.pumpAndSettle();
+    expect(host.authorizedRetryTransactionIds, ['txn-ui-1']);
+    expect(host.restoreCalls, 0);
+    expect(find.textContaining('Could not save that review decision.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('interrupted restore review fits 320dp at 200% text scale', (
+    tester,
+  ) async {
+    _setView(tester, const Size(320, 760));
+    final host = _FakeHost()
+      ..unresolvedRestoresResult = [interruptedReview()];
+    final controller = await _loadedController(host);
+    await tester.pumpWidget(
+      _responsiveApp(
+        textScale: 2.0,
+        home: SettingsScreen(controller: controller, onOpenDiagnostics: () {}),
+      ),
+    );
+    await _scrollToText(tester, 'Check interrupted restores');
+    await tester.tap(find.text('Check interrupted restores'));
+    await tester.pumpAndSettle();
+    await _scrollToText(tester, 'Review and allow another attempt');
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Review and allow another attempt'));
+    await tester.pumpAndSettle();
+    expect(find.text('I understand — allow retry'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

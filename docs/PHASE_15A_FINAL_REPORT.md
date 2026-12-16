@@ -28,9 +28,9 @@ Never claim recovery of permanently deleted internal files, overwritten bytes, u
 
 ### 2.2 Pigeon bridge and fixtures
 
-- Contract v14 adds `UnresolvedRestoreDto`, `getUnresolvedRestores`, and `authorizeRestoreRetryAfterReview`. Both generated bindings were regenerated from `pigeons/recovery_api.dart` using the locally resolved Pigeon 30.0.5 package. That resolution came from the untracked workspace `pubspec.lock`; a clean checkout is not guaranteed to resolve 30.0.5 because `pubspec.yaml` allows the `^30.0.4` range. The schema now documents that this is not an exact version pin.
+- Contract v14 adds `UnresolvedRestoreDto`, `getUnresolvedRestores`, and `authorizeRestoreRetryAfterReview`. Both generated bindings were regenerated from `pigeons/recovery_api.dart` using Pigeon 30.0.5. `pubspec.yaml` now pins exactly `30.0.5`; the audited `pubspec.lock` records the same hosted package/version and checksum. Other production dependency declarations are unchanged.
 - `RecoveryHost`, the production service/controller, and both test fakes implementing `RecoveryHost` were updated. Existing Open/Share, restore, playback, scan, preview, and continuation contracts were left intact.
-- `pubspec.lock` is present in the workspace but untracked; it was not added to this phase. The owner should decide the repository’s lockfile policy before relying on reproducible Pigeon generation in a clean checkout.
+- The lockfile has hosted pub.dev packages plus Flutter/Dart SDK packages; no path/git package overrides, local filesystem paths, usernames, machine-specific directories, or credentials were found in the audit. The lockfile is intended to be committed with this final handoff.
 
 ### 2.3 Destination and journal source audit
 
@@ -46,9 +46,9 @@ AOSP source inspected (design context only): [ExternalStorageProvider.java](http
 
 - Source configuration inspected: `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24`, Java/Kotlin 17, `arm64-v8a` and `x86_64`, and uncompressed native-library packaging. No APK/AAB, merged manifest, ABI contents, dependency/SBOM, 16 KB alignment, or current Play-policy check was produced.
 - Manifest source declares media read permissions and legacy `READ_EXTERNAL_STORAGE` only through API 32. No `INTERNET`, `MANAGE_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, root, Shizuku, hidden API, or unrestricted file permission was found in the inspected manifest. This is source inspection only; the merged release manifest remains unverified.
-- Release signing has no debug-signing fallback in the inspected Gradle source. A dedicated owner-configurable release signing configuration is absent. Do not distribute an unsigned or debug-signed artifact; keep signing configuration and keys local and out of Git.
+- Release signing is owner-controlled and local. `android/app/build.gradle.kts` reads ignored `android/key.properties`, configures release signing only when all four fields and the referenced keystore exist, and has no debug-signing fallback. Release packaging tasks have an explicit missing-signing failure; debug builds remain independent. No owner key was generated/replaced and no signing secret is committed. Exact Windows setup and local protection steps are in `docs/ANDROID_RELEASE_SIGNING_SETUP.md`. This is source/config inspection only; passwords, certificate identity, and artifact signature have not been verified.
 - Source/UI copy inspected remains bounded: accessible data only, no guarantee for permanently deleted files, surviving-copy/cache/thumbnail provenance remains differentiated, manufacturer/cloud/private backup access is not claimed, and unavailable formats/sources remain unsupported. Draft privacy/Play claims and asset-source notes are not legal clearance, independent provenance evidence, or Play approval.
-- Android restore journal regression sources and the Dart review fake/test were updated. `test/state/scan_controller_test.dart` and `test/ui/app_screens_test.dart` remain the two `RecoveryHost` test fakes. Widget/accessibility coverage for the new review panel is still required; no fake screenshot or synthetic device result was created.
+- Android restore journal regression sources and the Dart review fake/test were updated. `test/state/scan_controller_test.dart` and `test/ui/app_screens_test.dart` remain the two `RecoveryHost` test fakes. Additional prepared Settings widget cases now cover successful empty review, journal failure and retry, interrupted transaction warning, explicit confirmation, cancellation, stale authorization rejection, no restore after authorization, semantics exposure, and 320dp at 200% text scale. These test sources have **not been executed**; no screenshot or synthetic device result was created.
 
 ## 4. Owner visual-inspection checklist (not performed)
 
@@ -117,23 +117,9 @@ Then inspect the merged release manifest, artifact ABIs, native-library alignmen
 
 ## 6. Repository history and synchronization handoff
 
-Inspection before the Phase 15A commit found `main` at `45c1c7c3bbaa3ea4257426f3250712d96531bb0d`, 46 reachable local commits, `origin` configured as `https://github.com/mu-spec/Photo-Recover-Restore.git`, no upstream configured, and the local `origin/main` ref at `5329319`. In the local refs, `origin/main` is an ancestor of `main` and the count was 0 behind / 31 ahead. The complete local history has two original roots connected by the preserved merge commit; it must not be squashed or dropped. The remote was not fetched during Phase 15A, so the live remote may have advanced since that local tracking ref.
+The complete local history is preserved, including its two original roots joined by the existing merge commit. The owner explicitly authorized a safe GitHub fetch and conditional fast-forward push for this handoff only. The current `main` history must not be squashed, reset, rebased away, or used to overwrite independent remote commits. Phase 14 implementation: `97b10510f68c63dc25c9355b4ed84c6abc6268a0`; Phase 14 correction: `88b68bc9cea2207378a34c08b27d8fb901558af4`; Phase 15A implementation: `fca3ecabe1e0f13b4155500aebb5e9c43d6703db`. The separate final handoff commit and final HEAD are identified after commit in the handoff summary.
 
-No fetch/pull/push or credential operation was performed. After the owner explicitly authorizes remote synchronization, use a fresh fetch and inspect before any push:
-
-```powershell
-Set-Location 'C:\path\to\Photo-Recover-Restore'
-git status --short --branch
-git fetch origin
-git rev-list --left-right --count origin/main...main
-git merge-base --is-ancestor origin/main main
-if ($LASTEXITCODE -ne 0) { throw 'Remote main is not an ancestor of local main; stop and review without rewriting history.' }
-git log --graph --decorate --oneline origin/main..main
-# Only after explicit owner authorization and confirming the fast-forward relationship:
-git push origin main:main
-```
-
-If the remote is ahead/diverged, stop. Do not force-push, reset, rebase away, overwrite remote history, or delete local files. No remote synchronization is authorized by this report.
+A fresh authenticated `git fetch origin` succeeded without requesting credentials. Fetched `origin/main` was `4588bcb98b5d87e2cf68ab15c959d0c32812d5a8`; it was an ancestor of local `main` (`0` behind, `19` ahead at the pre-handoff HEAD), so the required ancestry condition was satisfied. The final handoff commit will be pushed only as a normal fast-forward, then remote `main` will be independently read back and compared with intended HEAD. If the remote moves or authentication fails, stop without rewriting history; do not force-push, reset, rebase, discard history, or overwrite independent work.
 
 ## 7. Verification disposition and stop point
 
@@ -141,4 +127,4 @@ If the remote is ahead/diverged, stop. Do not force-push, reset, rebase away, ov
 - New Kotlin and Dart test cases are prepared but **not run**. No compilation success is claimed.
 - Physical-device SAF/MediaStore collision behavior, provider URI/name behavior, source preservation, restart/power-loss cases, owner visual review, accessibility, and signing/artifact checks remain outstanding release gates.
 - Update to `docs/MILESTONE_1_VERIFICATION_PLAN.md` is additive. Existing ledger rows L-01–L-37 and their evidence/statuses are preserved; this report does not mark any test or release gate passed.
-- Stop after this Phase 15A source and handoff commit. Do not push, run prohibited verification, submit Play materials, or begin another phase without owner authorization.
+- Stop after this final handoff. No prohibited analysis/tests/builds/device checks/CI/benchmarks/Play submission were run. Do not begin another phase without owner authorization.

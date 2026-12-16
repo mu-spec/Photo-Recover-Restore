@@ -43,9 +43,9 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  # Type-safe Flutter <-> Kotlin bridge. The version is pinned because both
-  # sides of the generated code must be produced by the same Pigeon version.
-  pigeon: ^30.0.4
+  # Type-safe Flutter <-> Kotlin bridge. Keep this exact version aligned with
+  # the checked-in Dart and Kotlin generated bindings.
+  pigeon: 30.0.5
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

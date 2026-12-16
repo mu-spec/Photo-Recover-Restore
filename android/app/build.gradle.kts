@@ -1,8 +1,28 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Production signing is owner-controlled and local. The Android-root
+// key.properties file is ignored by Git; never add credentials or keystores.
+val releaseSigningProperties = Properties()
+val releaseSigningPropertiesFile = rootProject.file("key.properties")
+if (releaseSigningPropertiesFile.isFile) {
+    releaseSigningPropertiesFile.inputStream().use { input ->
+        releaseSigningProperties.load(input)
+    }
+}
+val releaseStoreFileValue = releaseSigningProperties.getProperty("storeFile")?.trim().orEmpty()
+val releaseKeystoreFile = releaseStoreFileValue.takeIf { it.isNotEmpty() }
+    ?.let { rootProject.file(it) }
+val releaseSigningConfigured =
+    !releaseSigningProperties.getProperty("storePassword").isNullOrBlank() &&
+        !releaseSigningProperties.getProperty("keyPassword").isNullOrBlank() &&
+        !releaseSigningProperties.getProperty("keyAlias").isNullOrBlank() &&
+        releaseKeystoreFile?.isFile == true
 
 android {
     namespace = "app.photorecovery.photo_recovery"
@@ -44,11 +64,24 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseSigningProperties.getProperty("storePassword")
+                keyAlias = releaseSigningProperties.getProperty("keyAlias")
+                keyPassword = releaseSigningProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Intentionally do not reuse the debug keystore. The release owner
-            // must provide and review a dedicated signing configuration in
-            // local, secret-managed Gradle properties before any distribution.
+            // Never fall back to debug signing. If local owner signing is
+            // configured, it is the only signing identity used for release.
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 }
@@ -61,6 +94,28 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// Release artifact tasks fail early with an actionable message when owner
+// signing material is missing. This task is not attached to debug builds.
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    group = "verification"
+    description = "Checks that owner-managed release signing is configured locally."
+    doLast {
+        if (!releaseSigningConfigured) {
+            throw GradleException(
+                "Release signing is required. Create android/key.properties with " +
+                    "storeFile, storePassword, keyAlias, and keyPassword, and ensure " +
+                    "the referenced owner keystore exists. No debug-signing fallback is used."
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name in setOf("preReleaseBuild", "assembleRelease", "bundleRelease", "packageRelease")) {
+        dependsOn(verifyReleaseSigning)
+    }
 }
 
 dependencies {

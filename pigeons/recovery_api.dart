@@ -63,10 +63,9 @@
 // It contains declarations only (no method bodies). Generated code:
 //   Dart:   lib/bridge/recovery_api.g.dart
 //   Kotlin: android/app/src/main/kotlin/app/photorecovery/photo_recovery/engine/bridge/RecoveryApi.g.kt
-// Both sides MUST be generated with the same resolved Pigeon version. The
-// pubspec dependency is a ^30.0.4 range, not an exact pin; record the resolved
-// version with verification. Regenerate after any edit here; never hand-edit
-// the generated files.
+// Both sides MUST be generated with the exact Pigeon version 30.0.5 pinned in
+// pubspec.yaml and locked in pubspec.lock. Regenerate after any edit here;
+// never hand-edit the generated files.
 //
 // Design rules:
 //  * No image bytes or unbounded candidate collections cross the bridge.
