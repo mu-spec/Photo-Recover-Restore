@@ -351,7 +351,12 @@ object SignatureScanner {
             var filled = 0
             var zeroStreak = 0
             while (filled < chunk.size && totalRead < budgets.maxContainerScanBytes) {
-                val n = input.read(chunk, filled, chunk.size - filled)
+                val remainingBudget = budgets.maxContainerScanBytes - totalRead
+                val requested = minOf(
+                    (chunk.size - filled).toLong(),
+                    remainingBudget,
+                ).toInt()
+                val n = input.read(chunk, filled, requested)
                 if (n < 0) {
                     done = true
                     break

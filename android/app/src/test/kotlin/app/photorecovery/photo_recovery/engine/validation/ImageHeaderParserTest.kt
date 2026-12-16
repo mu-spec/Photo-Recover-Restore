@@ -47,8 +47,10 @@ class ImageHeaderParserTest {
         val packed = (width - 1) or ((height - 1) shl 14)
         val out = mutableListOf<Byte>()
         out += "RIFF".toByteArray(Charsets.US_ASCII).toList()
-        out += byteArrayOf(0, 0, 0, 0).toList()
+        out += byteArrayOf(17, 0, 0, 0).toList()
         out += "WEBPVP8L".toByteArray(Charsets.US_ASCII).toList()
+        // VP8L chunk header declares a five-byte payload: signature + dims.
+        out += byteArrayOf(5, 0, 0, 0).toList()
         out += byteArrayOf(0x2F).toList()
         out += byteArrayOf(
             packed.toByte(), (packed shr 8).toByte(),

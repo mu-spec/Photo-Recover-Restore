@@ -9,6 +9,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -89,11 +90,13 @@ class RecoveryEventBridgeTest {
     }
 
     /** Dispatcher that counts dispatches while delegating to unconfined. */
-    private class RecordingDispatcher : CoroutineDispatcher() {
+    private class RecordingDispatcher(
+        scheduler: TestCoroutineScheduler,
+    ) : CoroutineDispatcher() {
         var dispatchCount = 0
             private set
 
-        private val delegate = UnconfinedTestDispatcher()
+        private val delegate = UnconfinedTestDispatcher(scheduler)
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             dispatchCount++
@@ -133,7 +136,7 @@ class RecoveryEventBridgeTest {
     @Test
     fun successfulDeliveryWaitsForAckOnInjectedMainDispatcher() = runTest {
         val messenger = RecordingMessenger()
-        val mainDispatcher = RecordingDispatcher()
+        val mainDispatcher = RecordingDispatcher(testScheduler)
         val bridge = bridge(messenger, mainDispatcher = mainDispatcher)
 
         // Returns true only after the Dart ack resumes the suspend send.
@@ -153,7 +156,10 @@ class RecoveryEventBridgeTest {
     @Test
     fun eventOrderAndSessionCorrelationPreserved() = runTest {
         val messenger = RecordingMessenger()
-        val bridge = bridge(messenger)
+        val bridge = bridge(
+            messenger,
+            mainDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
 
         assertTrue(bridge.onProgress(progressEvent()))
         assertTrue(
@@ -179,7 +185,11 @@ class RecoveryEventBridgeTest {
     @Test
     fun missingAckTimesOutReturnsFalseAndLaterDeliveryStillWorks() = runTest {
         val messenger = RecordingMessenger().apply { neverReply = true }
-        val bridge = bridge(messenger, deliveryTimeoutMs = 100)
+        val bridge = bridge(
+            messenger,
+            mainDispatcher = UnconfinedTestDispatcher(testScheduler),
+            deliveryTimeoutMs = 100,
+        )
 
         // Bounded wait: no ack within the timeout => reported lost delivery.
         assertFalse(bridge.onProgress(progressEvent()))
@@ -228,7 +238,10 @@ class RecoveryEventBridgeTest {
     @Test
     fun cancellationPropagatesAndReleasesDeliverySlot() = runTest {
         val messenger = RecordingMessenger().apply { neverReply = true }
-        val bridge = bridge(messenger)
+        val bridge = bridge(
+            messenger,
+            mainDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
 
         val deferred = async(UnconfinedTestDispatcher(testScheduler)) {
             bridge.onTerminated(terminatedEvent())

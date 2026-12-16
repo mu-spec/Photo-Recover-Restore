@@ -31,6 +31,7 @@ import app.photorecovery.photo_recovery.engine.validation.ValidationContext
 import app.photorecovery.photo_recovery.engine.validation.ValidationOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -233,7 +234,10 @@ class RecoveryCoordinator(
             state = ScanTerminalState.RUNNING,
             startedAtEpochMs = session.startedAtEpochMs,
         )
-        val job = scope.launch {
+        // ATOMIC guarantees the coroutine enters runScan even if cancel() is
+        // called before a queued dispatcher starts it. Otherwise its body
+        // (and finally-based session/terminal cleanup) would never run.
+        val job = scope.launch(start = CoroutineStart.ATOMIC) {
             runScan(session, request, controller)
         }
         controller.attachJob(job)

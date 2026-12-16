@@ -299,7 +299,9 @@ class BinaryCarvingEngineTest {
 
     @Test
     fun heifBoxesTileExactlyToValidSegment() {
-        val container = junk(6) + heif() + junk(9)
+        // Non-printable tail cannot be mistaken for a plausible ISO-BMFF
+        // box header after the valid HEIF boxes.
+        val container = junk(6) + heif() + junk(9, seed = 0x01)
         val outcome = parseAt(container, 6, ImageFormat.HEIF)
         assertTrue(outcome is SegmentParseOutcome.Valid)
         outcome as SegmentParseOutcome.Valid

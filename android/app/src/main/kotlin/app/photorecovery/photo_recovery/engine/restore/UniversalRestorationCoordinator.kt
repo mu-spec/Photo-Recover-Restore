@@ -80,7 +80,7 @@ class UniversalRestorationCoordinator(
 
     /** Destination locator → validated MIME for open/share (§6). */
     private val restoredAccessMime =
-        ConcurrentHashMap<String, String?>()
+        ConcurrentHashMap<String, String>()
 
     /** Atomic in-flight reservations by "sessionId\ncandidateId". */
     private val inFlight =
@@ -152,7 +152,9 @@ class UniversalRestorationCoordinator(
             if (item.status == RestorationStatus.RESTORED) {
                 restoredLedger[ledgerKey(request.sessionId, candidateId)] = item
                 val mime = claimedCandidates[candidateId]?.mimeType
-                item.destinationUri?.let { restoredAccessMime[it] = mime }
+                if (mime != null) {
+                    item.destinationUri?.let { restoredAccessMime[it] = mime }
+                }
             }
             completeClaim(candidateId, item)
         }

@@ -493,7 +493,7 @@ class VerifiedCopyRestorationTest {
     }
 
     @Test
-    fun failedPublicationAfterVerificationFailsAndCleansUp() = runTest {
+    fun failedPublicationAfterVerificationPreservesAmbiguousOutput() = runTest {
         val bytes = "publish-fails".toByteArray()
         val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
         val writer = FakeWriter(publishFails = true)

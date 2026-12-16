@@ -40,7 +40,7 @@ class WalkFileProcessorTest {
         (height shr 8).toByte(), height.toByte(),
         (width shr 8).toByte(), width.toByte(),
         0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
-    )
+    ) + ByteArray(16)
 
     private class FakeValidator(
         private val results: Map<String, ContentValidation>,

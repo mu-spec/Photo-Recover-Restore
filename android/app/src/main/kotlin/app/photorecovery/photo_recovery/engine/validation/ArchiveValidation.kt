@@ -494,25 +494,34 @@ internal class ZipPackageReader(
             var produced = 0L
             val collected = if (retain) ByteArrayOutputStream() else null
             val buffer = ByteArray(8192)
+            val inflater = if (entry.method == 8) java.util.zip.Inflater(true) else null
             try {
-                val data: InputStream = if (entry.method == 8) {
-                    java.util.zip.InflaterInputStream(exact)
+                val data: InputStream = if (inflater != null) {
+                    // ZIP method 8 stores raw DEFLATE streams (RFC 1951),
+                    // not the zlib-wrapped format assumed by Inflater's default.
+                    java.util.zip.InflaterInputStream(exact, inflater)
                 } else {
                     exact
                 }
-                data.use { inflated ->
+                val withinLimit = data.use dataUse@{ inflated ->
                     while (true) {
                         val n = inflated.read(buffer)
                         if (n < 0) break
                         if (n == 0) continue
                         produced += n
-                        if (produced > maxOutputBytes) return@use null
+                        if (produced > maxOutputBytes) return@dataUse false
                         crc.update(buffer, 0, n)
                         collected?.write(buffer, 0, n)
                     }
+                    true
                 }
+                if (!withinLimit) return@use null
             } catch (e: Exception) {
                 return@use null
+            } finally {
+                // InflaterInputStream only ends an internally-created
+                // Inflater; release the native inflater we constructed.
+                inflater?.end()
             }
             if (produced != entry.uncompressedSize) return null
             if (crc.value != entry.crc32) return null

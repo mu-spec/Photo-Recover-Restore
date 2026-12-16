@@ -90,8 +90,8 @@ class DtoMapperTest {
         assertEquals(native.sessionId, dto.sessionId)
         assertEquals(native.sourceId, dto.sourceId)
         assertEquals(native.locatorUri, dto.locatorUri)
-        assertEquals(native.widthPx, dto.widthPx)
-        assertEquals(native.heightPx, dto.heightPx)
+        assertEquals(native.widthPx?.toLong(), dto.widthPx)
+        assertEquals(native.heightPx?.toLong(), dto.heightPx)
         assertEquals(native.sizeBytes, dto.sizeBytes)
         assertEquals(native.sha256, dto.sha256)
         assertEquals(EvidenceTier.E1MEDIA_STORE_TRASHED, dto.evidenceTier)
@@ -161,8 +161,8 @@ class DtoMapperTest {
             photoAccess = NativePhotoAccessState.SELECTED_ACCESS,
         )
         val dto = snapshot.toDto()
-        assertEquals(RECOVERY_CONTRACT_VERSION, dto.contractVersion)
-        assertEquals(34, dto.sdkInt)
+        assertEquals(RECOVERY_CONTRACT_VERSION.toLong(), dto.contractVersion)
+        assertEquals(34L, dto.sdkInt)
         assertEquals(PhotoAccessState.SELECTED_ACCESS, dto.photoAccess)
         assertEquals(true, dto.mediaStoreTrashSupported)
         assertEquals(false, dto.allFilesAccessGranted)
@@ -182,8 +182,8 @@ class DtoMapperTest {
                 ),
                 app.photorecovery.photo_recovery.engine.model.CategoryAccess(
                     category = app.photorecovery.photo_recovery.engine.model.FileCategory.VIDEO,
-                    status = app.photorecovery.photo_recovery.engine.model.CapabilityStatus.UNSUPPORTED,
-                    reasonCode = "video_engine_not_implemented",
+                    status = app.photorecovery.photo_recovery.engine.model.CapabilityStatus.DENIED,
+                    reasonCode = "video_access_denied",
                     engineImplemented = true,
                 ),
             ),
@@ -202,10 +202,10 @@ class DtoMapperTest {
         assertEquals(true, dto.categoryAccess[0].engineImplemented)
         assertEquals(FileCategory.VIDEO, dto.categoryAccess[1].category)
         assertEquals(
-            CapabilityStatus.UNSUPPORTED,
+            CapabilityStatus.DENIED,
             dto.categoryAccess[1].status,
         )
-        assertEquals(false, dto.categoryAccess[1].engineImplemented)
+        assertEquals(true, dto.categoryAccess[1].engineImplemented)
         assertEquals(CapabilityStatus.DENIED, dto.safAccess.status)
         assertEquals(CapabilityStatus.UNMOUNTED, dto.removableAccess.status)
     }

@@ -345,7 +345,7 @@ Future<void> _scrollToFinder(
   }
   await tester.scrollUntilVisible(
     finder,
-    120 * direction,
+    120.0 * direction,
     scrollable: _activeRouteScrollable(),
     maxScrolls: 200,
   );

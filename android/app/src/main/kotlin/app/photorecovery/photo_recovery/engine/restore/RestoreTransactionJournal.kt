@@ -595,8 +595,10 @@ object TransactionReconciler {
                         record
                     }
                     TxnState.PREPARED, TxnState.WRITING -> when {
-                        destination == null ->
+                        destination == null -> {
+                            abandoned++
                             record.advanced(TxnState.ABANDONED, nowMs)
+                        }
                         destination?.let(::isSafDestination) == true -> {
                             // SAF documents are visible under their final name
                             // from creation; process-death cleanup could erase

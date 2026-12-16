@@ -127,6 +127,10 @@ class DocumentContentValidator(
             startsWith(head, RAR_HEADER) || startsWith(head, SEVEN_ZIP_HEADER) ->
                 unsupported()
 
+            // A broken signature must not let an otherwise recognisable PDF
+            // byte structure fall through and be relabelled as plain text.
+            looksLikePdfBody(head) -> invalid()
+
             else -> validateText(head, capture, ::valid, ::invalid, ::unsupported)
         }
     }
@@ -535,6 +539,12 @@ class DocumentContentValidator(
         if (bytes.size < prefix.size) return false
         for (i in prefix.indices) if (bytes[i] != prefix[i]) return false
         return true
+    }
+
+    private fun looksLikePdfBody(head: ByteArray): Boolean {
+        val sample = String(head, Charsets.ISO_8859_1)
+        return sample.contains("xref") && sample.contains("trailer") &&
+            sample.contains("startxref") && sample.contains("%%EOF")
     }
 
     private fun pdfMagicWithin(head: ByteArray): Boolean {

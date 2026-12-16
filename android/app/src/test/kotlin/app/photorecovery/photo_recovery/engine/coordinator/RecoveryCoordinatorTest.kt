@@ -638,12 +638,14 @@ class RecoveryCoordinatorTest {
                 listOf(
                     TestFixtures.candidate(
                         candidateId = "trash-1",
+                        locatorUri = "content://media/external/images/media/101",
                         sha256 = sha,
                         evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
                         recoveryClass = RecoveryClass.VERIFIED_DELETED,
                     ),
                     TestFixtures.candidate(
                         candidateId = "trash-2",
+                        locatorUri = "content://media/external/images/media/102",
                         sha256 = sha,
                         evidenceTier = EvidenceTier.E1_MEDIA_STORE_TRASHED,
                         recoveryClass = RecoveryClass.VERIFIED_DELETED,
@@ -819,6 +821,7 @@ class RecoveryCoordinatorTest {
         deferred: Boolean,
     ): RecoveryCandidate = TestFixtures.candidate(
         candidateId = id,
+        locatorUri = "content://media/external/video/media/$id",
         category = FileCategory.VIDEO,
         fileFormat = FileFormat.MP4,
         validationStatus = ValidationStatus.VALID,

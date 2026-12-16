@@ -956,9 +956,15 @@ object LegacyTreeWalker {
     }
 
     /** True when [canonicalPath] is the root itself or beneath it. */
-    fun isInsideRoot(rootCanonical: String, canonicalPath: String): Boolean =
-        canonicalPath == rootCanonical ||
-            canonicalPath.startsWith("$rootCanonical/")
+    fun isInsideRoot(rootCanonical: String, canonicalPath: String): Boolean {
+        if (canonicalPath == rootCanonical) return true
+        val rootPrefix = if (rootCanonical.endsWith(File.separator)) {
+            rootCanonical
+        } else {
+            rootCanonical + File.separator
+        }
+        return canonicalPath.startsWith(rootPrefix)
+    }
 }
 
 /** Bounded SAF document-tree walker for user-granted folders. */
@@ -1151,8 +1157,9 @@ object SafTreeWalker {
         if (pathPart.isBlank()) return null
         val rootCanonical = LegacyTreeWalker.canonicalOf(File(volumeRootPath))
         val candidate = LegacyTreeWalker.canonicalOf(File(File(volumeRootPath), pathPart))
-        // The normalised path must stay inside the volume root.
-        return if (candidate == rootCanonical || candidate.startsWith("$rootCanonical/")) {
+        // The normalised path must stay inside the volume root. Use the
+        // platform path separator: canonical Windows paths use `\\`, not `/`.
+        return if (LegacyTreeWalker.isInsideRoot(rootCanonical, candidate)) {
             candidate
         } else {
             null

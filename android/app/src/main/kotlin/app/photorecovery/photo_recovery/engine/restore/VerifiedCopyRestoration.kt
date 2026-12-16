@@ -242,6 +242,43 @@ class VerifiedCopyRestorer(
                     }
                 }
                 if (candidate.sha256 == null) {
+                    // A fresh streamed hash only proves that the copy agrees
+                    // with bytes read moments earlier; by itself it is not an
+                    // identity anchor. Require at least one independent anchor:
+                    // successful current-content validation, a usable stat
+                    // snapshot, or the measured discovery length.
+                    val sourceValidator = try {
+                        contentValidators(candidate.category)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                    val sourceValidation = try {
+                        sourceValidator?.validate(sourceLocator)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (sourceValidator != null && sourceValidation?.isValid != true) {
+                        return failJournaled(
+                            txnId, candidate, method, FailureReason.SOURCE_CHANGED,
+                            HashVerificationState.MISMATCH,
+                        )
+                    }
+                    val hasStatAnchor = probePre?.let {
+                        it.sizeBytes != null || it.modifiedMs != null
+                    } == true
+                    if (sourceValidation?.isValid != true &&
+                        !hasStatAnchor && expectedBytes == null
+                    ) {
+                        return failJournaled(
+                            txnId, candidate, method,
+                            FailureReason.RESTORATION_UNAVAILABLE,
+                            HashVerificationState.NOT_AVAILABLE,
+                        )
+                    }
                     // Deferred-hash anchoring (§27): metadata alone is
                     // NOT conclusive (same-size edits can preserve size
                     // and coarse timestamps), so the restoration-time

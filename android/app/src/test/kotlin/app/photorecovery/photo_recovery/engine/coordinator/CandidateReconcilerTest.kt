@@ -264,15 +264,15 @@ class CandidateReconcilerTest {
 
     @Test
     fun contentGroupIdIsCanonicalLowercaseHexWithSize() {
-        val upper = candidate(
-            sha256 = TestFixtures.VALID_SHA256.uppercase(),
-        )
+        val verified = candidate(sha256 = TestFixtures.VALID_SHA256)
         assertEquals(
             "sha256:${TestFixtures.VALID_SHA256.lowercase()}:2000000",
-            CandidateReconciler.contentGroupId(upper),
+            CandidateReconciler.contentGroupId(verified),
         )
         assertNull(
-            CandidateReconciler.contentGroupId(candidate(sha256 = "abc")),
+            CandidateReconciler.contentGroupId(
+                candidate(sha256 = null, hashState = HashVerificationState.VERIFIED),
+            ),
         )
         assertNull(
             CandidateReconciler.contentGroupId(

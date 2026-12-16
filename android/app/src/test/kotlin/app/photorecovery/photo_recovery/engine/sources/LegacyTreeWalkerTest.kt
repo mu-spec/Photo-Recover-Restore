@@ -57,6 +57,17 @@ class LegacyTreeWalkerTest {
     }
 
     @Test
+    fun rootConfinementUsesPlatformPathSeparatorAndRejectsSiblingPrefix() {
+        val root = "vault${File.separator}recovery"
+        val child = "$root${File.separator}nested${File.separator}photo.jpg"
+        val sibling = "${root}-backup${File.separator}photo.jpg"
+
+        assertTrue(LegacyTreeWalker.isInsideRoot(root, root))
+        assertTrue(LegacyTreeWalker.isInsideRoot(root, child))
+        assertFalse(LegacyTreeWalker.isInsideRoot(root, sibling))
+    }
+
+    @Test
     fun discoversHiddenAndExtensionlessFiles() {
         val seed = tmp.newFolder("DCIM")
         file(seed, "visible.jpg")

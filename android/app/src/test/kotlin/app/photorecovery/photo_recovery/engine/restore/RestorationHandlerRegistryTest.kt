@@ -7,6 +7,8 @@ import app.photorecovery.photo_recovery.engine.coordinator.PublicationVerdict
 import app.photorecovery.photo_recovery.engine.model.EvidenceTier
 import app.photorecovery.photo_recovery.engine.model.FileCategory
 import app.photorecovery.photo_recovery.engine.model.FileFormat
+import app.photorecovery.photo_recovery.engine.model.HashVerificationState
+import app.photorecovery.photo_recovery.engine.model.ImageFormat
 import app.photorecovery.photo_recovery.engine.model.LocatorKind
 import app.photorecovery.photo_recovery.engine.model.QualityClass
 import app.photorecovery.photo_recovery.engine.model.RecoveryCandidate
@@ -101,7 +103,13 @@ class RestorationHandlerRegistryTest {
         )
         assertNull(
             RestorationHandlerRegistry.handlerFor(
-                embedded.copy(containerOffset = null),
+                candidate {
+                    copy(
+                        locatorKind = LocatorKind.EXIF_THUMBNAIL_OF_HOST,
+                        locatorUri = null,
+                        hostLocatorUri = "/host.jpg",
+                    )
+                },
                 sdkInt = 33,
             ),
         )
@@ -155,14 +163,28 @@ class RestorationHandlerRegistryTest {
         // Category alone never suffices: OTHER stays ineligible.
         assertNull(
             RestorationHandlerRegistry.handlerFor(
-                candidate { copy(category = FileCategory.OTHER) },
+                candidate {
+                    copy(
+                        category = FileCategory.OTHER,
+                        fileFormat = FileFormat.UNKNOWN,
+                        format = ImageFormat.UNKNOWN,
+                        mimeType = null,
+                    )
+                },
                 sdkInt = 33,
             ),
         )
-        // No readable locator, no copy handler.
+        // OTHER format identity has no registered handler.
         assertNull(
             RestorationHandlerRegistry.handlerFor(
-                candidate { copy(locatorUri = null) },
+                candidate {
+                    copy(
+                        category = FileCategory.OTHER,
+                        fileFormat = FileFormat.OTHER,
+                        format = ImageFormat.UNKNOWN,
+                        mimeType = null,
+                    )
+                },
                 sdkInt = 33,
             ),
         )
@@ -172,7 +194,7 @@ class RestorationHandlerRegistryTest {
         sessionId = "session-1",
         emittingSourceId = "src-a",
         registeredSourceIds = setOf("src-a"),
-        permittedCategories = setOf(FileCategory.PHOTO),
+        permittedCategories = setOf(FileCategory.PHOTO, FileCategory.OTHER),
         copyRestorationAvailable = copyAvailable,
     )
 
@@ -219,7 +241,14 @@ class RestorationHandlerRegistryTest {
             "VALID+encrypted must be rejected, was $encryptedVerdict",
             encryptedVerdict is PublicationVerdict.Rejected,
         )
-        val handlerless = candidate { copy(locatorUri = null) }
+        val handlerless = candidate {
+            copy(
+                category = FileCategory.OTHER,
+                fileFormat = FileFormat.OTHER,
+                format = ImageFormat.UNKNOWN,
+                mimeType = null,
+            )
+        }
         assertEquals(
             RestorationEligibility.INELIGIBLE,
             acceptedEligibility(handlerless, copyAvailable = true),
@@ -233,7 +262,7 @@ class RestorationHandlerRegistryTest {
             domain = SourceDomain.UNKNOWN_SOURCE,
             locatorKind = LocatorKind.EMBEDDED_IN_CONTAINER,
             locatorUri = null,
-            hostLocatorUri = "host://1",
+            hostLocatorUri = "/host.jpg",
             containerOffset = 64L,
             containerLength = 1200L,
             evidenceTier = EvidenceTier.E4_THUMBNAIL_QUALITY,
@@ -242,6 +271,7 @@ class RestorationHandlerRegistryTest {
             category = FileCategory.PHOTO,
             fileFormat = FileFormat.JPEG,
             mimeType = "image/jpeg",
+            hashVerificationState = HashVerificationState.VERIFIED,
         )
         val verdict = PublicationGate.evaluate(embedded, context(copyAvailable = true))
         assertTrue(verdict is PublicationVerdict.Accepted)

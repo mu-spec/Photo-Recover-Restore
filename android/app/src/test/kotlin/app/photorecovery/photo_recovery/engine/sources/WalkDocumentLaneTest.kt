@@ -26,7 +26,7 @@ class WalkDocumentLaneTest {
         }
 
     private fun asciiHead(text: String): ByteArray {
-        val out = ByteArray(64)
+        val out = ByteArray(64) { ' '.code.toByte() }
         val src = text.toByteArray(Charsets.US_ASCII)
         src.copyInto(out)
         return out

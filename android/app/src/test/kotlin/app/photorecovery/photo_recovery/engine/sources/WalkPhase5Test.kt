@@ -44,7 +44,7 @@ class WalkPhase5Test {
         (height shr 8).toByte(), height.toByte(),
         (width shr 8).toByte(), width.toByte(),
         0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
-    )
+    ) + ByteArray(16)
 
     private fun bmffBytes(brand: String): ByteArray {
         val bytes = ByteArray(32)
@@ -287,11 +287,8 @@ class WalkPhase5Test {
             FileCategory.AUDIO,
             mapOf(
                 file.absolutePath to ContentValidationResult(
-                    status = ValidationStatus.VALID,
-                    fileFormat = FileFormat.MP3,
-                    sizeBytes = file.length(),
-                    sha256 = "d".repeat(64),
-                    hashVerificationState = HashVerificationState.VERIFIED,
+                    status = ValidationStatus.INVALID_STRUCTURE,
+                    failureReason = FailureReason.INVALID_IMAGE,
                 ),
             ),
         )

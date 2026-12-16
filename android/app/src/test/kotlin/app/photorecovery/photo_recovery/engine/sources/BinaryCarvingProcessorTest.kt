@@ -273,7 +273,9 @@ class BinaryCarvingProcessorTest {
         val secondPng = png(5, 4)
         val firstOffset = 10L
         val secondOffset = firstOffset + firstPng.size + 10L
-        val bytes = junk(10) + firstPng + junk(10) + secondPng + junk(20)
+        // Carving intentionally ignores sub-256-byte containers. Keep this
+        // continuation fixture above that eligibility floor.
+        val bytes = junk(10) + firstPng + junk(10) + secondPng + junk(300)
         val file = tempContainer("attempt-budget.db", bytes)
         val factory = FakeSegmentFactory(
             mapOf(

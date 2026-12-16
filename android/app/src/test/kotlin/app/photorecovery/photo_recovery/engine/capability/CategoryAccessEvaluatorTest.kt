@@ -8,7 +8,6 @@ import app.photorecovery.photo_recovery.engine.model.PlaneAvailability
 import app.photorecovery.photo_recovery.engine.sources.AccessRequirement
 import app.photorecovery.photo_recovery.engine.sources.SourceDescriptor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,13 +39,13 @@ class CategoryAccessEvaluatorTest {
         assertTrue(photo.engineImplemented)
 
         val video = categories.getValue(FileCategory.VIDEO)
-        assertEquals(CapabilityStatus.UNSUPPORTED, video.status)
-        assertEquals("video_engine_not_implemented", video.reasonCode)
-        assertFalse(video.engineImplemented)
+        assertEquals(CapabilityStatus.DENIED, video.status)
+        assertEquals("video_access_denied", video.reasonCode)
+        assertTrue(video.engineImplemented)
 
         val audio = categories.getValue(FileCategory.AUDIO)
-        assertEquals(CapabilityStatus.UNSUPPORTED, audio.status)
-        assertFalse(audio.engineImplemented)
+        assertEquals(CapabilityStatus.DENIED, audio.status)
+        assertTrue(audio.engineImplemented)
     }
 
     @Test
