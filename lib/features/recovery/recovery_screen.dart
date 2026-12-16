@@ -1320,47 +1320,48 @@ class RecoveryScreen extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Semantics(
-                    button: true,
-                    label: 'View ${_kindWord(candidate.category)} details: $title',
-                    child: InkWell(
-                      onTap: () => _showCandidateDetails(context, c, candidate),
-                      child: ClipRRect(
-                        borderRadius: AppRadius.mediumBorder,
-                        child: FutureBuilder<CandidatePreview>(
-                          future: c.previewFor(candidate.candidateId),
-                          builder: (context, snapshot) {
-                            final preview = snapshot.data;
-                            if (preview != null && preview.available &&
-                                preview.filePath != null) {
-                              return Image.file(
-                                File(preview.filePath!),
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) =>
-                                    _unavailablePreviewIcon(),
-                              );
-                            }
-                            if (snapshot.connectionState == ConnectionState.waiting &&
-                                preview == null) {
-                              return const Center(
-                                child: SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                ),
-                              );
-                            }
-                            return Center(
-                              child: Icon(
-                                candidate.category == FileCategory.video
-                                    ? Icons.videocam_off_outlined
-                                    : Icons.broken_image_outlined,
-                                size: AppIconSize.hero,
-                                color: AppColors.textMuted,
+                  _candidateDetailsAction(
+                    context,
+                    c,
+                    candidate,
+                    borderRadius: AppRadius.mediumBorder,
+                    child: ClipRRect(
+                      borderRadius: AppRadius.mediumBorder,
+                      child: FutureBuilder<CandidatePreview>(
+                        future: c.previewFor(candidate.candidateId),
+                        builder: (context, snapshot) {
+                          final preview = snapshot.data;
+                          if (preview != null &&
+                              preview.available &&
+                              preview.filePath != null) {
+                            return Image.file(
+                              File(preview.filePath!),
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  _unavailablePreviewIcon(),
+                            );
+                          }
+                          if (snapshot.connectionState ==
+                                  ConnectionState.waiting &&
+                              preview == null) {
+                            return const Center(
+                              child: SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(strokeWidth: 2),
                               ),
                             );
-                          },
-                        ),
+                          }
+                          return Center(
+                            child: Icon(
+                              candidate.category == FileCategory.video
+                                  ? Icons.videocam_off_outlined
+                                  : Icons.broken_image_outlined,
+                              size: AppIconSize.hero,
+                              color: AppColors.textMuted,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -1580,6 +1581,39 @@ class RecoveryScreen extends StatelessWidget {
     );
   }
 
+  Widget _candidateDetailsAction(
+    BuildContext context,
+    ScanController c,
+    RecoveryCandidate candidate, {
+    required BorderRadius borderRadius,
+    required Widget child,
+  }) {
+    final title = candidate.displayName ?? candidate.candidateId;
+    final kindWord =
+        (candidate.category == FileCategory.document ||
+                candidate.category == FileCategory.archive) &&
+            candidate.fileFormat != FileFormat.pdf
+        ? (candidate.fileFormat == FileFormat.zip ? 'archive' : 'document')
+        : _kindWord(candidate.category);
+    final label = 'View $kindWord details: $title';
+    void openDetails() => _showCandidateDetails(context, c, candidate);
+
+    return Semantics(
+      key: ValueKey<String>('candidate-details-${candidate.candidateId}'),
+      container: true,
+      button: true,
+      label: label,
+      onTap: openDetails,
+      child: ExcludeSemantics(
+        child: InkWell(
+          borderRadius: borderRadius,
+          onTap: openDetails,
+          child: child,
+        ),
+      ),
+    );
+  }
+
   /// Genuine preview: the candidate's own bytes, bounded by the native
   /// generator (photo decode / sampled video frame). Loading and
   /// unavailable states are honest tiles — never a stock or decorative
@@ -1590,27 +1624,24 @@ class RecoveryScreen extends StatelessWidget {
     ScanController c,
     RecoveryCandidate candidate,
   ) {
-    final displayTitle = candidate.displayName ?? candidate.candidateId;
     if (candidate.category == FileCategory.audio) {
-      return Semantics(
-        button: true,
-        label: 'View audio details: $displayTitle',
-        child: InkWell(
-          borderRadius: AppRadius.smallBorder,
-          onTap: () => _showCandidateDetails(context, c, candidate),
-          child: Container(
-            width: AppSize.previewThumb,
-            height: AppSize.previewThumb,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceRaised,
-              borderRadius: AppRadius.smallBorder,
-            ),
-            child: const Center(
-              child: Icon(
-                Icons.audiotrack_outlined,
-                size: 24,
-                color: AppColors.accent,
-              ),
+      return _candidateDetailsAction(
+        context,
+        c,
+        candidate,
+        borderRadius: AppRadius.smallBorder,
+        child: Container(
+          width: AppSize.previewThumb,
+          height: AppSize.previewThumb,
+          decoration: BoxDecoration(
+            color: AppColors.surfaceRaised,
+            borderRadius: AppRadius.smallBorder,
+          ),
+          child: const Center(
+            child: Icon(
+              Icons.audiotrack_outlined,
+              size: 24,
+              color: AppColors.accent,
             ),
           ),
         ),
@@ -1623,35 +1654,11 @@ class RecoveryScreen extends StatelessWidget {
             candidate.category == FileCategory.archive) &&
         candidate.fileFormat != FileFormat.pdf) {
       final icon = _fileFormatIcon(candidate);
-      return Semantics(
-        button: true,
-        label: 'View ${candidate.fileFormat == FileFormat.zip ? 'archive' : 'document'} details: $displayTitle',
-        child: InkWell(
-          borderRadius: AppRadius.smallBorder,
-          onTap: () => _showCandidateDetails(context, c, candidate),
-          child: Container(
-            width: AppSize.previewThumb,
-            height: AppSize.previewThumb,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceRaised,
-              borderRadius: AppRadius.smallBorder,
-            ),
-            child: Center(
-              child: Icon(icon, size: 24, color: AppColors.accent),
-            ),
-          ),
-        ),
-      );
-    }
-    final kindWord = _kindWord(candidate.category);
-    final showDurationBadge = candidate.category == FileCategory.video &&
-        candidate.durationMs != null;
-    return Semantics(
-      button: true,
-      label: 'View $kindWord details: $displayTitle',
-      child: InkWell(
+      return _candidateDetailsAction(
+        context,
+        c,
+        candidate,
         borderRadius: AppRadius.smallBorder,
-        onTap: () => _showCandidateDetails(context, c, candidate),
         child: Container(
           width: AppSize.previewThumb,
           height: AppSize.previewThumb,
@@ -1659,65 +1666,84 @@ class RecoveryScreen extends StatelessWidget {
             color: AppColors.surfaceRaised,
             borderRadius: AppRadius.smallBorder,
           ),
-          child: ClipRRect(
-            borderRadius: AppRadius.smallBorder,
-            child: FutureBuilder<CandidatePreview>(
-              future: c.previewFor(candidate.candidateId),
-              builder: (context, snapshot) {
-                final preview = snapshot.data;
-                if (preview != null &&
-                    preview.available &&
-                    preview.filePath != null) {
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image.file(
-                        File(preview.filePath!),
-                        width: AppSize.previewThumb,
-                        height: AppSize.previewThumb,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            _unavailablePreviewIcon(),
-                      ),
-                      if (showDurationBadge)
-                        Positioned(
-                          right: 4,
-                          bottom: 4,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.scrim,
-                              borderRadius: AppRadius.tinyBorder,
-                            ),
-                            child: Text(
-                              _durationLabel(candidate.durationMs!),
-                              style: const TextStyle(
-                                color: AppColors.textPrimary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
+          child: Center(
+            child: Icon(icon, size: 24, color: AppColors.accent),
+          ),
+        ),
+      );
+    }
+    final showDurationBadge = candidate.category == FileCategory.video &&
+        candidate.durationMs != null;
+    return _candidateDetailsAction(
+      context,
+      c,
+      candidate,
+      borderRadius: AppRadius.smallBorder,
+      child: Container(
+        width: AppSize.previewThumb,
+        height: AppSize.previewThumb,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceRaised,
+          borderRadius: AppRadius.smallBorder,
+        ),
+        child: ClipRRect(
+          borderRadius: AppRadius.smallBorder,
+          child: FutureBuilder<CandidatePreview>(
+            future: c.previewFor(candidate.candidateId),
+            builder: (context, snapshot) {
+              final preview = snapshot.data;
+              if (preview != null &&
+                  preview.available &&
+                  preview.filePath != null) {
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.file(
+                      File(preview.filePath!),
+                      width: AppSize.previewThumb,
+                      height: AppSize.previewThumb,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          _unavailablePreviewIcon(),
+                    ),
+                    if (showDurationBadge)
+                      Positioned(
+                        right: 4,
+                        bottom: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.scrim,
+                            borderRadius: AppRadius.tinyBorder,
+                          ),
+                          child: Text(
+                            _durationLabel(candidate.durationMs!),
+                            style: const TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
-                    ],
-                  );
-                }
-                if (snapshot.connectionState == ConnectionState.waiting &&
-                    preview == null) {
-                  return const Center(
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  );
-                }
-                return _unavailablePreviewIcon();
-              },
-            ),
+                      ),
+                  ],
+                );
+              }
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  preview == null) {
+                return const Center(
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                );
+              }
+              return _unavailablePreviewIcon();
+            },
           ),
         ),
       ),
@@ -2059,20 +2085,35 @@ class RecoveryScreen extends StatelessWidget {
       backgroundColor: AppColors.surface,
       isScrollControlled: true,
       builder: (sheetContext) {
-        // The sheet is height-bounded and its body scrolls: preview +
-        // facts + evidence + actions can exceed a small viewport at
-        // large text scales, and every part must stay reachable
-        // without overflow. Title and Close stay pinned outside the
-        // scrollable region so Close is always accessible; the image
-        // preview is height-bounded below.
-        final maxSheetHeight =
-            MediaQuery.of(sheetContext).size.height * 0.92;
+        // Bound the entire sheet within the safe viewport, including its
+        // padding. The fixed title/Close row remains reachable while the
+        // details body scrolls at large text scales.
         return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.x5, AppSpacing.x4, AppSpacing.x5, AppSpacing.x5),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxSheetHeight),
-              child: Column(
+          child: LayoutBuilder(
+            builder: (layoutContext, viewport) {
+              final availableHeight = viewport.maxHeight.isFinite
+                  ? viewport.maxHeight
+                  : MediaQuery.sizeOf(layoutContext).height;
+              final maxSheetHeight = availableHeight * 0.92;
+              final horizontalPadding = viewport.maxWidth < 360
+                  ? AppSpacing.x3
+                  : AppSpacing.x5;
+              final verticalPadding = viewport.maxHeight < 480
+                  ? AppSpacing.x2
+                  : AppSpacing.x4;
+              final bottomPadding = viewport.maxHeight < 480
+                  ? AppSpacing.x2
+                  : AppSpacing.x5;
+              return ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxSheetHeight),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    verticalPadding,
+                    horizontalPadding,
+                    bottomPadding,
+                  ),
+                  child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2110,14 +2151,7 @@ class RecoveryScreen extends StatelessWidget {
                   Semantics(
                     label:
                         'Preview of ${candidate.displayName ?? candidate.candidateId}',
-                    child: ConstrainedBox(
-                      // Bound tall portrait previews while preserving
-                      // aspect ratio (BoxFit.contain letterboxes).
-                      constraints: BoxConstraints(
-                        maxHeight:
-                            MediaQuery.of(sheetContext).size.height * 0.45,
-                      ),
-                      child: ClipRRect(
+                    child: ClipRRect(
                       borderRadius: AppRadius.mediumBorder,
                       child: FutureBuilder<CandidatePreview>(
                         future: c.previewFor(candidate.candidateId),
@@ -2126,25 +2160,36 @@ class RecoveryScreen extends StatelessWidget {
                           if (preview != null &&
                               preview.available &&
                               preview.filePath != null) {
-                            return Image.file(
-                              File(preview.filePath!),
-                              fit: BoxFit.contain,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  _detailsUnavailable(context, candidate),
+                            return ConstrainedBox(
+                              // Bound genuine images while preserving their
+                              // aspect ratio; text placeholders may grow
+                              // naturally inside the scrollable body.
+                              constraints: BoxConstraints(
+                                maxHeight:
+                                    MediaQuery.sizeOf(context).height * 0.45,
+                              ),
+                              child: Image.file(
+                                File(preview.filePath!),
+                                fit: BoxFit.contain,
+                                errorBuilder: (context, error, stackTrace) =>
+                                    _detailsUnavailable(context, candidate),
+                              ),
                             );
                           }
                           if (snapshot.connectionState ==
                                   ConnectionState.waiting &&
                               preview == null) {
                             return Container(
-                              height: 160,
+                              constraints: const BoxConstraints(
+                                minHeight: 112,
+                              ),
                               color: AppColors.surfaceRaised,
                               alignment: Alignment.center,
                               child: const SizedBox(
-                                width: 26,
-                                height: 26,
+                                width: 24,
+                                height: 24,
                                 child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
+                                  strokeWidth: 2,
                                 ),
                               ),
                             );
@@ -2152,7 +2197,6 @@ class RecoveryScreen extends StatelessWidget {
                           return _detailsUnavailable(context, candidate);
                         },
                       ),
-                    ),
                     ),
                   ),
                 const SizedBox(height: AppSpacing.x2),
@@ -2339,6 +2383,8 @@ class RecoveryScreen extends StatelessWidget {
                 ],
               ),
             ),
+          );
+            },
           ),
         );
       },
@@ -2358,9 +2404,9 @@ class RecoveryScreen extends StatelessWidget {
     RecoveryCandidate candidate,
   ) {
     final kindWord = _kindWord(candidate.category);
-    final scaledHeight = 160 * MediaQuery.textScalerOf(context).scale(1);
-    final maxHeroHeight = MediaQuery.sizeOf(context).height * 0.45;
-    final heroHeight = scaledHeight.clamp(0.0, maxHeroHeight).toDouble();
+    final horizontalPadding = MediaQuery.sizeOf(context).width < 360
+        ? AppSpacing.x2
+        : AppSpacing.x3;
     // The second sentence follows the candidate's actual restoration
     // eligibility — a missing preview never, by itself, makes a copy
     // "preserved and restorable". Ineligible surviving copies and
@@ -2385,17 +2431,23 @@ class RecoveryScreen extends StatelessWidget {
         ),
     };
     return Container(
-      height: heroHeight,
+      width: double.infinity,
       color: AppColors.surfaceRaised,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x5),
+      padding: EdgeInsets.symmetric(
+        horizontal: horizontalPadding,
+        vertical: AppSpacing.x3,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 30, color: AppColors.textMuted),
-          const SizedBox(height: 8),
-          Text('Preview unavailable', style: AppText.body),
-          const SizedBox(height: 4),
+          Icon(icon, size: 24, color: AppColors.textMuted),
+          const SizedBox(height: AppSpacing.x1),
+          Text(
+            'Preview unavailable',
+            style: AppText.body,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.x1),
           Text(
             body,
             style: AppText.secondary,

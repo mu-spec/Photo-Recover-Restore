@@ -256,21 +256,33 @@ bool _isVerticalScrollable(Widget widget) =>
         widget.axisDirection == AxisDirection.up);
 
 Finder _uniqueVerticalScrollable(Finder scope) {
-  final matches = find
-      .descendant(
-        of: scope,
-        matching: find.byWidgetPredicate(_isVerticalScrollable),
-      )
-      .evaluate()
-      .toList();
+  final scopes = scope.evaluate().toList();
+  if (scopes.length != 1) {
+    throw StateError(
+      'Expected one active scroll scope; found ${scopes.length}.',
+    );
+  }
+  final scopeElement = scopes.single;
+  final verticalScrollable = find.byElementPredicate((element) {
+    if (!_isVerticalScrollable(element.widget)) return false;
+    var insideScope = false;
+    element.visitAncestorElements((ancestor) {
+      if (identical(ancestor, scopeElement)) {
+        insideScope = true;
+        return false;
+      }
+      return true;
+    });
+    return insideScope;
+  });
+  final matches = verticalScrollable.evaluate();
   if (matches.length != 1) {
     throw StateError(
       'Expected one vertical Scrollable within the requested screen scope; '
       'found ${matches.length}.',
     );
   }
-  final target = matches.single;
-  return find.byElementPredicate((element) => identical(element, target));
+  return verticalScrollable;
 }
 
 Finder _mainScreenScrollable() {
@@ -305,15 +317,8 @@ Finder _mainScreenScrollable() {
     );
   }
   final root = rootScrollViews.single;
-  final rootFinder =
-      find.byElementPredicate((element) => identical(element, root));
-  final scrollables = find
-      .descendant(
-        of: rootFinder,
-        matching: find.byWidgetPredicate(_isVerticalScrollable),
-      )
-      .evaluate()
-      .where((element) {
+  final ownedVerticalScrollables = find.byElementPredicate((element) {
+    if (!_isVerticalScrollable(element.widget)) return false;
     Element? nearestScrollView;
     element.visitAncestorElements((ancestor) {
       if (ancestor.widget is ScrollView) {
@@ -323,15 +328,15 @@ Finder _mainScreenScrollable() {
       return true;
     });
     return identical(nearestScrollView, root);
-  }).toList();
-  if (scrollables.length != 1) {
+  });
+  final matches = ownedVerticalScrollables.evaluate();
+  if (matches.length != 1) {
     throw StateError(
       'Expected one vertical Scrollable owned by the active screen scroll '
-      'view; found ${scrollables.length}.',
+      'view; found ${matches.length}.',
     );
   }
-  final target = scrollables.single;
-  return find.byElementPredicate((element) => identical(element, target));
+  return ownedVerticalScrollables;
 }
 
 Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
@@ -346,6 +351,37 @@ Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
 
 Future<void> _scrollToText(WidgetTester tester, String text) =>
     _scrollToFinder(tester, find.text(text));
+
+Future<void> _openCandidateDetails(
+  WidgetTester tester, {
+  required String candidateId,
+  required String accessibleLabel,
+}) async {
+  final semantics = tester.ensureSemantics();
+  try {
+    await tester.pump();
+    final action = find.byKey(
+      ValueKey<String>('candidate-details-$candidateId'),
+    );
+    await _scrollToFinder(tester, action);
+    final data = tester.getSemantics(action).getSemanticsData();
+    expect(data.label, accessibleLabel);
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    final detailsTitle = accessibleLabel.substring(
+      accessibleLabel.indexOf(': ') + 2,
+    );
+    final sheet = find.byType(BottomSheet);
+    expect(sheet, findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.text(detailsTitle)),
+      findsOneWidget,
+    );
+  } finally {
+    semantics.dispose();
+  }
+}
 
 /// Scrolls upward until [finder] is hittable. For widgets above the
 /// current viewport (e.g. filter chips after scrolling down to the
@@ -1347,12 +1383,11 @@ void main() {
     );
     await seedVerifiedCandidate(tester, controller);
 
-    await _scrollToText(tester, 'IMG_2048.jpg');
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.bySemanticsLabel('View photo details: IMG_2048.jpg'),
+    await _openCandidateDetails(
+      tester,
+      candidateId: 'cand-1',
+      accessibleLabel: 'View photo details: IMG_2048.jpg',
     );
-    await tester.pumpAndSettle();
 
     expect(find.text('Preview unavailable'), findsWidgets);
     expect(
@@ -1474,12 +1509,11 @@ void main() {
       findsNothing,
     );
 
-    await _scrollToText(tester, 'hidden.jpg');
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.bySemanticsLabel('View photo details: hidden.jpg'),
+    await _openCandidateDetails(
+      tester,
+      candidateId: 'walk-e3',
+      accessibleLabel: 'View photo details: hidden.jpg',
     );
-    await tester.pumpAndSettle();
     expect(
       find.textContaining('was not confirmed as deleted'),
       findsWidgets,
@@ -1773,12 +1807,11 @@ void main() {
     // Byte offsets are diagnostics-only; they never reach the results UI.
     expect(find.textContaining('424242'), findsNothing);
 
-    await _scrollToText(tester, 'gallery3d.db');
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.bySemanticsLabel('View photo details: gallery3d.db'),
+    await _openCandidateDetails(
+      tester,
+      candidateId: 'carve-e3',
+      accessibleLabel: 'View photo details: gallery3d.db',
     );
-    await tester.pumpAndSettle();
     expect(find.text('Inside another file'), findsOneWidget);
     expect(find.textContaining('424242'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -2253,9 +2286,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await _scrollToText(tester, 'voice-note.mp3');
-    await tester.tap(find.bySemanticsLabel('View audio details: voice-note.mp3'));
-    await tester.pumpAndSettle();
+    await _openCandidateDetails(
+      tester,
+      candidateId: 'audio-play',
+      accessibleLabel: 'View audio details: voice-note.mp3',
+    );
     expect(find.text('Measured duration 0:09'), findsOneWidget);
     await tester.tap(find.text('Play audio'));
     await tester.pump();
@@ -2314,17 +2349,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> openDetails(
-    WidgetTester tester, {
-    required String scrollText,
-    required String semanticsLabel,
-  }) async {
-    await _scrollToText(tester, scrollText);
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel(semanticsLabel));
-    await tester.pumpAndSettle();
-  }
-
   Future<ScanController> sheetHost(
     WidgetTester tester, {
     required double width,
@@ -2348,9 +2372,11 @@ void main() {
     // Start a real scan through the primary action so the controller
     // holds a session. Seeded batches/terminals are dropped unless
     // their session is current (ScanController._isCurrentSession),
-    // which is why these helpers must never seed before a scan
-    // starts — the Round 3 "Bad state: No element" failures came
-    // from seeding into a session-less controller.
+    // which is why this helper must never seed before a scan starts. A
+    // previous image-preview fixture can leave the reused viewport deep
+    // in its lazy list, so first scroll upward to the real top anchor,
+    // then down to this primary action.
+    await _scrollUpToFinder(tester, find.text('All File Recovery'));
     await _scrollToText(tester, 'Recover All Files');
     await tester.tap(find.text('Recover All Files'));
     await tester.pump();
@@ -2448,10 +2474,10 @@ void main() {
         ),
       );
 
-      await openDetails(
+      await _openCandidateDetails(
         tester,
-        scrollText: 'camera_cache_container.db',
-        semanticsLabel: 'View photo details: camera_cache_container.db',
+        candidateId: 'carve-1',
+        accessibleLabel: 'View photo details: camera_cache_container.db',
       );
 
       // Unavailable-preview wording follows ineligibility: shown
@@ -2489,10 +2515,10 @@ void main() {
       ),
     );
 
-    await openDetails(
+    await _openCandidateDetails(
       tester,
-      scrollText: 'report.pdf',
-      semanticsLabel: 'View document details: report.pdf',
+      candidateId: 'doc-1',
+      accessibleLabel: 'View document details: report.pdf',
     );
 
     expect(find.textContaining('PDF document'), findsWidgets);
@@ -2526,10 +2552,10 @@ void main() {
       ),
     );
 
-    await openDetails(
+    await _openCandidateDetails(
       tester,
-      scrollText: 'backup_2024.zip',
-      semanticsLabel: 'View archive details: backup_2024.zip',
+      candidateId: 'zip-1',
+      accessibleLabel: 'View archive details: backup_2024.zip',
     );
 
     expect(
@@ -2560,10 +2586,10 @@ void main() {
       ),
     );
 
-    await openDetails(
+    await _openCandidateDetails(
       tester,
-      scrollText: 'tone.mp3',
-      semanticsLabel: 'View audio details: tone.mp3',
+      candidateId: 'audio-1',
+      accessibleLabel: 'View audio details: tone.mp3',
     );
 
     expect(
@@ -2624,10 +2650,10 @@ void main() {
           ),
         );
 
-        await openDetails(
+        await _openCandidateDetails(
           tester,
-          scrollText: 'IMG_$name.jpg',
-          semanticsLabel: 'View photo details: IMG_$name.jpg',
+          candidateId: 'img-$name',
+          accessibleLabel: 'View photo details: IMG_$name.jpg',
         );
 
         final imageFinder = find.descendant(
