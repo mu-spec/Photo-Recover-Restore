@@ -435,7 +435,15 @@ class ThumbnailStoreWalkSource(
         out: MutableList<ThumbnailStoreRef>,
     ) {
         if (state.stopped) return
-        val canonical = LegacyTreeWalker.canonicalOf(dir)
+        val volumeRootCanonical =
+            LegacyTreeWalker.canonicalOfOrNull(volumeRoot.root)
+        val canonical = LegacyTreeWalker.canonicalOfOrNull(dir)
+        if (volumeRootCanonical == null || canonical == null ||
+            !LegacyTreeWalker.isInsideRoot(volumeRootCanonical, canonical)
+        ) {
+            counters.locationsInaccessible++
+            return
+        }
         // The seed parent itself is the depth-0 listing site; mark visited
         // so the store walk below does not re-descend it, but the parent
         // listing for discovery happens here regardless.
@@ -456,13 +464,19 @@ class ThumbnailStoreWalkSource(
             if (!entry.isDirectory) continue
             val nameLower = entry.name.lowercase()
             val childSegments = segmentsLower + nameLower
+            val childCanonical = LegacyTreeWalker.canonicalOfOrNull(entry)
+            if (childCanonical == null ||
+                !LegacyTreeWalker.isInsideRoot(volumeRootCanonical, childCanonical)
+            ) {
+                counters.locationsInaccessible++
+                continue
+            }
             if (nameLower == ".thumbnails" || "thumbnail" in nameLower) {
                 out.add(ThumbnailStoreRef(entry, childSegments, volumeRoot))
                 continue
             }
             if (depth >= DISCOVERY_MAX_DEPTH) continue
             if (LegacyTreeWalker.isAndroidDataOrObb(childSegments)) continue
-            val childCanonical = LegacyTreeWalker.canonicalOf(entry)
             if (!state.visitedCanonicalDirs.add(childCanonical)) continue
             discoverStores(
                 dir = entry,

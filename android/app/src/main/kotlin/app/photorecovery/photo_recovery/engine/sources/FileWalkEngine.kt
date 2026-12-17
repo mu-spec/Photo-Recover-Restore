@@ -806,7 +806,11 @@ object LegacyTreeWalker {
         checkActive: () -> Unit,
         onFile: suspend (WalkItem) -> Unit,
     ) {
-        val seedCanonical = canonicalOf(seedDir)
+        val seedCanonical = canonicalOfOrNull(seedDir)
+        if (seedCanonical == null) {
+            counters.locationsInaccessible++
+            return
+        }
         if (!state.visitedCanonicalDirs.add(seedCanonical)) return
         walkDir(
             rootCanonical = seedCanonical,
@@ -872,14 +876,20 @@ object LegacyTreeWalker {
                 val childSegments = segmentsLower + nameLower
                 if (isDenied(childSegments, denyRelativePrefixesLower)) continue
                 if (isAndroidDataOrObb(childSegments)) continue
-                val canonical = canonicalOf(entry)
-                if (!state.visitedCanonicalDirs.add(canonical)) continue
+                val canonical = canonicalOfOrNull(entry)
+                if (canonical == null) {
+                    // Unknown physical identity cannot safely participate in
+                    // either cycle detection or root confinement.
+                    counters.locationsInaccessible++
+                    continue
+                }
                 // Confinement (Phase 4 correction): a symlinked directory
                 // escaping the authorised seed root is never descended.
                 if (!isInsideRoot(rootCanonical, canonical)) {
                     counters.locationsInaccessible++
                     continue
                 }
+                if (!state.visitedCanonicalDirs.add(canonical)) continue
                 walkDir(
                     rootCanonical = rootCanonical,
                     dir = entry,
@@ -914,7 +924,11 @@ object LegacyTreeWalker {
                     state.stopped = true
                     return
                 }
-                val canonical = canonicalOf(entry)
+                val canonical = canonicalOfOrNull(entry)
+                if (canonical == null) {
+                    counters.locationsInaccessible++
+                    continue
+                }
                 // Confinement: symlinked files must stay inside the
                 // authorised seed root (Phase 4 correction).
                 if (!isInsideRoot(rootCanonical, canonical)) {
@@ -976,7 +990,20 @@ object LegacyTreeWalker {
         return dot > 0 && dot < fileName.length - 1
     }
 
+    private val nioPathType by lazy {
+        try {
+            // Loaded by name so Android API 24 does not resolve java.nio.file
+            // classes that were added to Android in API 26.
+            Class.forName("java.nio.file.Path")
+        } catch (_: ClassNotFoundException) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+    }
+
     private val fileToPathMethod by lazy {
+        if (nioPathType == null) return@lazy null
         try {
             File::class.java.getMethod("toPath")
         } catch (_: Exception) {
@@ -985,20 +1012,25 @@ object LegacyTreeWalker {
     }
 
     private val linkOptionArrayClass by lazy {
+        if (nioPathType == null) return@lazy null
         try {
             java.lang.reflect.Array.newInstance(
                 Class.forName("java.nio.file.LinkOption"), 0,
             ).javaClass
         } catch (_: Exception) {
             null
+        } catch (_: LinkageError) {
+            null
         }
     }
 
     private val pathToRealPathMethod by lazy {
         try {
-            val pathType = fileToPathMethod?.returnType ?: return@lazy null
+            val pathInterface = nioPathType ?: return@lazy null
             val optionsType = linkOptionArrayClass ?: return@lazy null
-            pathType.getMethod("toRealPath", optionsType)
+            // Look up the public interface method, never a provider's
+            // potentially non-public concrete Path implementation.
+            pathInterface.getMethod("toRealPath", optionsType)
         } catch (_: Exception) {
             null
         }
@@ -1008,32 +1040,42 @@ object LegacyTreeWalker {
         return try {
             val fileToPath = fileToPathMethod ?: return null
             val pathToRealPath = pathToRealPathMethod ?: return null
-            val path = fileToPath.invoke(file)
+            val optionsArrayType = linkOptionArrayClass ?: return null
+            val path = fileToPath.invoke(file) ?: return null
+            // Empty LinkOption[] uses the API default, which follows links.
             val options = java.lang.reflect.Array.newInstance(
-                linkOptionArrayClass?.componentType ?: return null, 0,
+                optionsArrayType.componentType, 0,
             )
-            pathToRealPath.invoke(path, arrayOf(options))?.toString()
+            // Method.invoke is itself varargs. Spread a one-element Object[]
+            // so its sole target argument is the LinkOption[] (not a nested
+            // Object[] that fails argument matching and gets silently lost).
+            val invocationArguments = arrayOf<Any?>(options)
+            pathToRealPath.invoke(path, *invocationArguments)?.toString()
         } catch (_: Exception) {
-            // Includes reflective IO/security failures. The caller uses the
-            // portable canonical-path fallback.
+            // On runtimes that have NIO, failure to obtain a physical path is
+            // unresolved identity, not permission to trust a lexical path.
             null
         } catch (_: LinkageError) {
-            // Older Android releases may lack the NIO path methods.
             null
         }
     }
 
-    fun canonicalOf(file: File): String =
-        // Prefer Path.toRealPath where the runtime provides it: on Windows,
-        // File.canonicalPath can normalize spelling without resolving a
-        // directory symlink, causing aliases/cycles to look like new roots.
-        // This is reflective so Android 7.0 (API 24), before java.nio.file,
-        // safely falls back to File.canonicalPath without linking API 26 types.
-        realPathOrNull(file) ?: try {
+    /** Strict physical path when available; null means unsafe to traverse. */
+    fun canonicalOfOrNull(file: File): String? {
+        // API 24 has no java.nio.file.Path. File.canonicalPath is the supported
+        // Android fallback; on API 26+ and the JVM, require toRealPath so
+        // symlink aliases cannot bypass cycle detection or root confinement.
+        if (nioPathType != null) return realPathOrNull(file)
+        return try {
             file.canonicalPath
         } catch (_: Exception) {
-            file.absolutePath
+            null
         }
+    }
+
+    /** Test/utility form that fails loudly rather than inventing an identity. */
+    fun canonicalOf(file: File): String =
+        requireNotNull(canonicalOfOrNull(file)) { "physical_path_unresolved" }
 
     /** True when [canonicalPath] is the root itself or beneath it. */
     fun isInsideRoot(rootCanonical: String, canonicalPath: String): Boolean {
@@ -1235,8 +1277,11 @@ object SafTreeWalker {
         if (documentId == null || volumeRootPath == null) return null
         val pathPart = documentId.substringAfter(':', missingDelimiterValue = "")
         if (pathPart.isBlank()) return null
-        val rootCanonical = LegacyTreeWalker.canonicalOf(File(volumeRootPath))
-        val candidate = LegacyTreeWalker.canonicalOf(File(File(volumeRootPath), pathPart))
+        val rootCanonical =
+            LegacyTreeWalker.canonicalOfOrNull(File(volumeRootPath)) ?: return null
+        val candidate = LegacyTreeWalker.canonicalOfOrNull(
+            File(File(volumeRootPath), pathPart),
+        ) ?: return null
         // The normalised path must stay inside the volume root. Use the
         // platform path separator: canonical Windows paths use `\\`, not `/`.
         return if (LegacyTreeWalker.isInsideRoot(rootCanonical, candidate)) {
