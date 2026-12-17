@@ -976,11 +976,62 @@ object LegacyTreeWalker {
         return dot > 0 && dot < fileName.length - 1
     }
 
-    fun canonicalOf(file: File): String = try {
-        file.canonicalPath
-    } catch (e: Exception) {
-        file.absolutePath
+    private val fileToPathMethod by lazy {
+        try {
+            File::class.java.getMethod("toPath")
+        } catch (_: Exception) {
+            null
+        }
     }
+
+    private val linkOptionArrayClass by lazy {
+        try {
+            java.lang.reflect.Array.newInstance(
+                Class.forName("java.nio.file.LinkOption"), 0,
+            ).javaClass
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private val pathToRealPathMethod by lazy {
+        try {
+            val pathType = fileToPathMethod?.returnType ?: return@lazy null
+            val optionsType = linkOptionArrayClass ?: return@lazy null
+            pathType.getMethod("toRealPath", optionsType)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun realPathOrNull(file: File): String? {
+        return try {
+            val fileToPath = fileToPathMethod ?: return null
+            val pathToRealPath = pathToRealPathMethod ?: return null
+            val path = fileToPath.invoke(file)
+            val options = java.lang.reflect.Array.newInstance(
+                linkOptionArrayClass?.componentType ?: return null, 0,
+            )
+            pathToRealPath.invoke(path, arrayOf(options))?.toString()
+        } catch (_: Exception) {
+            // Includes reflective IO/security failures. The caller uses the
+            // portable canonical-path fallback.
+            null
+        } catch (_: LinkageError) {
+            // Older Android releases may lack the NIO path methods.
+            null
+        }
+    }
+
+    fun canonicalOf(file: File): String =
+        realPathOrNull(file) ?: try {
+            // File.canonicalPath can fail to resolve Windows reparse points
+            // consistently; toRealPath above is preferred whenever present.
+            // canonicalPath remains the API 24-25 Android fallback.
+            file.canonicalPath
+        } catch (_: Exception) {
+            file.absolutePath
+        }
 
     /** True when [canonicalPath] is the root itself or beneath it. */
     fun isInsideRoot(rootCanonical: String, canonicalPath: String): Boolean {

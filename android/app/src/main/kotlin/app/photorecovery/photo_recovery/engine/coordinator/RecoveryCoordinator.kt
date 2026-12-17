@@ -135,6 +135,9 @@ class RecoveryCoordinator(
     private var aggregatesVersion: Long = -1L
 
     @Volatile
+    private var aggregatesSessionId: String? = null
+
+    @Volatile
     private var aggregatesCache: StoreAggregates? = null
 
     private val aggregatesLock = Any()
@@ -156,21 +159,30 @@ class RecoveryCoordinator(
         return outcome
     }
 
-    private fun aggregatesFor(sessionId: String): StoreAggregates {
-        val version = candidateStore.version()
-        aggregatesCache?.let { cached ->
-            if (aggregatesVersion == version) return cached
-        }
+    private fun aggregatesFor(sessionId: String): StoreAggregates =
         synchronized(aggregatesLock) {
-            val versionNow = candidateStore.version()
-            aggregatesCache?.let { cached ->
-                if (aggregatesVersion == versionNow) return cached
+            val versionBefore = candidateStore.version()
+            val cached = aggregatesCache
+            if (cached != null && aggregatesSessionId == sessionId &&
+                aggregatesVersion == versionBefore
+            ) {
+                return@synchronized cached
+            }
+
+            // Snapshot candidates between matching store-version reads. A
+            // source can flush another batch concurrently with live
+            // diagnostics; do not cache hash/category totals from a mixed
+            // view (e.g. rows present before their version increment).
+            val candidates = candidateStore.candidates(sessionId)
+            val snapshotVersion = candidateStore.version()
+            if (snapshotVersion != versionBefore) {
+                return@synchronized aggregatesFor(sessionId)
             }
             val counts = HashMap<String, Int>()
             val byCategory = LinkedHashMap<FileCategory, MutableList<RecoveryCandidate>>()
             var deferred = 0
             var verified = 0
-            for (candidate in candidateStore.candidates(sessionId)) {
+            for (candidate in candidates) {
                 candidate.exactDuplicateGroupId?.let { groupId ->
                     counts[groupId] = (counts[groupId] ?: 0) + 1
                 }
@@ -205,11 +217,14 @@ class RecoveryCoordinator(
                     )
                 }.sortedBy { it.category.ordinal },
             )
+            if (candidateStore.version() != snapshotVersion) {
+                return@synchronized aggregatesFor(sessionId)
+            }
             aggregatesCache = aggregates
-            aggregatesVersion = versionNow
-            return aggregates
+            aggregatesSessionId = sessionId
+            aggregatesVersion = snapshotVersion
+            aggregates
         }
-    }
 
     fun start(request: ScanRequest): StartScanResult {
         val session = sessionManager.tryCreateSession()

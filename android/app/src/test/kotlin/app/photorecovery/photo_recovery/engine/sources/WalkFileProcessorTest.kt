@@ -325,14 +325,15 @@ class WalkFileProcessorTest {
         val secondItem = item(second, listOf("dcim", ".hidden"))
 
         harness.process(processor, firstItem)
-        // Same identity, changed content evidence and stronger dimensions:
-        // it must reach coordinator reconciliation instead of being hidden
-        // by an early identity/cache hit.
+        // Same identity and same bytes, but stronger measured dimensions:
+        // revalidation must reach coordinator reconciliation instead of
+        // being hidden by an early identity/cache hit. The unchanged hash
+        // keeps the content-group assertion semantically valid.
         results[first.absolutePath] = valid(
             width = 5000,
             height = 4000,
             size = first.length(),
-            sha = "f".repeat(64),
+            sha = sha,
         )
         harness.process(processor, firstItem)
         harness.process(processor, secondItem) // distinct file, original bytes

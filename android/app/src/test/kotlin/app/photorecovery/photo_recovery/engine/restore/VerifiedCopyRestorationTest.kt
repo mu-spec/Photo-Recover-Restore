@@ -264,12 +264,17 @@ class VerifiedCopyRestorationTest {
 
     @Test
     fun deferredHashCandidateAnchorsAtRestoreTime() = runTest {
-        // T-34: no scan-time hash; the streamed source hash anchors the
-        // copy and the destination re-read must match it.
+        // No scan-time hash: a usable source stat snapshot authorizes the
+        // restoration-time full pre-copy hash. The streamed copy must match
+        // that anchor, and an independent destination re-read verifies it.
         val bytes = "deferred-bytes".toByteArray()
         val opener = FakeOpener(mutableMapOf("/dcim/photo.jpg" to bytes))
         val writer = FakeWriter()
-        val result = restorer(opener, writer).restore(
+        val probe = SequenceProbe(
+            SourceSnapshot(bytes.size.toLong(), 100L),
+            SourceSnapshot(bytes.size.toLong(), 100L),
+        )
+        val result = restorer(opener, writer, probe = probe).restore(
             survivingCopy(bytes, sha = null),
             RestorationHandlerKind.SURVIVING_COPY,
         )

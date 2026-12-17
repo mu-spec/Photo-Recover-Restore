@@ -34,9 +34,16 @@ object PerformanceMetrics {
     private val cancelRequestedAtNs = AtomicLong(0L)
 
     fun resetSession() {
-        durationsMs.clear()
-        maxima.clear()
-        for ((key, _) in counters.entries.toList()) {
+        // Restore measurements outlive scan sessions regardless of metric
+        // kind; clearing only the counter map silently discarded restore
+        // durations/maxima and made snapshot semantics inconsistent.
+        for (key in durationsMs.keys.toList()) {
+            if (!key.startsWith(RESTORE_PREFIX)) durationsMs.remove(key)
+        }
+        for (key in maxima.keys.toList()) {
+            if (!key.startsWith(RESTORE_PREFIX)) maxima.remove(key)
+        }
+        for (key in counters.keys.toList()) {
             if (!key.startsWith(RESTORE_PREFIX)) counters.remove(key)
         }
         sessionStartNs = System.nanoTime()

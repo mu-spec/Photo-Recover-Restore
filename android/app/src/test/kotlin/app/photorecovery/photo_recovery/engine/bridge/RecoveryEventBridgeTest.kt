@@ -75,17 +75,27 @@ class RecoveryEventBridgeTest {
         private fun record(channel: String, message: ByteBuffer?) {
             sentChannels += channel
             if (message != null) {
-                payloads += RecoveryEventApi.codec.decodeMessage(message)
+                // A BinaryMessenger owns its buffer position. Inspect a
+                // duplicate rewound to the beginning so the observer does
+                // not consume/mutate the exact buffer being sent through
+                // the Pigeon channel.
+                val payloadBuffer = message.duplicate().apply { position(0) }
+                payloads += RecoveryEventApi.codec.decodeMessage(payloadBuffer)
             }
         }
 
-        private fun successAck(): ByteBuffer =
-            requireNotNull(RecoveryEventApi.codec.encodeMessage(emptyList<Any?>()))
+        // Pigeon v30.0.5's Dart wrapResponse(empty: true) is an encoded
+        // empty list. Keep the acknowledgement envelope in the same
+        // position-zero form the Flutter engine delivers to BasicMessageChannel.
+        private fun encodeReply(values: List<Any?>): ByteBuffer =
+            requireNotNull(RecoveryEventApi.codec.encodeMessage(values)).apply {
+                position(0)
+            }
 
-        private fun errorAck(): ByteBuffer = requireNotNull(
-            RecoveryEventApi.codec.encodeMessage(
-                listOf<Any?>("bridge_error", "engine gone", null),
-            ),
+        private fun successAck(): ByteBuffer = encodeReply(emptyList())
+
+        private fun errorAck(): ByteBuffer = encodeReply(
+            listOf("bridge_error", "engine gone", null),
         )
     }
 

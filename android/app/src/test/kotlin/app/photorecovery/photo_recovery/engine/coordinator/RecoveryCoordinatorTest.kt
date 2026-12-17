@@ -630,11 +630,14 @@ class RecoveryCoordinatorTest {
 
     @Test
     fun categoryCountsCountDistinctIdenticalItemsIndividually() = runTest {
-        val harness = Harness(testScheduler, availableSnapshot("src-a"))
+        // E1 is source-bound: use the registered MediaStore trash source,
+        // not a generic source that cannot attest deletion evidence.
+        val trashSourceId = "mediastore_trash"
+        val harness = Harness(testScheduler, availableSnapshot(trashSourceId))
         val sha = "b".repeat(64)
         harness.registry.register(
             EmittingSource(
-                "src-a",
+                trashSourceId,
                 listOf(
                     TestFixtures.candidate(
                         candidateId = "trash-1",
@@ -860,6 +863,15 @@ class RecoveryCoordinatorTest {
         testScheduler.advanceUntilIdle()
 
         assertEquals(2, harness.store.count(sessionId))
+        val retainedHashStates = harness.store.candidates(sessionId)
+            .associate { it.candidateId to it.hashVerificationState }
+        assertEquals(
+            mapOf(
+                "vid-deferred" to HashVerificationState.DEFERRED,
+                "vid-verified" to HashVerificationState.VERIFIED,
+            ),
+            retainedHashStates,
+        )
         val terminal = harness.listener.terminated.single()
         assertEquals(ScanTerminalState.COMPLETED, terminal.state)
         assertEquals(1, terminal.deferredHashCount)

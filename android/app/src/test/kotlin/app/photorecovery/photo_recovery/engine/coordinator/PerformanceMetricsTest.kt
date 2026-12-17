@@ -3,6 +3,7 @@ package app.photorecovery.photo_recovery.engine.coordinator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.UUID
 
 /**
  * Phase 9 (§31) instrumentation tests (prepared, not executed under
@@ -39,13 +40,18 @@ class PerformanceMetricsTest {
 
     @Test
     fun restoreKeysSurviveSessionResetScanKeysDoNot() {
+        val suffix = UUID.randomUUID().toString()
+        val restoreKey = "restore_test_items_$suffix"
+        val scanKey = "preview_requests_$suffix"
         PerformanceMetrics.resetSession()
-        PerformanceMetrics.increment("restore_items")
-        PerformanceMetrics.increment("preview_requests")
+        PerformanceMetrics.increment(restoreKey)
+        PerformanceMetrics.increment(scanKey)
         PerformanceMetrics.resetSession()
         val snapshot = PerformanceMetrics.snapshot()
-        assertEquals(1L, snapshot["restore_items"])
-        assertTrue(!snapshot.containsKey("preview_requests"))
+        // Unique keys make the assertion independent of restoration work
+        // legitimately accumulated earlier in the same test worker.
+        assertEquals(1L, snapshot[restoreKey])
+        assertTrue(!snapshot.containsKey(scanKey))
     }
 
     @Test
