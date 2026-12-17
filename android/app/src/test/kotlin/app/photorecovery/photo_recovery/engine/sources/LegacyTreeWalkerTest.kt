@@ -105,8 +105,11 @@ class LegacyTreeWalkerTest {
             // canonical visited set asserted in the alias case when made.
             return
         }
-        // Prove the exact identity inputs used by the traversal's visited
-        // set resolve both the cycle and the second alias to their targets.
+        // Windows File.canonicalPath may retain the symlink's lexical name;
+        // confirm the fixture's physical targets independently, then assert
+        // the production identity function resolves both aliases.
+        assertTrue(Files.isSameFile(seed.toPath(), File(a, "loop").toPath()))
+        assertTrue(Files.isSameFile(a.toPath(), File(seed, "alias").toPath()))
         assertEquals(
             LegacyTreeWalker.canonicalOf(seed),
             LegacyTreeWalker.canonicalOf(File(a, "loop")),
