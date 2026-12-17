@@ -939,6 +939,8 @@ class RecoveryCoordinator(
                     backupArtifactsValidated = diagnostics.backupArtifactsValidated,
                     removableVolumeFilesInspected =
                         diagnostics.removableVolumeFilesInspected,
+                    deferredHashCount = diagnostics.deferredHashCount,
+                    verifiedHashCount = diagnostics.verifiedHashCount,
                     encryptedFileCount = diagnostics.encryptedFileCount,
                     unsupportedFormatCount = diagnostics.unsupportedFormatCount,
                     publicationGateRejections = diagnostics.publicationGateRejections,

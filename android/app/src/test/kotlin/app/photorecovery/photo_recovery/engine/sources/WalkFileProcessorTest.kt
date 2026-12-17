@@ -351,7 +351,15 @@ class WalkFileProcessorTest {
             harness.published[0].exactDuplicateGroupId,
             harness.published[1].exactDuplicateGroupId,
         )
-        assertTrue(harness.published[0].candidateId != harness.published[1].candidateId)
+        // Rediscovery of the same canonical file keeps its stable ID; the
+        // distinct file with identical bytes remains independently addressable.
+        assertEquals(
+            harness.published[0].candidateId,
+            harness.published[1].candidateId,
+        )
+        assertTrue(
+            harness.published[0].candidateId != harness.published[2].candidateId,
+        )
     }
 
     @Test

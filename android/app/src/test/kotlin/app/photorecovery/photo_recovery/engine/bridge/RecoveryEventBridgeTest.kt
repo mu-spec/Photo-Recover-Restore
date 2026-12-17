@@ -9,6 +9,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -99,14 +100,18 @@ class RecoveryEventBridgeTest {
         )
     }
 
-    /** Dispatcher that counts dispatches while delegating to unconfined. */
+    /** Dispatcher that records real queued dispatches on the test scheduler. */
     private class RecordingDispatcher(
         scheduler: TestCoroutineScheduler,
     ) : CoroutineDispatcher() {
         var dispatchCount = 0
             private set
 
-        private val delegate = UnconfinedTestDispatcher(scheduler)
+        // UnconfinedTestDispatcher is intentionally not a delegate: its
+        // dispatch() is not a general-purpose queue operation and throws
+        // when called directly without its YieldContext. StandardTestDispatcher
+        // models the injected main queue and lets runTest drive its scheduler.
+        private val delegate = StandardTestDispatcher(scheduler)
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             dispatchCount++

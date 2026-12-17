@@ -1024,13 +1024,14 @@ object LegacyTreeWalker {
     }
 
     fun canonicalOf(file: File): String =
-        realPathOrNull(file) ?: try {
-            // File.canonicalPath can fail to resolve Windows reparse points
-            // consistently; toRealPath above is preferred whenever present.
-            // canonicalPath remains the API 24-25 Android fallback.
+        try {
+            // File.canonicalPath is available on every supported Android API
+            // and resolves symlink aliases before the traversal's visited-set
+            // and root-confinement checks. Keep the reflective NIO route only
+            // as a fallback for filesystems where canonicalPath fails.
             file.canonicalPath
         } catch (_: Exception) {
-            file.absolutePath
+            realPathOrNull(file) ?: file.absolutePath
         }
 
     /** True when [canonicalPath] is the root itself or beneath it. */
